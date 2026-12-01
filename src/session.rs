@@ -10,6 +10,7 @@ use crate::store::{NoteMeta, NoteStore, SaveError};
 pub enum Action {
     New,
     Open(NoteMeta),
+    Edit(NoteMeta),
     Close,
 }
 
@@ -85,7 +86,11 @@ impl Session {
 
     /// Writes the note. On error nothing in the session changes.
     pub fn save(&mut self, store: &NoteStore) -> Result<(), SaveError> {
-        let project = sanitize_project(&self.project);
+        // An untouched project keeps its name, so files from other tools are not renamed.
+        let project = match &self.meta {
+            Some(m) if self.project == self.saved_project => m.project.clone(),
+            _ => sanitize_project(&self.project),
+        };
         let meta = match &self.meta {
             Some(old) => store.save_existing(old, &project, &self.text)?,
             None => store.save_new(self.timestamp, &project, &self.text)?,
@@ -208,6 +213,22 @@ mod tests {
         s.save(&store).unwrap();
         assert_eq!(s.project, "unknown");
         assert!(tmp.path().join("20261201_100000-unknown.md").exists());
+    }
+
+    #[test]
+    fn saving_unchanged_foreign_project_keeps_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        for name in ["20261201_191608_Project_Setup.md", "20261201_191609_my notes.md"] {
+            fs::write(tmp.path().join(name), "a").unwrap();
+            let meta = store.scan().unwrap().into_iter().find(|m| m.path.ends_with(name)).unwrap();
+            let mut s = Session::new(now());
+            s.open(meta, "a".into());
+            s.text.push_str(" b");
+            s.save(&store).unwrap();
+            assert!(tmp.path().join(name).exists(), "{name} was renamed");
+        }
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 2);
     }
 
     #[test]

@@ -58,10 +58,8 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     };
     match action {
         Some(RowAction::Open(meta)) => app.request(Action::Open(meta), &ctx),
-        Some(RowAction::Edit(meta)) => {
-            app.preview = false;
-            app.request(Action::Open(meta), &ctx);
-        }
+        Some(RowAction::Edit(meta)) if app.is_open(&meta) => app.preview = false,
+        Some(RowAction::Edit(meta)) => app.request(Action::Edit(meta), &ctx),
         Some(RowAction::Delete(meta)) => app.pending_delete = Some(meta),
         None => {}
     }

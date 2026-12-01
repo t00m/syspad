@@ -130,6 +130,10 @@ impl SyspadApp {
                 self.preview = false;
                 self.focus_editor = true;
             }
+            Action::Edit(meta) => {
+                self.preview = false;
+                self.run(Action::Open(meta), ctx);
+            }
             Action::Open(meta) => match self.store.load(&meta.path) {
                 Ok(text) => {
                     self.picker = PickerState { input: meta.project.clone(), highlight: None };

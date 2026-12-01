@@ -101,7 +101,7 @@ impl NoteStore {
         check_not_empty(text)?;
         fs::create_dir_all(&self.dir)?;
         let path = self.path_for(meta.timestamp, meta.sep, project);
-        if path != meta.path && path.exists() {
+        if path != meta.path && path.exists() && !same_file(&path, &meta.path) {
             let msg = format!("{} already exists", path.display());
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, msg).into());
         }
@@ -137,6 +137,11 @@ impl NoteStore {
         let title = text.lines().find_map(title_of).unwrap_or_default();
         NoteMeta { path, timestamp, sep, project: project.to_string(), title }
     }
+}
+
+/// True when both paths name one file, as on case-insensitive file systems.
+fn same_file(a: &Path, b: &Path) -> bool {
+    matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
 }
 
 fn check_not_empty(text: &str) -> Result<(), SaveError> {

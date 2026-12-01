@@ -356,3 +356,38 @@ fn icon_glyphs_are_in_fonts() {
         assert!(h.ctx.fonts_mut(|f| f.has_glyphs(&font, icon)), "missing glyph {icon}");
     }
 }
+
+#[test]
+fn edit_icon_cancel_keeps_preview() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    h.get_by_label_contains("Disk full on db01").click();
+    h.run();
+    h.state_mut().session.text.push_str(" changed");
+    h.state_mut().preview = true;
+    h.run();
+    click_nth(&mut h, "✏", 1);
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert!(h.state().preview);
+    assert_eq!(h.state().session.text, "Disk full on db01 changed");
+}
+
+#[test]
+fn edit_icon_on_open_dirty_note_just_leaves_preview() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    h.get_by_label_contains("Rotate logs").click();
+    h.run();
+    h.state_mut().session.text.push_str(" changed");
+    h.state_mut().preview = true;
+    h.run();
+    click_nth(&mut h, "✏", 1);
+    assert!(h.query_by_label("Unsaved changes").is_none());
+    assert!(!h.state().preview);
+    assert_eq!(h.state().session.text, "Rotate logs changed");
+}
