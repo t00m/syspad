@@ -78,7 +78,7 @@ pub fn notes_on_day<'a>(notes: &'a [NoteMeta], day: NaiveDate, project: Option<&
 /// Notes of one project, newest first.
 pub fn notes_for_project<'a>(notes: &'a [NoteMeta], project: &str) -> Vec<&'a NoteMeta> {
     let mut list: Vec<_> = notes.iter().filter(|n| n.project == project).collect();
-    list.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+    list.sort_by_key(|n| std::cmp::Reverse(n.timestamp));
     list
 }
 

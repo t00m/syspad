@@ -1,0 +1,159 @@
+//! The syspad window.
+
+mod dialog;
+mod editor;
+
+use std::path::PathBuf;
+
+use chrono::{Local, NaiveDateTime, Timelike};
+use eframe::egui;
+
+use crate::picker::PickerState;
+use crate::query::{project_counts, ProjectCount};
+use crate::session::{Action, Session};
+use crate::store::{NoteMeta, NoteStore};
+
+pub struct SyspadApp {
+    store: NoteStore,
+    notes: Vec<NoteMeta>,
+    projects: Vec<ProjectCount>,
+    session: Session,
+    picker: PickerState,
+    status: Option<String>,
+    preview: bool,
+    focus_editor: bool,
+    focus_picker: bool,
+    allow_close: bool,
+}
+
+impl SyspadApp {
+    pub fn new(notes_dir: PathBuf) -> Self {
+        let mut app = Self {
+            store: NoteStore::new(notes_dir),
+            notes: Vec::new(),
+            projects: Vec::new(),
+            session: Session::new(now()),
+            picker: PickerState::default(),
+            status: None,
+            preview: false,
+            focus_editor: true,
+            focus_picker: false,
+            allow_close: false,
+        };
+        app.rescan();
+        app
+    }
+
+    fn rescan(&mut self) {
+        match self.store.scan() {
+            Ok(notes) => self.notes = notes,
+            Err(e) => self.status = Some(format!("Can't read {}: {e}", self.store.dir().display())),
+        }
+        self.projects = project_counts(&self.notes);
+    }
+
+    fn save(&mut self) {
+        self.session.project = self.picker.input.clone();
+        match self.session.save(&self.store) {
+            Ok(()) => {
+                self.picker.input = self.session.project.clone();
+                let name = self.session.meta.as_ref().and_then(|m| m.path.file_name());
+                self.status = name.map(|n| format!("Saved {}", n.to_string_lossy()));
+                self.rescan();
+            }
+            Err(e) => self.status = Some(format!("Can't save to {}: {e}", self.store.dir().display())),
+        }
+    }
+
+    /// Runs the action now, or holds it behind the unsaved-changes prompt.
+    fn request(&mut self, action: Action, ctx: &egui::Context) {
+        self.session.project = self.picker.input.clone();
+        if let Some(action) = self.session.request(action) {
+            self.run(action, ctx);
+        }
+    }
+
+    fn run(&mut self, action: Action, ctx: &egui::Context) {
+        match action {
+            Action::New => {
+                self.session.reset(now());
+                self.picker = PickerState::default();
+                self.preview = false;
+                self.focus_editor = true;
+            }
+            Action::Open(meta) => match self.store.load(&meta.path) {
+                Ok(text) => {
+                    self.picker = PickerState { input: meta.project.clone(), highlight: None };
+                    self.session.open(meta, text);
+                    self.focus_editor = true;
+                }
+                Err(e) => self.status = Some(format!("Can't open {}: {e}", meta.path.display())),
+            },
+            Action::Close => {
+                self.allow_close = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+    }
+
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        let cmd = egui::Modifiers::COMMAND;
+        let (save, new, preview, picker, rescan) = ctx.input_mut(|i| {
+            (
+                i.consume_key(cmd, egui::Key::S),
+                i.consume_key(cmd, egui::Key::N),
+                i.consume_key(cmd, egui::Key::P),
+                i.consume_key(cmd, egui::Key::L),
+                i.consume_key(egui::Modifiers::NONE, egui::Key::F5),
+            )
+        });
+        if save {
+            self.save();
+        }
+        if new {
+            self.request(Action::New, ctx);
+        }
+        if preview {
+            self.preview = !self.preview;
+        }
+        if picker {
+            self.focus_picker = true;
+        }
+        if rescan {
+            self.rescan();
+        }
+    }
+
+    fn handle_close(&mut self, ctx: &egui::Context) {
+        let asked = ctx.input(|i| i.viewport().close_requested());
+        self.session.project = self.picker.input.clone();
+        if asked && !self.allow_close && self.session.is_dirty() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.session.request(Action::Close);
+        }
+    }
+}
+
+impl eframe::App for SyspadApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.handle_close(&ctx);
+        if self.session.pending.is_none() {
+            self.shortcuts(&ctx);
+        }
+        egui::Panel::bottom("status").show(ui, |ui| {
+            ui.label(self.status.as_deref().unwrap_or(""));
+        });
+        egui::CentralPanel::default().show(ui, |ui| editor::show(self, ui));
+        dialog::show(self, &ctx);
+    }
+}
+
+/// Current local time without fractions of a second.
+fn now() -> NaiveDateTime {
+    let t = Local::now().naive_local();
+    t.with_nanosecond(0).unwrap_or(t)
+}
+
+#[cfg(test)]
+mod tests;

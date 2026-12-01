@@ -8,6 +8,7 @@ chrono = "0.4.45"
 eframe = "0.38.0"
 
 [dev-dependencies]
+egui_kittest = { version = "0.38", features = ["eframe"] }
 tempfile = "3.27.0"
 
 [profile.release]
