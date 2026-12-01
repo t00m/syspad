@@ -1,2 +1,51 @@
 # syspad
-Notepad for system administrators
+
+A Markdown notepad for system administrators. It is built to take notes fast: numbers, commands, long texts and source code.
+
+syspad is one portable file. There is nothing to install on Windows or Linux.
+
+## Run it
+
+- Windows: copy `syspad.exe` to any folder and run it.
+- Linux: copy `syspad` to any folder, `chmod +x syspad`, and run it.
+
+## Where notes live
+
+Notes are saved in a `notes` folder next to the program. Copy the folder and you keep your notes. They are plain `.md` files, readable with any editor.
+
+Each note is named `{timestamp}-{project}.md`, for example `20261201_193400-infra-backup.md`.
+
+- The timestamp is set when you create the note and never changes.
+- Pick a project from the list, which filters as you type. A name that matches no project creates a new one.
+- With no project, the note goes under `unknown`.
+- Project names are lowercased, spaces become `-`, and characters Windows forbids are removed.
+
+## Browse
+
+- **Calendar**: pick a day to list its notes. Days with notes are underlined. Filter the list by project.
+- **Projects**: pick a project to list its notes, newest first.
+
+Click a note to open it. Change its project and save to rename the file.
+
+## Shortcuts
+
+| Key | Action |
+|---|---|
+| Ctrl+N | New note |
+| Ctrl+S | Save |
+| Ctrl+P | Toggle Markdown preview |
+| Ctrl+L | Go to the project picker |
+| F5 | Rescan the notes folder |
+
+## Build from source
+
+You need Rust (https://rustup.rs). For the Windows build from Linux you also need the MinGW cross compiler (`mingw64-gcc` on Fedora) and the target `rustup target add x86_64-pc-windows-gnu`.
+
+```bash
+cargo test
+./build.sh   # writes dist/syspad and dist/syspad.exe
+```
+
+## License
+
+GPL-3.0. See `LICENSE`.
