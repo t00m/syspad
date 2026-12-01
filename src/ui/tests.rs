@@ -96,3 +96,96 @@ fn unwritable_folder_shows_error_and_keeps_text() {
     assert!(status.contains(&file.display().to_string()));
     assert_eq!(h.state().session.text, "important");
 }
+
+fn seed(dir: &Path) {
+    fs::write(dir.join("20261201_090000-infra.md"), "Disk full on db01").unwrap();
+    fs::write(dir.join("20261201_100000-ops.md"), "Rotate logs").unwrap();
+    fs::write(dir.join("20261204_080000-infra.md"), "Kernel update").unwrap();
+}
+
+fn at_dec_2026(h: &mut Harness<'_, SyspadApp>) {
+    let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+    h.state_mut().sidebar.month = (2026, 12);
+    h.state_mut().sidebar.day = day;
+    h.run();
+}
+
+#[test]
+fn calendar_lists_notes_of_selected_day() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    h.get_by_label_contains("Disk full on db01");
+    h.get_by_label_contains("Rotate logs");
+    assert!(h.query_by_label_contains("Kernel update").is_none());
+    h.get_by_label("4").click();
+    h.run();
+    h.get_by_label_contains("Kernel update");
+    assert!(h.query_by_label_contains("Rotate logs").is_none());
+}
+
+#[test]
+fn calendar_filter_narrows_day_list() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    h.state_mut().sidebar.day_filter = Some("ops".into());
+    at_dec_2026(&mut h);
+    h.get_by_label_contains("Rotate logs");
+    assert!(h.query_by_label_contains("Disk full").is_none());
+}
+
+#[test]
+fn projects_tab_lists_project_notes() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    h.get_by_label("Projects").click();
+    h.run();
+    h.get_by_label("infra (2)").click();
+    h.run();
+    h.get_by_label_contains("Kernel update");
+    h.get_by_label_contains("Disk full on db01");
+    assert!(h.query_by_label_contains("Rotate logs").is_none());
+}
+
+#[test]
+fn clicking_a_row_opens_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    h.get_by_label_contains("Rotate logs").click();
+    h.run();
+    assert_eq!(h.state().session.text, "Rotate logs");
+    assert_eq!(h.state().picker.input, "ops");
+}
+
+#[test]
+fn changing_project_of_opened_note_renames_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    h.get_by_label_contains("Rotate logs").click();
+    h.run();
+    h.state_mut().picker.input = "infra".into();
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    let files = names(tmp.path());
+    assert!(files.contains(&"20261201_100000-infra.md".to_string()));
+    assert!(!files.contains(&"20261201_100000-ops.md".to_string()));
+}
+
+#[test]
+fn f5_picks_up_new_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    fs::write(tmp.path().join("20261201_110000-ops.md"), "Added outside").unwrap();
+    h.run();
+    assert!(h.query_by_label_contains("Added outside").is_none());
+    press(&mut h, Modifiers::NONE, Key::F5);
+    h.get_by_label_contains("Added outside");
+}
