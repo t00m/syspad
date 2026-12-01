@@ -6,8 +6,10 @@ syspad is one portable file. There is nothing to install on Windows or Linux.
 
 ## Run it
 
-- Windows: copy `syspad.exe` to any folder and run it.
-- Linux: copy `syspad` to any folder, `chmod +x syspad`, and run it.
+Download the binary for your system from the [Releases](https://github.com/t00m/syspad/releases) page.
+
+- Windows: copy `syspad-windows-x86_64.exe` to any folder and run it.
+- Linux: copy `syspad-linux-x86_64` to any folder, `chmod +x syspad-linux-x86_64`, and run it. It needs glibc 2.28 or newer.
 
 ## Where notes live
 
@@ -45,6 +47,10 @@ You need Rust (https://rustup.rs). For the Windows build from Linux you also nee
 cargo test
 ./build.sh   # writes dist/syspad and dist/syspad.exe
 ```
+
+## Releases
+
+Pushing a tag such as `v0.1.0` runs `.github/workflows/release.yml`. It tests, builds both binaries and attaches them to a new GitHub release.
 
 ## License
 
