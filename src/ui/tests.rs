@@ -391,3 +391,42 @@ fn edit_icon_on_open_dirty_note_just_leaves_preview() {
     assert!(!h.state().preview);
     assert_eq!(h.state().session.text, "Rotate logs changed");
 }
+
+#[test]
+fn projects_period_filters_and_steps() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    fs::write(tmp.path().join("20251201_090000-infra.md"), "Last year").unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label("Projects").click();
+    h.run();
+    h.get_by_label("infra (3)").click();
+    h.run();
+    h.get_by_label_contains("Last year");
+    h.state_mut().sidebar.period = crate::query::Period::Month(2026, 12);
+    h.run();
+    h.get_by_label("December 2026");
+    h.get_by_label("2 notes");
+    assert!(h.query_by_label_contains("Last year").is_none());
+    h.get_by_label(">").click();
+    h.run();
+    h.get_by_label("January 2027");
+    h.get_by_label("No notes");
+}
+
+#[test]
+fn choosing_week_starts_at_this_week() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    h.get_by_label("Projects").click();
+    h.run();
+    h.get_by_label("infra (2)").click();
+    h.run();
+    h.get_by_label("period").click();
+    h.run();
+    h.get_by_label("Week").click();
+    h.run();
+    let today = chrono::Local::now().date_naive();
+    assert_eq!(h.state().sidebar.period, crate::query::Period::week_of(today));
+}
