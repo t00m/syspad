@@ -1,0 +1,253 @@
+//! Headless UI tests driven by egui_kittest.
+
+use std::fs;
+use std::path::Path;
+
+use eframe::egui::{Event, Key, Modifiers};
+use egui_kittest::kittest::Queryable;
+use egui_kittest::Harness;
+
+use super::SyspadApp;
+
+fn harness(dir: &Path) -> Harness<'static, SyspadApp> {
+    let dir = dir.to_path_buf();
+    let mut h = Harness::new_eframe(move |_| SyspadApp::new(dir));
+    h.run();
+    h
+}
+
+fn type_text(h: &mut Harness<'_, SyspadApp>, text: &str) {
+    h.event(Event::Text(text.into()));
+    h.run();
+}
+
+fn press(h: &mut Harness<'_, SyspadApp>, mods: Modifiers, key: Key) {
+    h.key_press_modifiers(mods, key);
+    h.run();
+}
+
+fn names(dir: &Path) -> Vec<String> {
+    let mut v: Vec<_> = fs::read_dir(dir)
+        .map(|r| r.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect())
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+#[test]
+fn ctrl_s_saves_typed_text_as_unknown() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "df -h");
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    let files = names(tmp.path());
+    assert_eq!(files.len(), 1);
+    assert!(files[0].ends_with("-unknown.md"));
+    assert_eq!(fs::read_to_string(tmp.path().join(&files[0])).unwrap(), "df -h");
+}
+
+#[test]
+fn picker_down_and_enter_picks_match() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261130_090000-infra-backup.md"), "old").unwrap();
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::L);
+    type_text(&mut h, "ba");
+    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().picker.input, "infra-backup");
+}
+
+#[test]
+fn new_project_name_is_used_on_save() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "uptime");
+    press(&mut h, Modifiers::COMMAND, Key::L);
+    type_text(&mut h, "New Proj");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert!(names(tmp.path())[0].ends_with("-new-proj.md"));
+}
+
+#[test]
+fn ctrl_n_on_dirty_note_asks_and_cancel_keeps_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "keep me");
+    press(&mut h, Modifiers::COMMAND, Key::N);
+    h.get_by_label("Unsaved changes");
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert_eq!(h.state().session.text, "keep me");
+    assert!(h.query_by_label("Unsaved changes").is_none());
+}
+
+#[test]
+fn unwritable_folder_shows_error_and_keeps_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("notes");
+    fs::write(&file, "x").unwrap();
+    let mut h = harness(&file);
+    type_text(&mut h, "important");
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    let status = h.state().status.clone().unwrap_or_default();
+    assert!(status.starts_with("Can't save to"), "{status}");
+    assert!(status.contains(&file.display().to_string()));
+    assert_eq!(h.state().session.text, "important");
+}
+
+fn seed(dir: &Path) {
+    fs::write(dir.join("20261201_090000-infra.md"), "Disk full on db01").unwrap();
+    fs::write(dir.join("20261201_100000-ops.md"), "Rotate logs").unwrap();
+    fs::write(dir.join("20261204_080000-infra.md"), "Kernel update").unwrap();
+}
+
+fn at_dec_2026(h: &mut Harness<'_, SyspadApp>) {
+    let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+    h.state_mut().sidebar.month = (2026, 12);
+    h.state_mut().sidebar.day = day;
+    h.run();
+}
+
+#[test]
+fn calendar_lists_notes_of_selected_day() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    h.get_by_label_contains("Disk full on db01");
+    h.get_by_label_contains("Rotate logs");
+    assert!(h.query_by_label_contains("Kernel update").is_none());
+    h.get_by_label("4").click();
+    h.run();
+    h.get_by_label_contains("Kernel update");
+    assert!(h.query_by_label_contains("Rotate logs").is_none());
+}
+
+#[test]
+fn calendar_filter_narrows_day_list() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    h.state_mut().sidebar.day_filter = Some("ops".into());
+    at_dec_2026(&mut h);
+    h.get_by_label_contains("Rotate logs");
+    assert!(h.query_by_label_contains("Disk full").is_none());
+}
+
+#[test]
+fn projects_tab_lists_project_notes() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    h.get_by_label("Projects").click();
+    h.run();
+    h.get_by_label("infra (2)").click();
+    h.run();
+    h.get_by_label_contains("Kernel update");
+    h.get_by_label_contains("Disk full on db01");
+    assert!(h.query_by_label_contains("Rotate logs").is_none());
+}
+
+#[test]
+fn clicking_a_row_opens_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    h.get_by_label_contains("Rotate logs").click();
+    h.run();
+    assert_eq!(h.state().session.text, "Rotate logs");
+    assert_eq!(h.state().picker.input, "ops");
+}
+
+#[test]
+fn changing_project_of_opened_note_renames_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    h.get_by_label_contains("Rotate logs").click();
+    h.run();
+    h.state_mut().picker.input = "infra".into();
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    let files = names(tmp.path());
+    assert!(files.contains(&"20261201_100000-infra.md".to_string()));
+    assert!(!files.contains(&"20261201_100000-ops.md".to_string()));
+}
+
+#[test]
+fn f5_picks_up_new_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    fs::write(tmp.path().join("20261201_110000-ops.md"), "Added outside").unwrap();
+    h.run();
+    assert!(h.query_by_label_contains("Added outside").is_none());
+    press(&mut h, Modifiers::NONE, Key::F5);
+    h.get_by_label_contains("Added outside");
+}
+
+#[test]
+fn ctrl_p_toggles_preview_and_keeps_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let text = "# Disk report\n\n- check `df -h`\n\n```bash\ndu -sh /var\n```";
+    h.state_mut().session.text = text.into();
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    assert!(h.state().preview);
+    h.get_by_label("Disk report");
+    h.get_by_label("df -h");
+    h.get_by_label_contains("du -sh /var");
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    assert!(!h.state().preview);
+    assert!(h.query_by_label("Disk report").is_none());
+    assert_eq!(h.state().session.text, text);
+}
+
+#[test]
+fn preview_button_toggles_preview() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label("Preview").click();
+    h.run();
+    assert!(h.state().preview);
+}
+
+#[test]
+fn timestamp_is_set_when_typing_starts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let old = chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap().and_hms_opt(8, 0, 0).unwrap();
+    h.state_mut().session.timestamp = old;
+    type_text(&mut h, "late note");
+    assert!(h.state().session.timestamp > old);
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert!(!names(tmp.path())[0].starts_with("20200101"));
+}
+
+#[test]
+fn ctrl_s_uses_highlighted_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261130_090000-infra-backup.md"), "old").unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "note");
+    press(&mut h, Modifiers::COMMAND, Key::L);
+    type_text(&mut h, "ba");
+    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    let files = names(tmp.path());
+    assert_eq!(files.iter().filter(|f| f.ends_with("-infra-backup.md")).count(), 2, "{files:?}");
+}
+
+#[test]
+fn empty_note_says_nothing_to_save() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "   ");
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert_eq!(h.state().status.as_deref(), Some("Nothing to save: the note is empty"));
+}

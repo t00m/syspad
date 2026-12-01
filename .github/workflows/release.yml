@@ -1,0 +1,61 @@
+# Builds syspad for Linux and Windows on each version tag and attaches the binaries to a release.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo test
+
+  linux:
+    needs: test
+    runs-on: ubuntu-latest
+    # Rocky Linux 8 has glibc 2.28, so the binary runs on older distros too.
+    container: rockylinux:8
+    steps:
+      - uses: actions/checkout@v4
+      - run: dnf -y -q install gcc
+      - run: curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+      - run: ~/.cargo/bin/cargo build --release
+      - run: cp target/release/syspad syspad-linux-x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: syspad-linux-x86_64
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo build --release
+      - run: copy target\release\syspad.exe syspad-windows-x86_64.exe
+        shell: cmd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: syspad-windows-x86_64.exe
+
+  publish:
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: >
+          gh release create "$GITHUB_REF_NAME"
+          syspad-linux-x86_64 syspad-windows-x86_64.exe
+          --repo "$GITHUB_REPOSITORY" --title "syspad $GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,9 @@
+# Private notes, specs and task reports. Never public.
+internal/
+
+# Local session memory
+.remember/
+
+# Build output
+/target
+/dist
