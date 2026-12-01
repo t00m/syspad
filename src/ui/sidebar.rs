@@ -4,7 +4,7 @@ use chrono::{Datelike, Local, Months, NaiveDate};
 use eframe::egui;
 
 use super::SyspadApp;
-use crate::query::{days_with_notes, month_grid, notes_for_project, notes_on_day};
+use crate::query::{days_with_notes, month_grid, notes_for_project_in, notes_on_day, Period};
 use crate::session::Action;
 use crate::store::NoteMeta;
 
@@ -20,6 +20,7 @@ pub(super) struct SidebarState {
     pub day: NaiveDate,
     pub day_filter: Option<String>,
     pub project: Option<String>,
+    pub period: Period,
 }
 
 impl Default for SidebarState {
@@ -31,6 +32,7 @@ impl Default for SidebarState {
             day: today,
             day_filter: None,
             project: None,
+            period: Period::All,
         }
     }
 }
@@ -133,8 +135,58 @@ fn projects(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
         }
     });
     ui.separator();
-    let list = s.project.as_deref().map(|p| notes_for_project(&app.notes, p)).unwrap_or_default();
+    period_picker(ui, &mut s.period);
+    let list = s
+        .project
+        .as_deref()
+        .map(|p| notes_for_project_in(&app.notes, p, s.period))
+        .unwrap_or_default();
+    match list.len() {
+        0 => {}
+        1 => _ = ui.weak("1 note"),
+        n => _ = ui.weak(format!("{n} notes")),
+    }
     note_list(ui, &list, "%Y-%m-%d %H:%M")
+}
+
+fn period_kind(p: Period) -> &'static str {
+    match p {
+        Period::All => "All",
+        Period::Year(..) => "Year",
+        Period::Month(..) => "Month",
+        Period::Week(..) => "Week",
+    }
+}
+
+/// Kind of period (All, Year, Month, Week), then arrows to step through periods.
+fn period_picker(ui: &mut egui::Ui, period: &mut Period) {
+    let today = Local::now().date_naive();
+    let kind = period_kind(*period);
+    egui::ComboBox::from_label("period").selected_text(kind).show_ui(ui, |ui| {
+        let choices = [
+            Period::All,
+            Period::year_of(today),
+            Period::month_of(today),
+            Period::week_of(today),
+        ];
+        for choice in choices {
+            let name = period_kind(choice);
+            if ui.selectable_label(kind == name, name).clicked() && kind != name {
+                *period = choice;
+            }
+        }
+    });
+    if *period != Period::All {
+        ui.horizontal(|ui| {
+            if ui.button("<").clicked() {
+                *period = period.prev();
+            }
+            ui.label(period.label());
+            if ui.button(">").clicked() {
+                *period = period.next();
+            }
+        });
+    }
 }
 
 /// One row per note with Edit and Delete icons; returns what the user clicked.

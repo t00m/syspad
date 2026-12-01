@@ -75,6 +75,95 @@ pub fn notes_on_day<'a>(notes: &'a [NoteMeta], day: NaiveDate, project: Option<&
     list
 }
 
+/// A time range for listing a project's notes. Weeks are ISO weeks, Monday first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Period {
+    All,
+    Year(i32),
+    Month(i32, u32),
+    Week(i32, u32),
+}
+
+impl Period {
+    pub fn year_of(day: NaiveDate) -> Self {
+        Period::Year(day.year())
+    }
+
+    pub fn month_of(day: NaiveDate) -> Self {
+        Period::Month(day.year(), day.month())
+    }
+
+    pub fn week_of(day: NaiveDate) -> Self {
+        let w = day.iso_week();
+        Period::Week(w.year(), w.week())
+    }
+
+    pub fn contains(&self, ts: chrono::NaiveDateTime) -> bool {
+        let day = ts.date();
+        match *self {
+            Period::All => true,
+            Period::Year(y) => day.year() == y,
+            Period::Month(y, m) => day.year() == y && day.month() == m,
+            Period::Week(..) => Period::week_of(day) == *self,
+        }
+    }
+
+    pub fn prev(self) -> Self {
+        self.step(-1)
+    }
+
+    pub fn next(self) -> Self {
+        self.step(1)
+    }
+
+    fn step(self, dir: i32) -> Self {
+        match self {
+            Period::All => Period::All,
+            Period::Year(y) => Period::Year(y + dir),
+            Period::Month(y, m) => {
+                let total = y * 12 + m as i32 - 1 + dir;
+                Period::Month(total.div_euclid(12), total.rem_euclid(12) as u32 + 1)
+            }
+            Period::Week(..) => match self.week_start() {
+                Some(monday) => Period::week_of(monday + chrono::Duration::days(7 * dir as i64)),
+                None => self,
+            },
+        }
+    }
+
+    fn week_start(self) -> Option<NaiveDate> {
+        match self {
+            Period::Week(y, w) => NaiveDate::from_isoywd_opt(y, w, chrono::Weekday::Mon),
+            _ => None,
+        }
+    }
+
+    pub fn label(&self) -> String {
+        match *self {
+            Period::All => "All".to_string(),
+            Period::Year(y) => y.to_string(),
+            Period::Month(y, m) => NaiveDate::from_ymd_opt(y, m, 1)
+                .map_or_else(|| format!("{m}/{y}"), |d| d.format("%B %Y").to_string()),
+            Period::Week(y, w) => match self.week_start() {
+                Some(mon) => {
+                    let sun = mon + chrono::Duration::days(6);
+                    // Show years only when the week spans two of them.
+                    let fmt = if mon.year() == sun.year() { "%b %-d" } else { "%b %-d, %Y" };
+                    format!("Week {w}, {y} ({} to {})", mon.format(fmt), sun.format(fmt))
+                }
+                None => format!("Week {w}, {y}"),
+            },
+        }
+    }
+}
+
+/// Notes of one project inside a period, newest first.
+pub fn notes_for_project_in<'a>(notes: &'a [NoteMeta], project: &str, period: Period) -> Vec<&'a NoteMeta> {
+    let mut list = notes_for_project(notes, project);
+    list.retain(|n| period.contains(n.timestamp));
+    list
+}
+
 /// Notes of one project, newest first.
 pub fn notes_for_project<'a>(notes: &'a [NoteMeta], project: &str) -> Vec<&'a NoteMeta> {
     let mut list: Vec<_> = notes.iter().filter(|n| n.project == project).collect();
@@ -140,6 +229,61 @@ mod tests {
         let hours = |v: Vec<&NoteMeta>| v.iter().map(|n| n.timestamp.format("%H").to_string()).collect::<Vec<_>>();
         assert_eq!(hours(notes_on_day(&notes, day, None)), ["09", "10", "15"]);
         assert_eq!(hours(notes_on_day(&notes, day, Some("infra"))), ["09", "15"]);
+    }
+
+    fn d(y: i32, m: u32, day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, day).unwrap()
+    }
+
+    #[test]
+    fn period_contains() {
+        let ts = d(2026, 12, 1).and_hms_opt(9, 0, 0).unwrap();
+        assert!(Period::All.contains(ts));
+        assert!(Period::Year(2026).contains(ts));
+        assert!(!Period::Year(2025).contains(ts));
+        assert!(Period::Month(2026, 12).contains(ts));
+        assert!(!Period::Month(2026, 11).contains(ts));
+        assert!(Period::Week(2026, 49).contains(ts));
+        assert!(!Period::Week(2026, 48).contains(ts));
+    }
+
+    #[test]
+    fn period_of_day() {
+        let day = d(2026, 12, 1);
+        assert_eq!(Period::year_of(day), Period::Year(2026));
+        assert_eq!(Period::month_of(day), Period::Month(2026, 12));
+        assert_eq!(Period::week_of(day), Period::Week(2026, 49));
+        assert_eq!(Period::week_of(d(2027, 1, 1)), Period::Week(2026, 53));
+    }
+
+    #[test]
+    fn period_steps_across_years() {
+        assert_eq!(Period::Month(2027, 1).prev(), Period::Month(2026, 12));
+        assert_eq!(Period::Month(2026, 12).next(), Period::Month(2027, 1));
+        assert_eq!(Period::Week(2027, 1).prev(), Period::Week(2026, 53));
+        assert_eq!(Period::Week(2026, 53).next(), Period::Week(2027, 1));
+        assert_eq!(Period::Year(2026).next(), Period::Year(2027));
+        assert_eq!(Period::All.next(), Period::All);
+    }
+
+    #[test]
+    fn period_labels() {
+        assert_eq!(Period::All.label(), "All");
+        assert_eq!(Period::Year(2026).label(), "2026");
+        assert_eq!(Period::Month(2026, 12).label(), "December 2026");
+        assert_eq!(Period::Week(2026, 49).label(), "Week 49, 2026 (Nov 30 to Dec 6)");
+        assert_eq!(Period::Week(2026, 1).label(), "Week 1, 2026 (Dec 29, 2025 to Jan 4, 2026)");
+        assert_eq!(Period::Week(2026, 53).label(), "Week 53, 2026 (Dec 28, 2026 to Jan 3, 2027)");
+    }
+
+    #[test]
+    fn project_notes_in_period() {
+        let notes = [note(2026, 11, 30, 9, "infra"), note(2026, 12, 7, 9, "infra"), note(2026, 12, 1, 9, "infra"), note(2026, 12, 1, 9, "ops"), note(2025, 12, 1, 9, "infra")];
+        let days = |p| notes_for_project_in(&notes, "infra", p).iter().map(|n| n.timestamp.format("%Y-%m-%d").to_string()).collect::<Vec<_>>();
+        assert_eq!(days(Period::Month(2026, 12)), ["2026-12-07", "2026-12-01"]);
+        assert_eq!(days(Period::Week(2026, 49)), ["2026-12-01", "2026-11-30"]);
+        assert_eq!(days(Period::Year(2025)), ["2025-12-01"]);
+        assert_eq!(days(Period::All).len(), 4);
     }
 
     #[test]

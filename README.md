@@ -26,7 +26,7 @@ Each note is named `{timestamp}-{project}.md`, for example `20261201_193400-infr
 ## Browse
 
 - **Calendar**: pick a day to list its notes. Days with notes are underlined. Filter the list by project.
-- **Projects**: pick a project to list its notes, newest first.
+- **Projects**: pick a project to list its notes, newest first. Narrow the list with the period selector: All, Year, Month or Week (Monday to Sunday). Use `<` and `>` to step to the previous or next period.
 
 Click a note to open it. Change its project and save to rename the file.
 
