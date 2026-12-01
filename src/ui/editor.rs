@@ -14,11 +14,16 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         if ui.button("Save").clicked() {
             app.save();
         }
+        ui.toggle_value(&mut app.preview, "Preview");
         let ts = app.session.timestamp.format("%Y-%m-%d %H:%M:%S");
         let mark = if app.session.is_dirty() { " *" } else { "" };
         ui.weak(format!("{ts}{mark}"));
     });
     ui.separator();
+    if app.preview {
+        super::preview::show(ui, &app.session.text);
+        return;
+    }
     let editor_id = egui::Id::unique(EDITOR_ID);
     egui::ScrollArea::vertical().show(ui, |ui| {
         let edit = egui::TextEdit::multiline(&mut app.session.text)

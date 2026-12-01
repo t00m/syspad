@@ -189,3 +189,30 @@ fn f5_picks_up_new_files() {
     press(&mut h, Modifiers::NONE, Key::F5);
     h.get_by_label_contains("Added outside");
 }
+
+#[test]
+fn ctrl_p_toggles_preview_and_keeps_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let text = "# Disk report\n\n- check `df -h`\n\n```bash\ndu -sh /var\n```";
+    h.state_mut().session.text = text.into();
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    assert!(h.state().preview);
+    h.get_by_label("Disk report");
+    h.get_by_label("df -h");
+    h.get_by_label_contains("du -sh /var");
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    assert!(!h.state().preview);
+    assert!(h.query_by_label("Disk report").is_none());
+    assert_eq!(h.state().session.text, text);
+}
+
+#[test]
+fn preview_button_toggles_preview() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label("Preview").click();
+    h.run();
+    assert!(h.state().preview);
+}

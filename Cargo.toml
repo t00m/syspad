@@ -6,6 +6,8 @@ edition = "2024"
 [dependencies]
 chrono = "0.4.45"
 eframe = "0.38.0"
+egui_extras = { version = "0.38", default-features = false }
+pulldown-cmark = { version = "0.13", default-features = false }
 
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["eframe"] }

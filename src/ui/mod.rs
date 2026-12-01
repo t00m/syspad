@@ -2,6 +2,7 @@
 
 mod dialog;
 mod editor;
+mod preview;
 mod sidebar;
 
 use std::path::PathBuf;
