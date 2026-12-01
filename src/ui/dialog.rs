@@ -26,16 +26,16 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         });
     });
     let Some(choice) = choice else { return };
-    app.session.project = app.picker.input.clone();
+    app.sync_project();
+    let old = app.session.meta.as_ref().map(|m| m.path.clone());
     match app.session.resolve(choice, &app.store) {
         Ok(Some(action)) => {
             if choice == Choice::Save {
-                app.picker.input = app.session.project.clone();
-                app.rescan();
+                app.after_save(old);
             }
             app.run(action, ctx);
         }
         Ok(None) => {}
-        Err(e) => app.status = Some(format!("Can't save to {}: {e}", app.store.dir().display())),
+        Err(e) => app.save_error(e),
     }
 }

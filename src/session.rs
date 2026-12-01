@@ -27,6 +27,7 @@ pub struct Session {
     pub project: String,
     saved_text: String,
     saved_project: String,
+    started: bool,
     pub pending: Option<Action>,
 }
 
@@ -39,7 +40,16 @@ impl Session {
             project: String::new(),
             saved_text: String::new(),
             saved_project: String::new(),
+            started: false,
             pending: None,
+        }
+    }
+
+    /// Sets the timestamp of a new note when the user starts typing.
+    pub fn mark_typing(&mut self, now: NaiveDateTime) {
+        if self.meta.is_none() && !self.started {
+            self.timestamp = now;
+            self.started = true;
         }
     }
 

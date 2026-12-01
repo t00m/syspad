@@ -216,3 +216,38 @@ fn preview_button_toggles_preview() {
     h.run();
     assert!(h.state().preview);
 }
+
+#[test]
+fn timestamp_is_set_when_typing_starts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let old = chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap().and_hms_opt(8, 0, 0).unwrap();
+    h.state_mut().session.timestamp = old;
+    type_text(&mut h, "late note");
+    assert!(h.state().session.timestamp > old);
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert!(!names(tmp.path())[0].starts_with("20200101"));
+}
+
+#[test]
+fn ctrl_s_uses_highlighted_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261130_090000-infra-backup.md"), "old").unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "note");
+    press(&mut h, Modifiers::COMMAND, Key::L);
+    type_text(&mut h, "ba");
+    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    let files = names(tmp.path());
+    assert_eq!(files.iter().filter(|f| f.ends_with("-infra-backup.md")).count(), 2, "{files:?}");
+}
+
+#[test]
+fn empty_note_says_nothing_to_save() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "   ");
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert_eq!(h.state().status.as_deref(), Some("Nothing to save: the note is empty"));
+}

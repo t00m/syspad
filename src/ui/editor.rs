@@ -31,7 +31,9 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             .code_editor()
             .desired_width(f32::INFINITY)
             .hint_text("Type or paste here");
-        ui.add_sized(ui.available_size(), edit);
+        if ui.add_sized(ui.available_size(), edit).changed() {
+            app.session.mark_typing(super::now());
+        }
     });
     if std::mem::take(&mut app.focus_editor) {
         ui.memory_mut(|m| m.request_focus(editor_id));

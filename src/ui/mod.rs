@@ -13,7 +13,7 @@ use eframe::egui;
 use crate::picker::PickerState;
 use crate::query::{project_counts, ProjectCount};
 use crate::session::{Action, Session};
-use crate::store::{NoteMeta, NoteStore};
+use crate::store::{NoteMeta, NoteStore, SaveError};
 
 pub struct SyspadApp {
     store: NoteStore,
@@ -56,22 +56,42 @@ impl SyspadApp {
         self.projects = project_counts(&self.notes);
     }
 
+    /// Takes the highlighted match, or the typed text, as the note's project.
+    fn sync_project(&mut self) {
+        self.session.project = self.picker.accept(&self.projects);
+    }
+
+    fn save_error(&mut self, e: SaveError) {
+        self.status = Some(match e {
+            SaveError::Empty => e.to_string(),
+            SaveError::Io(_) => format!("Can't save to {}: {e}", self.store.dir().display()),
+        });
+    }
+
     fn save(&mut self) {
-        self.session.project = self.picker.input.clone();
+        self.sync_project();
+        let old = self.session.meta.as_ref().map(|m| m.path.clone());
         match self.session.save(&self.store) {
-            Ok(()) => {
-                self.picker.input = self.session.project.clone();
-                let name = self.session.meta.as_ref().and_then(|m| m.path.file_name());
-                self.status = name.map(|n| format!("Saved {}", n.to_string_lossy()));
-                self.rescan();
-            }
-            Err(e) => self.status = Some(format!("Can't save to {}: {e}", self.store.dir().display())),
+            Ok(()) => self.after_save(old),
+            Err(e) => self.save_error(e),
         }
+    }
+
+    /// Updates picker, status and lists after a save. Warns about a leftover old file.
+    fn after_save(&mut self, old: Option<PathBuf>) {
+        self.picker = PickerState { input: self.session.project.clone(), highlight: None };
+        let new = self.session.meta.as_ref().map(|m| m.path.clone());
+        let name = new.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
+        self.status = name.map(|n| format!("Saved {n}"));
+        if let Some(old) = old.filter(|o| Some(o) != new.as_ref() && o.exists()) {
+            self.status = Some(format!("Saved, but couldn't remove {}", old.display()));
+        }
+        self.rescan();
     }
 
     /// Runs the action now, or holds it behind the unsaved-changes prompt.
     fn request(&mut self, action: Action, ctx: &egui::Context) {
-        self.session.project = self.picker.input.clone();
+        self.sync_project();
         if let Some(action) = self.session.request(action) {
             self.run(action, ctx);
         }
@@ -130,7 +150,7 @@ impl SyspadApp {
 
     fn handle_close(&mut self, ctx: &egui::Context) {
         let asked = ctx.input(|i| i.viewport().close_requested());
-        self.session.project = self.picker.input.clone();
+        self.sync_project();
         if asked && !self.allow_close && self.session.is_dirty() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.session.request(Action::Close);

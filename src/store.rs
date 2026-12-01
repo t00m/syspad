@@ -30,7 +30,7 @@ pub enum SaveError {
 impl fmt::Display for SaveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SaveError::Empty => write!(f, "The note is empty"),
+            SaveError::Empty => write!(f, "Nothing to save: the note is empty"),
             SaveError::Io(e) => write!(f, "{e}"),
         }
     }
@@ -105,8 +105,9 @@ impl NoteStore {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, msg).into());
         }
         write_atomic(&path, text)?;
+        // The new file holds the text, so a locked old file is not an error.
         if path != meta.path && meta.path.exists() {
-            fs::remove_file(&meta.path)?;
+            let _ = fs::remove_file(&meta.path);
         }
         Ok(self.meta(path, meta.timestamp, project, text))
     }
@@ -211,6 +212,25 @@ mod tests {
         assert_eq!(new.path, tmp.path().join("20261201_100000-ops.md"));
         assert_eq!(new.timestamp, old.timestamp);
         assert_eq!(fs::read_to_string(&new.path).unwrap(), "b");
+    }
+
+    #[test]
+    fn save_existing_survives_locked_old_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let locked = tmp.path().join("locked");
+        fs::create_dir(&locked).unwrap();
+        let old_path = locked.join("20261201_100000-infra.md");
+        fs::write(&old_path, "a").unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+        let store = NoteStore::new(tmp.path().join("notes"));
+        let old = NoteMeta { path: old_path.clone(), timestamp: dt(10, 0, 0), project: "infra".into(), title: "a".into() };
+        let new = store.save_existing(&old, "ops", "b").unwrap();
+        assert!(old_path.exists());
+        assert_eq!(fs::read_to_string(&new.path).unwrap(), "b");
+        let again = store.save_existing(&new, "ops", "c").unwrap();
+        assert_eq!(fs::read_to_string(&again.path).unwrap(), "c");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     #[test]
