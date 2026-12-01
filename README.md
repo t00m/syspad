@@ -15,12 +15,13 @@ Download the binary for your system from the [Releases](https://github.com/t00m/
 
 Notes are saved in a `notes` folder next to the program. Copy the folder and you keep your notes. They are plain `.md` files, readable with any editor.
 
-Each note is named `{timestamp}-{project}.md`, for example `20261201_193400-infra-backup.md`.
+Each note is named `{timestamp}-{project}.md`, for example `20261201_193400-infra-backup.md`. Files that use `_` after the timestamp, such as `20261201_191608_project_setup.md`, are notes too: the text after the separator is the project. syspad reads the project only from the filename, never from the file content.
 
 - The timestamp is set when you create the note and never changes.
 - Pick a project from the list, which filters as you type. A name that matches no project creates a new one.
 - With no project, the note goes under `unknown`.
 - Project names are lowercased, spaces become `-`, and characters Windows forbids are removed.
+- New notes use `-`. A note keeps its own separator when you save it.
 
 ## Browse
 
@@ -28,6 +29,10 @@ Each note is named `{timestamp}-{project}.md`, for example `20261201_193400-infr
 - **Projects**: pick a project to list its notes, newest first.
 
 Click a note to open it. Change its project and save to rename the file.
+
+- ➕ starts a new note.
+- ✏ opens a note for editing and leaves the preview.
+- 🗑 moves a note to `notes/.trash` after you confirm. Restore it with your file manager.
 
 ## Shortcuts
 

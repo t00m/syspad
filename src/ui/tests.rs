@@ -251,3 +251,143 @@ fn empty_note_says_nothing_to_save() {
     press(&mut h, Modifiers::COMMAND, Key::S);
     assert_eq!(h.state().status.as_deref(), Some("Nothing to save: the note is empty"));
 }
+
+fn click_nth(h: &mut Harness<'_, SyspadApp>, label: &str, n: usize) {
+    h.get_all_by_label(label).nth(n).unwrap().click();
+    h.run();
+}
+
+#[test]
+fn new_icon_starts_new_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    h.get_by_label_contains("Rotate logs").click();
+    h.run();
+    h.get_by_label("➕").click();
+    h.run();
+    assert_eq!(h.state().session.meta, None);
+    assert_eq!(h.state().session.text, "");
+}
+
+#[test]
+fn edit_icon_opens_note_and_leaves_preview() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    h.state_mut().preview = true;
+    at_dec_2026(&mut h);
+    click_nth(&mut h, "✏", 1);
+    assert_eq!(h.state().session.text, "Rotate logs");
+    assert!(!h.state().preview);
+}
+
+#[test]
+fn delete_icon_moves_to_trash_after_confirm() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    click_nth(&mut h, "🗑", 1);
+    h.get_by_label_contains("20261201_100000-ops.md to the trash?");
+    assert!(tmp.path().join("20261201_100000-ops.md").exists());
+    h.get_by_label("Move to trash").click();
+    h.run();
+    assert!(!tmp.path().join("20261201_100000-ops.md").exists());
+    assert!(tmp.path().join(".trash/20261201_100000-ops.md").exists());
+    assert!(h.query_by_label_contains("Rotate logs").is_none());
+    assert_eq!(h.state().status.as_deref(), Some("Moved 20261201_100000-ops.md to the trash"));
+}
+
+#[test]
+fn delete_cancel_keeps_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    click_nth(&mut h, "🗑", 1);
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert!(tmp.path().join("20261201_100000-ops.md").exists());
+    assert!(h.query_by_label_contains("to the trash?").is_none());
+}
+
+#[test]
+fn deleting_open_dirty_note_resets_editor_after_confirm() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    h.get_by_label_contains("Rotate logs").click();
+    h.run();
+    h.state_mut().session.text.push_str(" changed");
+    h.run();
+    click_nth(&mut h, "🗑", 1);
+    h.get_by_label_contains("Unsaved changes to this note will be lost.");
+    assert_eq!(h.state().session.text, "Rotate logs changed");
+    h.get_by_label("Move to trash").click();
+    h.run();
+    assert_eq!(h.state().session.text, "");
+    assert_eq!(h.state().session.meta, None);
+}
+
+#[test]
+fn delete_of_missing_file_shows_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    fs::remove_file(tmp.path().join("20261201_100000-ops.md")).unwrap();
+    click_nth(&mut h, "🗑", 1);
+    h.get_by_label("Move to trash").click();
+    h.run();
+    let status = h.state().status.clone().unwrap_or_default();
+    assert!(status.starts_with("Can't move"), "{status}");
+    assert!(h.query_by_label_contains("Rotate logs").is_none());
+}
+
+#[test]
+fn icon_glyphs_are_in_fonts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    let font = eframe::egui::FontId::proportional(14.0);
+    for icon in ["➕", "✏", "🗑"] {
+        assert!(h.ctx.fonts_mut(|f| f.has_glyphs(&font, icon)), "missing glyph {icon}");
+    }
+}
+
+#[test]
+fn edit_icon_cancel_keeps_preview() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    h.get_by_label_contains("Disk full on db01").click();
+    h.run();
+    h.state_mut().session.text.push_str(" changed");
+    h.state_mut().preview = true;
+    h.run();
+    click_nth(&mut h, "✏", 1);
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert!(h.state().preview);
+    assert_eq!(h.state().session.text, "Disk full on db01 changed");
+}
+
+#[test]
+fn edit_icon_on_open_dirty_note_just_leaves_preview() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    h.get_by_label_contains("Rotate logs").click();
+    h.run();
+    h.state_mut().session.text.push_str(" changed");
+    h.state_mut().preview = true;
+    h.run();
+    click_nth(&mut h, "✏", 1);
+    assert!(h.query_by_label("Unsaved changes").is_none());
+    assert!(!h.state().preview);
+    assert_eq!(h.state().session.text, "Rotate logs changed");
+}

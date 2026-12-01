@@ -9,7 +9,7 @@ use std::io::{BufRead, BufReader};
 
 use chrono::{Duration, NaiveDateTime};
 
-use crate::naming::{note_filename, parse_filename};
+use crate::naming::{note_filename, parse_filename, NEW_SEP};
 
 const TITLE_MAX: usize = 80;
 
@@ -17,6 +17,7 @@ const TITLE_MAX: usize = 80;
 pub struct NoteMeta {
     pub path: PathBuf,
     pub timestamp: NaiveDateTime,
+    pub sep: char,
     pub project: String,
     pub title: String,
 }
@@ -66,12 +67,12 @@ impl NoteStore {
         for entry in entries {
             let entry = entry?;
             let name = entry.file_name();
-            let Some((timestamp, project)) = name.to_str().and_then(parse_filename) else {
+            let Some((timestamp, sep, project)) = name.to_str().and_then(parse_filename) else {
                 continue;
             };
             let path = entry.path();
             let title = read_title(&path).unwrap_or_default();
-            notes.push(NoteMeta { path, timestamp, project, title });
+            notes.push(NoteMeta { path, timestamp, sep, project, title });
         }
         notes.sort_by(|a, b| a.timestamp.cmp(&b.timestamp).then(a.project.cmp(&b.project)));
         Ok(notes)
@@ -87,20 +88,20 @@ impl NoteStore {
         check_not_empty(text)?;
         fs::create_dir_all(&self.dir)?;
         let mut ts = ts;
-        while self.path_for(ts, project).exists() {
+        while self.path_for(ts, NEW_SEP, project).exists() {
             ts += Duration::seconds(1);
         }
-        let path = self.path_for(ts, project);
+        let path = self.path_for(ts, NEW_SEP, project);
         write_atomic(&path, text)?;
-        Ok(self.meta(path, ts, project, text))
+        Ok(self.meta(path, ts, NEW_SEP, project, text))
     }
 
     /// Saves an existing note. Renames the file if the project changed.
     pub fn save_existing(&self, meta: &NoteMeta, project: &str, text: &str) -> Result<NoteMeta, SaveError> {
         check_not_empty(text)?;
         fs::create_dir_all(&self.dir)?;
-        let path = self.path_for(meta.timestamp, project);
-        if path != meta.path && path.exists() {
+        let path = self.path_for(meta.timestamp, meta.sep, project);
+        if path != meta.path && path.exists() && !same_file(&path, &meta.path) {
             let msg = format!("{} already exists", path.display());
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, msg).into());
         }
@@ -109,17 +110,38 @@ impl NoteStore {
         if path != meta.path && meta.path.exists() {
             let _ = fs::remove_file(&meta.path);
         }
-        Ok(self.meta(path, meta.timestamp, project, text))
+        Ok(self.meta(path, meta.timestamp, meta.sep, project, text))
     }
 
-    fn path_for(&self, ts: NaiveDateTime, project: &str) -> PathBuf {
-        self.dir.join(note_filename(ts, project))
+    /// Moves a note into `.trash`, adding ` (2)`, ` (3)` and so on if the name is taken.
+    pub fn trash(&self, meta: &NoteMeta) -> io::Result<PathBuf> {
+        let trash = self.dir.join(".trash");
+        fs::create_dir_all(&trash)?;
+        let name = meta.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let stem = name.strip_suffix(".md").unwrap_or(&name).to_string();
+        let mut target = trash.join(&name);
+        let mut n = 2;
+        while target.exists() {
+            target = trash.join(format!("{stem} ({n}).md"));
+            n += 1;
+        }
+        fs::rename(&meta.path, &target)?;
+        Ok(target)
     }
 
-    fn meta(&self, path: PathBuf, timestamp: NaiveDateTime, project: &str, text: &str) -> NoteMeta {
+    fn path_for(&self, ts: NaiveDateTime, sep: char, project: &str) -> PathBuf {
+        self.dir.join(note_filename(ts, sep, project))
+    }
+
+    fn meta(&self, path: PathBuf, timestamp: NaiveDateTime, sep: char, project: &str, text: &str) -> NoteMeta {
         let title = text.lines().find_map(title_of).unwrap_or_default();
-        NoteMeta { path, timestamp, project: project.to_string(), title }
+        NoteMeta { path, timestamp, sep, project: project.to_string(), title }
     }
+}
+
+/// True when both paths name one file, as on case-insensitive file systems.
+fn same_file(a: &Path, b: &Path) -> bool {
+    matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
 }
 
 fn check_not_empty(text: &str) -> Result<(), SaveError> {
@@ -136,9 +158,11 @@ fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
     })
 }
 
+/// A line counts as a title unless it is empty or only `-` and `=` characters.
 fn title_of(line: &str) -> Option<String> {
     let t = line.trim();
-    (!t.is_empty()).then(|| t.chars().take(TITLE_MAX).collect())
+    let rule = t.chars().all(|c| c == '-' || c == '=');
+    (!rule).then(|| t.chars().take(TITLE_MAX).collect())
 }
 
 /// Reads lines until the first non-empty one, without loading the whole file.
@@ -224,7 +248,7 @@ mod tests {
         fs::write(&old_path, "a").unwrap();
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
         let store = NoteStore::new(tmp.path().join("notes"));
-        let old = NoteMeta { path: old_path.clone(), timestamp: dt(10, 0, 0), project: "infra".into(), title: "a".into() };
+        let old = NoteMeta { path: old_path.clone(), timestamp: dt(10, 0, 0), sep: '-', project: "infra".into(), title: "a".into() };
         let new = store.save_existing(&old, "ops", "b").unwrap();
         assert!(old_path.exists());
         assert_eq!(fs::read_to_string(&new.path).unwrap(), "b");
@@ -264,6 +288,101 @@ mod tests {
         let store = NoteStore::new(tmp.path().to_path_buf());
         store.save_new(dt(10, 0, 0), "x", "\n\n  # Disk full  \nmore").unwrap();
         assert_eq!(store.scan().unwrap()[0].title, "# Disk full");
+    }
+
+    #[test]
+    fn scan_reads_underscore_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join("20261201_191608_project_setup.md"), "x").unwrap();
+        let notes = NoteStore::new(tmp.path().to_path_buf()).scan().unwrap();
+        assert_eq!(notes[0].project, "project_setup");
+        assert_eq!(notes[0].sep, '_');
+    }
+
+    fn scanned(store: &NoteStore, name: &str) -> NoteMeta {
+        store.scan().unwrap().into_iter().find(|n| n.path.ends_with(name)).unwrap()
+    }
+
+    #[test]
+    fn save_existing_keeps_underscore() {
+        let tmp = tempfile::tempdir().unwrap();
+        let name = "20261201_191608_project_setup.md";
+        fs::write(tmp.path().join(name), "a").unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        let new = store.save_existing(&scanned(&store, name), "project_setup", "b").unwrap();
+        assert_eq!(new.path, tmp.path().join(name));
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn rename_keeps_underscore() {
+        let tmp = tempfile::tempdir().unwrap();
+        let name = "20261201_191608_project_setup.md";
+        fs::write(tmp.path().join(name), "a").unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        let new = store.save_existing(&scanned(&store, name), "ops", "b").unwrap();
+        assert_eq!(new.path, tmp.path().join("20261201_191608_ops.md"));
+        assert_eq!(new.sep, '_');
+    }
+
+    #[test]
+    fn separator_twins_are_separate_notes() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join("20261201_100000_a.md"), "under").unwrap();
+        fs::write(tmp.path().join("20261201_100000-a.md"), "dash").unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        assert_eq!(store.scan().unwrap().len(), 2);
+        store.save_existing(&scanned(&store, "20261201_100000_a.md"), "a", "under2").unwrap();
+        assert_eq!(fs::read_to_string(tmp.path().join("20261201_100000_a.md")).unwrap(), "under2");
+        assert_eq!(fs::read_to_string(tmp.path().join("20261201_100000-a.md")).unwrap(), "dash");
+    }
+
+    #[test]
+    fn title_skips_rule_lines() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join("20261201_100000-a.md"), "---\n===\n\n  real  \n").unwrap();
+        assert_eq!(NoteStore::new(tmp.path().to_path_buf()).scan().unwrap()[0].title, "real");
+    }
+
+    #[test]
+    fn trash_moves_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        let meta = store.save_new(dt(10, 0, 0), "a", "x").unwrap();
+        let moved = store.trash(&meta).unwrap();
+        assert_eq!(moved, tmp.path().join(".trash/20261201_100000-a.md"));
+        assert!(!meta.path.exists());
+        assert_eq!(fs::read_to_string(moved).unwrap(), "x");
+    }
+
+    #[test]
+    fn trash_name_clash_adds_suffix() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        let first = store.save_new(dt(10, 0, 0), "a", "one").unwrap();
+        store.trash(&first).unwrap();
+        let second = store.save_new(dt(10, 0, 0), "a", "two").unwrap();
+        let moved = store.trash(&second).unwrap();
+        assert_eq!(moved, tmp.path().join(".trash/20261201_100000-a (2).md"));
+    }
+
+    #[test]
+    fn scan_ignores_trash() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        let meta = store.save_new(dt(10, 0, 0), "a", "x").unwrap();
+        store.trash(&meta).unwrap();
+        assert_eq!(store.scan().unwrap(), vec![]);
+    }
+
+    #[test]
+    fn trash_fails_when_trash_is_a_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        let meta = store.save_new(dt(10, 0, 0), "a", "x").unwrap();
+        fs::write(tmp.path().join(".trash"), "file").unwrap();
+        assert!(store.trash(&meta).is_err());
+        assert!(meta.path.exists());
     }
 
     #[test]

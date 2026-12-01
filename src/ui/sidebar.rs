@@ -35,23 +35,37 @@ impl Default for SidebarState {
     }
 }
 
+/// What the user did on a row of the note list.
+pub(super) enum RowAction {
+    Open(NoteMeta),
+    Edit(NoteMeta),
+    Delete(NoteMeta),
+}
+
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
     ui.horizontal(|ui| {
+        if ui.button("➕").on_hover_text("New note").clicked() {
+            app.request(Action::New, &ctx);
+        }
         ui.selectable_value(&mut app.sidebar.tab, Tab::Calendar, "Calendar");
         ui.selectable_value(&mut app.sidebar.tab, Tab::Projects, "Projects");
     });
     ui.separator();
-    let open = match app.sidebar.tab {
+    let action = match app.sidebar.tab {
         Tab::Calendar => calendar(app, ui),
         Tab::Projects => projects(app, ui),
     };
-    if let Some(meta) = open {
-        let ctx = ui.ctx().clone();
-        app.request(Action::Open(meta), &ctx);
+    match action {
+        Some(RowAction::Open(meta)) => app.request(Action::Open(meta), &ctx),
+        Some(RowAction::Edit(meta)) if app.is_open(&meta) => app.preview = false,
+        Some(RowAction::Edit(meta)) => app.request(Action::Edit(meta), &ctx),
+        Some(RowAction::Delete(meta)) => app.pending_delete = Some(meta),
+        None => {}
     }
 }
 
-fn calendar(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<NoteMeta> {
+fn calendar(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     let s = &mut app.sidebar;
     let (year, month) = s.month;
     let first = NaiveDate::from_ymd_opt(year, month, 1)?;
@@ -107,7 +121,7 @@ fn calendar(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<NoteMeta> {
     note_list(ui, &list, "%H:%M")
 }
 
-fn projects(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<NoteMeta> {
+fn projects(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     let s = &mut app.sidebar;
     egui::ScrollArea::vertical().id_salt("project-names").max_height(200.0).show(ui, |ui| {
         for p in &app.projects {
@@ -123,8 +137,8 @@ fn projects(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<NoteMeta> {
     note_list(ui, &list, "%Y-%m-%d %H:%M")
 }
 
-/// One row per note; returns the note the user clicked.
-fn note_list(ui: &mut egui::Ui, list: &[&NoteMeta], time_format: &str) -> Option<NoteMeta> {
+/// One row per note with Edit and Delete icons; returns what the user clicked.
+fn note_list(ui: &mut egui::Ui, list: &[&NoteMeta], time_format: &str) -> Option<RowAction> {
     if list.is_empty() {
         ui.weak("No notes");
         return None;
@@ -132,10 +146,19 @@ fn note_list(ui: &mut egui::Ui, list: &[&NoteMeta], time_format: &str) -> Option
     let mut clicked = None;
     egui::ScrollArea::vertical().id_salt("note-list").show(ui, |ui| {
         for n in list {
-            let label = format!("{}  {}  {}", n.timestamp.format(time_format), n.project, n.title);
-            if ui.selectable_label(false, label).clicked() {
-                clicked = Some((*n).clone());
-            }
+            let meta = (*n).clone();
+            ui.horizontal(|ui| {
+                if ui.small_button("✏").on_hover_text("Edit").clicked() {
+                    clicked = Some(RowAction::Edit(meta.clone()));
+                }
+                if ui.small_button("🗑").on_hover_text("Move to trash").clicked() {
+                    clicked = Some(RowAction::Delete(meta.clone()));
+                }
+                let label = format!("{}  {}  {}", n.timestamp.format(time_format), n.project, n.title);
+                if ui.selectable_label(false, label).clicked() {
+                    clicked = Some(RowAction::Open(meta.clone()));
+                }
+            });
         }
     });
     clicked

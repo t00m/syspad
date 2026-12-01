@@ -27,6 +27,7 @@ pub struct SyspadApp {
     focus_picker: bool,
     allow_close: bool,
     sidebar: sidebar::SidebarState,
+    pending_delete: Option<NoteMeta>,
 }
 
 impl SyspadApp {
@@ -43,6 +44,7 @@ impl SyspadApp {
             focus_picker: false,
             allow_close: false,
             sidebar: sidebar::SidebarState::default(),
+            pending_delete: None,
         };
         app.rescan();
         app
@@ -89,6 +91,29 @@ impl SyspadApp {
         self.rescan();
     }
 
+    /// True when the note at this path is open in the editor.
+    fn is_open(&self, meta: &NoteMeta) -> bool {
+        self.session.meta.as_ref().is_some_and(|m| m.path == meta.path)
+    }
+
+    /// Moves a note to the trash. Resets the editor if that note was open.
+    fn delete(&mut self, meta: NoteMeta) {
+        let name = meta.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        match self.store.trash(&meta) {
+            Ok(_) => {
+                if self.is_open(&meta) {
+                    self.session.reset(now());
+                    self.picker = PickerState::default();
+                    self.preview = false;
+                    self.focus_editor = true;
+                }
+                self.status = Some(format!("Moved {name} to the trash"));
+            }
+            Err(e) => self.status = Some(format!("Can't move {name} to the trash: {e}")),
+        }
+        self.rescan();
+    }
+
     /// Runs the action now, or holds it behind the unsaved-changes prompt.
     fn request(&mut self, action: Action, ctx: &egui::Context) {
         self.sync_project();
@@ -104,6 +129,10 @@ impl SyspadApp {
                 self.picker = PickerState::default();
                 self.preview = false;
                 self.focus_editor = true;
+            }
+            Action::Edit(meta) => {
+                self.preview = false;
+                self.run(Action::Open(meta), ctx);
             }
             Action::Open(meta) => match self.store.load(&meta.path) {
                 Ok(text) => {
@@ -162,7 +191,7 @@ impl eframe::App for SyspadApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.handle_close(&ctx);
-        if self.session.pending.is_none() {
+        if self.session.pending.is_none() && self.pending_delete.is_none() {
             self.shortcuts(&ctx);
         }
         egui::Panel::bottom("status").show(ui, |ui| {
@@ -171,6 +200,7 @@ impl eframe::App for SyspadApp {
         egui::Panel::left("sidebar").resizable(true).default_size(300.0).show(ui, |ui| sidebar::show(self, ui));
         egui::CentralPanel::default().show(ui, |ui| editor::show(self, ui));
         dialog::show(self, &ctx);
+        dialog::show_delete(self, &ctx);
     }
 }
 
