@@ -56,6 +56,14 @@ impl SyspadApp {
             Err(e) => self.status = Some(format!("Can't read {}: {e}", self.store.dir().display())),
         }
         self.projects = project_counts(&self.notes);
+        // Forget filters that point to a project with no notes left.
+        let known = |p: &String| self.projects.iter().any(|c| &c.name == p);
+        if self.sidebar.project.as_ref().is_some_and(|p| !known(p)) {
+            self.sidebar.project = None;
+        }
+        if self.sidebar.day_filter.as_ref().is_some_and(|p| !known(p)) {
+            self.sidebar.day_filter = None;
+        }
     }
 
     /// Takes the highlighted match, or the typed text, as the note's project.

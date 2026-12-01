@@ -147,7 +147,9 @@ impl Period {
             Period::Week(y, w) => match self.week_start() {
                 Some(mon) => {
                     let sun = mon + chrono::Duration::days(6);
-                    format!("Week {w}, {y} ({} to {})", mon.format("%b %-d"), sun.format("%b %-d"))
+                    // Show years only when the week spans two of them.
+                    let fmt = if mon.year() == sun.year() { "%b %-d" } else { "%b %-d, %Y" };
+                    format!("Week {w}, {y} ({} to {})", mon.format(fmt), sun.format(fmt))
                 }
                 None => format!("Week {w}, {y}"),
             },
@@ -270,6 +272,8 @@ mod tests {
         assert_eq!(Period::Year(2026).label(), "2026");
         assert_eq!(Period::Month(2026, 12).label(), "December 2026");
         assert_eq!(Period::Week(2026, 49).label(), "Week 49, 2026 (Nov 30 to Dec 6)");
+        assert_eq!(Period::Week(2026, 1).label(), "Week 1, 2026 (Dec 29, 2025 to Jan 4, 2026)");
+        assert_eq!(Period::Week(2026, 53).label(), "Week 53, 2026 (Dec 28, 2026 to Jan 3, 2027)");
     }
 
     #[test]

@@ -430,3 +430,18 @@ fn choosing_week_starts_at_this_week() {
     let today = chrono::Local::now().date_naive();
     assert_eq!(h.state().sidebar.period, crate::query::Period::week_of(today));
 }
+
+#[test]
+fn project_without_notes_is_unselected() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    h.get_by_label("Projects").click();
+    h.run();
+    h.get_by_label("ops (1)").click();
+    h.run();
+    click_nth(&mut h, "🗑", 0);
+    h.get_by_label("Move to trash").click();
+    h.run();
+    assert_eq!(h.state().sidebar.project, None);
+}
