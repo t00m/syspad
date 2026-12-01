@@ -89,7 +89,7 @@ mod tests {
 
     fn note(y: i32, m: u32, d: u32, h: u32, project: &str) -> NoteMeta {
         let timestamp = NaiveDate::from_ymd_opt(y, m, d).unwrap().and_hms_opt(h, 0, 0).unwrap();
-        NoteMeta { path: PathBuf::new(), timestamp, project: project.into(), title: String::new() }
+        NoteMeta { path: PathBuf::new(), timestamp, sep: '-', project: project.into(), title: String::new() }
     }
 
     fn counts(names: &[&str]) -> Vec<ProjectCount> {

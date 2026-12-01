@@ -4,6 +4,7 @@ use chrono::NaiveDateTime;
 
 pub const TS_FORMAT: &str = "%Y%m%d_%H%M%S";
 pub const UNKNOWN: &str = "unknown";
+pub const NEW_SEP: char = '-';
 
 const FORBIDDEN: &[char] = &['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
 
@@ -27,19 +28,21 @@ pub fn sanitize_project(raw: &str) -> String {
     }
 }
 
-pub fn note_filename(ts: NaiveDateTime, project: &str) -> String {
-    format!("{}-{}.md", format_timestamp(ts), project)
+pub fn note_filename(ts: NaiveDateTime, sep: char, project: &str) -> String {
+    format!("{}{sep}{project}.md", format_timestamp(ts))
 }
 
-/// Returns timestamp and project, or None for files that are not notes.
-pub fn parse_filename(name: &str) -> Option<(NaiveDateTime, String)> {
+/// Returns timestamp, separator (`-` or `_`) and project, or None for other files.
+pub fn parse_filename(name: &str) -> Option<(NaiveDateTime, char, String)> {
     let stem = name.strip_suffix(".md")?;
-    let (ts, project) = stem.split_once('-')?;
-    if ts.len() != 15 || project.is_empty() {
+    let ts = stem.get(..15)?;
+    let sep = stem.get(15..16)?.chars().next()?;
+    let project = stem.get(16..)?;
+    if !matches!(sep, '-' | '_') || project.is_empty() {
         return None;
     }
     let ts = NaiveDateTime::parse_from_str(ts, TS_FORMAT).ok()?;
-    Some((ts, project.to_string()))
+    Some((ts, sep, project.to_string()))
 }
 
 #[cfg(test)]
@@ -59,7 +62,7 @@ mod tests {
     #[test]
     fn builds_filename() {
         assert_eq!(
-            note_filename(dt(2026, 12, 1, 19, 34, 0), "infra-backup"),
+            note_filename(dt(2026, 12, 1, 19, 34, 0), '-', "infra-backup"),
             "20261201_193400-infra-backup.md"
         );
     }
@@ -68,7 +71,7 @@ mod tests {
     fn parses_filename_with_dash_in_project() {
         assert_eq!(
             parse_filename("20261201_193400-infra-backup.md"),
-            Some((dt(2026, 12, 1, 19, 34, 0), "infra-backup".to_string()))
+            Some((dt(2026, 12, 1, 19, 34, 0), '-', "infra-backup".to_string()))
         );
     }
 
@@ -78,6 +81,26 @@ mod tests {
         assert_eq!(parse_filename("20261201_193400-x.txt"), None);
         assert_eq!(parse_filename("20261301_193400-x.md"), None);
         assert_eq!(parse_filename("20261201_193400-.md"), None);
+    }
+
+    #[test]
+    fn parses_underscore_separator() {
+        assert_eq!(
+            parse_filename("20261201_191608_project_setup.md"),
+            Some((dt(2026, 12, 1, 19, 16, 8), '_', "project_setup".to_string()))
+        );
+    }
+
+    #[test]
+    fn rejects_missing_or_bad_separator() {
+        assert_eq!(parse_filename("20261201_191608.md"), None);
+        assert_eq!(parse_filename("20261201_191608x.md"), None);
+        assert_eq!(parse_filename("20261201_191608_.md"), None);
+    }
+
+    #[test]
+    fn builds_filename_with_separator() {
+        assert_eq!(note_filename(dt(2026, 12, 1, 19, 16, 8), '_', "a"), "20261201_191608_a.md");
     }
 
     #[test]
