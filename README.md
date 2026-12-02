@@ -28,6 +28,12 @@ Each note is named `{timestamp}-{project}.md`, for example `20261201_193400-infr
 - **Calendar**: pick a day to list its notes. Days with notes are underlined. Filter the list by project.
 - **Projects**: pick a project to list its notes, newest first. Narrow the list with the period selector: All, Year, Month or Week (Monday to Sunday). Use `<` and `>` to step to the previous or next period.
 
+- **Search**: find notes by words or a phrase. Ctrl+F opens it.
+  - Case and accents don't matter: `cafe` finds `Café`.
+  - Several words find notes that contain all of them, anywhere. Put a phrase in quotes to match it exactly: `"disk full"`.
+  - The note text, its project and its filename are searched.
+  - Narrow the results by project and by period. Each result shows the first line that matches.
+
 Click a note to open it. Change its project and save to rename the file.
 
 - ➕ starts a new note.
@@ -42,6 +48,7 @@ Click a note to open it. Change its project and save to rename the file.
 | Ctrl+S | Save |
 | Ctrl+P | Toggle Markdown preview |
 | Ctrl+L | Go to the project picker |
+| Ctrl+F | Search notes |
 | F5 | Rescan the notes folder |
 
 ## Build from source
