@@ -5,6 +5,7 @@ use eframe::egui;
 
 use super::SyspadApp;
 use crate::query::{days_with_notes, month_grid, notes_for_project_in, notes_on_day, Period};
+use crate::search::SearchCache;
 use crate::session::Action;
 use crate::store::NoteMeta;
 
@@ -26,6 +27,7 @@ pub(super) struct SidebarState {
     pub search_project: Option<String>,
     pub search_period: Period,
     pub focus_search: bool,
+    pub search_cache: SearchCache,
 }
 
 impl Default for SidebarState {
@@ -42,6 +44,7 @@ impl Default for SidebarState {
             search_project: None,
             search_period: Period::All,
             focus_search: false,
+            search_cache: SearchCache::default(),
         }
     }
 }
@@ -196,7 +199,6 @@ fn period_picker(ui: &mut egui::Ui, period: &mut Period) {
     }
 }
 
-/// One row per note with Edit and Delete icons; returns what the user clicked.
 /// Rows that show each note's title.
 fn titled<'a>(list: &[&'a NoteMeta]) -> Vec<(&'a NoteMeta, &'a str)> {
     list.iter().map(|n| (*n, n.title.as_str())).collect()
@@ -230,12 +232,13 @@ fn search(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     });
     period_picker(ui, &mut s.search_period);
     ui.separator();
-    let hits = app.index.search(&s.search_query, s.search_project.as_deref(), s.search_period);
-    note_count(ui, hits.len());
-    let rows: Vec<_> = hits.iter().map(|h| (h.meta, h.line.as_str())).collect();
+    let found = s.search_cache.rows(&app.index, app.index_gen, &s.search_query, s.search_project.as_deref(), s.search_period);
+    note_count(ui, found.len());
+    let rows: Vec<_> = found.iter().map(|(m, line)| (m, line.as_str())).collect();
     note_list(ui, &rows, "%Y-%m-%d %H:%M")
 }
 
+/// One row per note with Edit and Delete icons; returns what the user clicked.
 fn note_list(ui: &mut egui::Ui, list: &[(&NoteMeta, &str)], time_format: &str) -> Option<RowAction> {
     if list.is_empty() {
         ui.weak("No notes");

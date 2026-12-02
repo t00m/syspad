@@ -30,6 +30,7 @@ pub struct SyspadApp {
     sidebar: sidebar::SidebarState,
     pending_delete: Option<NoteMeta>,
     index: SearchIndex,
+    index_gen: u64,
 }
 
 impl SyspadApp {
@@ -48,6 +49,7 @@ impl SyspadApp {
             sidebar: sidebar::SidebarState::default(),
             pending_delete: None,
             index: SearchIndex::default(),
+            index_gen: 0,
         };
         app.rescan();
         app
@@ -59,8 +61,9 @@ impl SyspadApp {
             Err(e) => self.status = Some(format!("Can't read {}: {e}", self.store.dir().display())),
         }
         self.projects = project_counts(&self.notes);
-        let texts = self.notes.iter().map(|m| (m.clone(), self.store.load_lossy(&m.path))).collect();
-        self.index = SearchIndex::build(texts);
+        let store = &self.store;
+        self.index.update(&self.notes, |p| store.load_lossy(p));
+        self.index_gen += 1;
         // Forget filters that point to a project with no notes left.
         let known = |p: &String| self.projects.iter().any(|c| &c.name == p);
         if self.sidebar.project.as_ref().is_some_and(|p| !known(p)) {
@@ -68,6 +71,9 @@ impl SyspadApp {
         }
         if self.sidebar.day_filter.as_ref().is_some_and(|p| !known(p)) {
             self.sidebar.day_filter = None;
+        }
+        if self.sidebar.search_project.as_ref().is_some_and(|p| !known(p)) {
+            self.sidebar.search_project = None;
         }
     }
 

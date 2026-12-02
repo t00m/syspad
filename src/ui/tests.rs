@@ -496,3 +496,17 @@ fn saved_note_is_found_at_once() {
     search_for(&mut h, "token");
     h.get_by_label_contains("secret token rotation");
 }
+
+#[test]
+fn stale_search_project_is_cleared() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    search_for(&mut h, "rotate");
+    h.state_mut().sidebar.search_project = Some("ops".into());
+    h.run();
+    click_nth(&mut h, "🗑", 0);
+    h.get_by_label("Move to trash").click();
+    h.run();
+    assert_eq!(h.state().sidebar.search_project, None);
+}
