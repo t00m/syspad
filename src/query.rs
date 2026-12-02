@@ -82,6 +82,7 @@ pub enum Period {
     Year(i32),
     Month(i32, u32),
     Week(i32, u32),
+    Day(NaiveDate),
 }
 
 impl Period {
@@ -91,6 +92,31 @@ impl Period {
 
     pub fn month_of(day: NaiveDate) -> Self {
         Period::Month(day.year(), day.month())
+    }
+
+    pub fn day_of(day: NaiveDate) -> Self {
+        Period::Day(day)
+    }
+
+    /// First day of the period, or None for All.
+    pub fn anchor(&self) -> Option<NaiveDate> {
+        match *self {
+            Period::All => None,
+            Period::Year(y) => NaiveDate::from_ymd_opt(y, 1, 1),
+            Period::Month(y, m) => NaiveDate::from_ymd_opt(y, m, 1),
+            Period::Week(..) => self.week_start(),
+            Period::Day(d) => Some(d),
+        }
+    }
+
+    /// The period of the same kind that holds `day`. All becomes that day.
+    pub fn same_kind_at(&self, day: NaiveDate) -> Self {
+        match self {
+            Period::Year(..) => Period::year_of(day),
+            Period::Month(..) => Period::month_of(day),
+            Period::Week(..) => Period::week_of(day),
+            Period::All | Period::Day(_) => Period::Day(day),
+        }
     }
 
     pub fn week_of(day: NaiveDate) -> Self {
@@ -105,6 +131,7 @@ impl Period {
             Period::Year(y) => day.year() == y,
             Period::Month(y, m) => day.year() == y && day.month() == m,
             Period::Week(..) => Period::week_of(day) == *self,
+            Period::Day(d) => day == d,
         }
     }
 
@@ -128,6 +155,7 @@ impl Period {
                 Some(monday) => Period::week_of(monday + chrono::Duration::days(7 * dir as i64)),
                 None => self,
             },
+            Period::Day(d) => Period::Day(d + chrono::Duration::days(dir as i64)),
         }
     }
 
@@ -153,6 +181,7 @@ impl Period {
                 }
                 None => format!("Week {w}, {y}"),
             },
+            Period::Day(d) => d.format("%A, %b %-d, %Y").to_string(),
         }
     }
 }
@@ -274,6 +303,36 @@ mod tests {
         assert_eq!(Period::Week(2026, 49).label(), "Week 49, 2026 (Nov 30 to Dec 6)");
         assert_eq!(Period::Week(2026, 1).label(), "Week 1, 2026 (Dec 29, 2025 to Jan 4, 2026)");
         assert_eq!(Period::Week(2026, 53).label(), "Week 53, 2026 (Dec 28, 2026 to Jan 3, 2027)");
+    }
+
+    #[test]
+    fn day_period() {
+        let day = d(2026, 12, 1);
+        let p = Period::day_of(day);
+        assert_eq!(p, Period::Day(day));
+        assert!(p.contains(day.and_hms_opt(23, 59, 0).unwrap()));
+        assert!(!p.contains(d(2026, 12, 2).and_hms_opt(0, 0, 0).unwrap()));
+        assert_eq!(Period::Day(d(2026, 12, 31)).next(), Period::Day(d(2027, 1, 1)));
+        assert_eq!(Period::Day(d(2027, 1, 1)).prev(), Period::Day(d(2026, 12, 31)));
+        assert_eq!(p.label(), "Tuesday, Dec 1, 2026");
+    }
+
+    #[test]
+    fn period_anchor_day() {
+        assert_eq!(Period::Day(d(2026, 12, 9)).anchor(), Some(d(2026, 12, 9)));
+        assert_eq!(Period::Week(2026, 49).anchor(), Some(d(2026, 11, 30)));
+        assert_eq!(Period::Month(2026, 12).anchor(), Some(d(2026, 12, 1)));
+        assert_eq!(Period::Year(2026).anchor(), Some(d(2026, 1, 1)));
+        assert_eq!(Period::All.anchor(), None);
+    }
+
+    #[test]
+    fn same_kind_moves_to_the_period_of_a_day() {
+        let day = d(2026, 12, 9);
+        assert_eq!(Period::Week(2026, 1).same_kind_at(day), Period::Week(2026, 50));
+        assert_eq!(Period::Month(2025, 1).same_kind_at(day), Period::Month(2026, 12));
+        assert_eq!(Period::Day(d(2025, 1, 1)).same_kind_at(day), Period::Day(day));
+        assert_eq!(Period::All.same_kind_at(day), Period::Day(day));
     }
 
     #[test]

@@ -166,6 +166,7 @@ fn period_kind(p: Period) -> &'static str {
         Period::Year(..) => "Year",
         Period::Month(..) => "Month",
         Period::Week(..) => "Week",
+        Period::Day(_) => "Day",
     }
 }
 
