@@ -100,6 +100,12 @@ impl SearchIndex {
         }
     }
 
+    /// Replaces one note after a save, without looking at the other files.
+    pub fn replace(&mut self, old: Option<&Path>, meta: &NoteMeta, text: &str) {
+        self.entries.retain(|e| e.meta.path != meta.path && Some(e.meta.path.as_path()) != old);
+        self.entries.push(Entry::new(meta.clone(), text.to_string(), stamp(&meta.path)));
+    }
+
     /// Notes that contain every term and pass the filters, newest first.
     pub fn search(&self, query: &str, project: Option<&str>, period: Period) -> Vec<Hit<'_>> {
         let terms = parse_query(query);

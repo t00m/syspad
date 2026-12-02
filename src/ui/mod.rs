@@ -17,7 +17,15 @@ use crate::fonts::{definitions, SystemFonts};
 use crate::search::SearchIndex;
 use crate::session::{Action, Session};
 use crate::settings::Settings;
-use crate::store::{NoteMeta, NoteStore, SaveError};
+use crate::naming::UNKNOWN;
+use crate::store::{sort_notes, NoteMeta, NoteStore, SaveError};
+
+/// Seconds without typing before the note is saved.
+const SAVE_PAUSE: f64 = 2.0;
+/// Longest time in seconds that text stays unsaved while typing goes on.
+const SAVE_MAX: f64 = 10.0;
+/// Seconds to wait after a failed autosave.
+const SAVE_RETRY: f64 = 5.0;
 
 pub struct SyspadApp {
     store: NoteStore,
@@ -50,6 +58,20 @@ pub struct SyspadApp {
     press_selection: Option<String>,
     /// Preview selection at the last right press, for the menu that opens on release.
     right_press_selection: String,
+    /// The editor holds another note, so its undo history must go.
+    reset_undo: bool,
+    /// Open question: the file of this note was changed by another program.
+    conflict: bool,
+    /// Autosave times, in egui seconds.
+    last_edit: f64,
+    dirty_since: Option<f64>,
+    retry_at: f64,
+}
+
+/// Picker for a project. `unknown` shows as empty, so a name can be typed right away.
+fn picker_for(project: &str) -> PickerState {
+    let input = if project == UNKNOWN { String::new() } else { project.to_string() };
+    PickerState { input, highlight: None }
 }
 
 impl SyspadApp {
@@ -81,6 +103,11 @@ impl SyspadApp {
             kept_cursor: None,
             press_selection: None,
             right_press_selection: String::new(),
+            reset_undo: false,
+            conflict: false,
+            last_edit: 0.0,
+            dirty_since: None,
+            retry_at: 0.0,
         };
         app.rescan();
         app
@@ -91,10 +118,24 @@ impl SyspadApp {
             Ok(notes) => self.notes = notes,
             Err(e) => self.status = Some(format!("Can't read {}: {e}", self.store.dir().display())),
         }
-        self.projects = project_counts(&self.notes);
         self.bookmarks.reload();
         let store = &self.store;
         self.index.update(&self.notes, |p| store.load_lossy(p));
+        self.lists_changed();
+    }
+
+    /// Puts the note just saved in the lists, without reading the folder again.
+    fn list_saved_note(&mut self, old: Option<&PathBuf>) {
+        let Some(meta) = self.session.meta.clone() else { return };
+        self.notes.retain(|n| n.path != meta.path && Some(&n.path) != old);
+        self.index.replace(old.map(PathBuf::as_path), &meta, &self.session.text);
+        self.notes.push(meta);
+        sort_notes(&mut self.notes);
+        self.lists_changed();
+    }
+
+    fn lists_changed(&mut self) {
+        self.projects = project_counts(&self.notes);
         self.index_gen += 1;
         // Forget filters that point to a project with no notes left.
         let known = |p: &String| self.projects.iter().any(|c| &c.name == p);
@@ -172,6 +213,10 @@ impl SyspadApp {
     fn save_error(&mut self, e: SaveError) {
         self.status = Some(match e {
             SaveError::Empty => e.to_string(),
+            SaveError::Changed => {
+                self.conflict = true;
+                e.to_string()
+            }
             SaveError::Io(_) => format!("Can't save to {}: {e}", self.store.dir().display()),
         });
     }
@@ -180,15 +225,78 @@ impl SyspadApp {
         self.sync_project();
         let old = self.session.meta.as_ref().map(|m| m.path.clone());
         match self.session.save(&self.store) {
-            Ok(()) => self.after_save(old),
+            Ok(()) => {
+                self.after_save(old);
+                self.rescan();
+            }
             Err(e) => self.save_error(e),
+        }
+    }
+
+    /// Saves before the note is left. True when nothing would be lost.
+    fn save_before_leaving(&mut self) -> bool {
+        self.sync_project();
+        if !self.session.needs_save() {
+            return true;
+        }
+        let old = self.session.meta.as_ref().map(|m| m.path.clone());
+        match self.session.save(&self.store) {
+            Ok(()) => {
+                self.after_save(old);
+                true
+            }
+            Err(e) => {
+                self.save_error(e);
+                false
+            }
+        }
+    }
+
+    /// Saves after a pause in typing, or as soon as another project is chosen.
+    fn autosave(&mut self, ctx: &egui::Context) {
+        if self.allow_close || self.conflict || self.session.pending.is_some() || self.pending_delete.is_some() {
+            return;
+        }
+        self.sync_project();
+        // A half-typed project name must not rename the file.
+        let naming = editor::picker_focused(ctx);
+        let project = !naming && self.session.project_dirty();
+        if !(project || self.session.text_dirty()) || self.session.text.trim().is_empty() {
+            self.dirty_since = None;
+            return;
+        }
+        let now = ctx.input(|i| i.time);
+        let since = *self.dirty_since.get_or_insert(now);
+        let pause_over = (self.last_edit.max(since) + SAVE_PAUSE).min(since + SAVE_MAX);
+        let due = if project { since } else { pause_over }.max(self.retry_at);
+        if now < due {
+            ctx.request_repaint_after_secs((due - now) as f32);
+            return;
+        }
+        let old = self.session.meta.as_ref().map(|m| m.path.clone());
+        let result = if naming { self.session.save_text(&self.store) } else { self.session.save(&self.store) };
+        match result {
+            Ok(()) => {
+                self.dirty_since = None;
+                let typed = naming.then(|| self.picker.clone());
+                self.after_save(old);
+                if let Some(typed) = typed {
+                    self.picker = typed;
+                }
+            }
+            Err(e) => {
+                self.retry_at = now + SAVE_RETRY;
+                ctx.request_repaint_after_secs(SAVE_RETRY as f32);
+                self.save_error(e);
+            }
         }
     }
 
     /// Updates picker, status and lists after a save. Warns about a leftover old file.
     fn after_save(&mut self, old: Option<PathBuf>) {
-        self.picker = PickerState { input: self.session.project.clone(), highlight: None };
+        self.picker = picker_for(&self.session.project);
         let new = self.session.meta.as_ref().map(|m| m.path.clone());
+        self.list_saved_note(old.as_ref());
         let name = new.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
         self.status = name.map(|n| format!("Saved {n}"));
         if let (Some(old), Some(new)) = (&old, &new)
@@ -200,7 +308,6 @@ impl SyspadApp {
         if let Some(old) = old.filter(|o| Some(o) != new.as_ref() && o.exists()) {
             self.status = Some(format!("Saved, but couldn't remove {}", old.display()));
         }
-        self.rescan();
     }
 
     fn toggle_bookmark(&mut self, meta: &NoteMeta) {
@@ -224,6 +331,7 @@ impl SyspadApp {
                 }
                 if self.is_open(&meta) {
                     self.session.reset(now());
+                    self.reset_undo = true;
                     self.picker = PickerState::default();
                     self.preview = false;
                     self.focus_editor = true;
@@ -235,11 +343,17 @@ impl SyspadApp {
         self.rescan();
     }
 
-    /// Runs the action now, or holds it behind the unsaved-changes prompt.
+    /// Saves the note, then runs the action. Asks only when the save fails.
     fn request(&mut self, action: Action, ctx: &egui::Context) {
         self.sync_project();
-        if let Some(action) = self.session.request(action) {
+        // The save may rename the open note, so its own row only saves it.
+        if self.session.needs_save() && matches!(&action, Action::Open(m) if self.is_open(m)) {
+            self.save_before_leaving();
+            self.focus_editor = true;
+        } else if self.save_before_leaving() {
             self.run(action, ctx);
+        } else {
+            self.session.pending = Some(action);
         }
     }
 
@@ -247,6 +361,7 @@ impl SyspadApp {
         match action {
             Action::New => {
                 self.session.reset(now());
+                self.reset_undo = true;
                 self.picker = PickerState::default();
                 self.preview = false;
                 self.focus_editor = true;
@@ -257,8 +372,9 @@ impl SyspadApp {
             }
             Action::Open(meta) => match self.store.load(&meta.path) {
                 Ok(text) => {
-                    self.picker = PickerState { input: meta.project.clone(), highlight: None };
+                    self.picker = picker_for(&meta.project);
                     self.session.open(meta, text);
+                    self.reset_undo = true;
                     self.focus_editor = true;
                 }
                 Err(e) => self.status = Some(format!("Can't open {}: {e}", meta.path.display())),
@@ -306,9 +422,9 @@ impl SyspadApp {
     fn handle_close(&mut self, ctx: &egui::Context) {
         let asked = ctx.input(|i| i.viewport().close_requested());
         self.sync_project();
-        if asked && !self.allow_close && self.session.is_dirty() {
+        if asked && !self.allow_close && !self.save_before_leaving() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.session.request(Action::Close);
+            self.session.pending = Some(Action::Close);
         }
     }
 }
@@ -320,7 +436,7 @@ impl eframe::App for SyspadApp {
         ctx.add_plugin(preview::MarkdownCopy);
         self.setup_style(&ctx);
         self.handle_close(&ctx);
-        if self.session.pending.is_none() && self.pending_delete.is_none() && !self.show_help {
+        if self.session.pending.is_none() && !self.conflict && self.pending_delete.is_none() && !self.show_help {
             self.shortcuts(&ctx);
         }
         egui::Panel::bottom("status").show(ui, |ui| {
@@ -337,8 +453,10 @@ impl eframe::App for SyspadApp {
         egui::Panel::left("sidebar").resizable(true).default_size(300.0_f32.min(max)).max_size(max).show(ui, |ui| sidebar::show(self, ui));
         egui::CentralPanel::default().show(ui, |ui| editor::show(self, ui));
         dialog::show(self, &ctx);
+        dialog::show_conflict(self, &ctx);
         dialog::show_delete(self, &ctx);
         dialog::show_help(self, &ctx);
+        self.autosave(&ctx);
     }
 }
 

@@ -66,6 +66,13 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     }
     app.preview_menu = None;
     let editor_id = editor_id();
+    // All notes share one text box: forget the undo history of the previous note.
+    if std::mem::take(&mut app.reset_undo)
+        && let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), editor_id)
+    {
+        state.clear_undoer();
+        state.store(ui.ctx(), editor_id);
+    }
     egui::ScrollArea::vertical().show(ui, |ui| {
         let edit = egui::TextEdit::multiline(&mut app.session.text)
             .id(editor_id)
@@ -89,6 +96,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         }
         if resp.changed() {
             app.session.mark_typing(super::now());
+            app.last_edit = ui.input(|i| i.time);
         }
         resp.context_menu(|ui| {
             let ctx = ui.ctx().clone();
@@ -185,6 +193,11 @@ fn preview_menu(app: &mut SyspadApp, ui: &mut egui::Ui, rect: egui::Rect) {
     if close || escape || outside {
         app.preview_menu = None;
     }
+}
+
+/// True while the user types a project name.
+pub(super) fn picker_focused(ctx: &egui::Context) -> bool {
+    ctx.memory(|m| m.has_focus(egui::Id::unique(PICKER_ID)))
 }
 
 fn picker(app: &mut SyspadApp, ui: &mut egui::Ui) {

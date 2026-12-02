@@ -72,9 +72,11 @@ fn new_project_name_is_used_on_save() {
 }
 
 #[test]
-fn ctrl_n_on_dirty_note_asks_and_cancel_keeps_text() {
+fn ctrl_n_after_failed_save_asks_and_cancel_keeps_text() {
     let tmp = tempfile::tempdir().unwrap();
-    let mut h = harness(tmp.path());
+    let file = tmp.path().join("notes");
+    fs::write(&file, "x").unwrap();
+    let mut h = harness(&file);
     type_text(&mut h, "keep me");
     press(&mut h, Modifiers::COMMAND, Key::N);
     h.get_by_label("Unsaved changes");
@@ -364,14 +366,15 @@ fn edit_icon_cancel_keeps_preview() {
     at_dec_2026(&mut h);
     h.get_by_label_contains("Disk full on db01").click();
     h.run();
-    h.state_mut().session.text.push_str(" changed");
+    // An emptied note is never saved, so leaving it asks.
+    h.state_mut().session.text.clear();
     h.state_mut().preview = true;
     h.run();
     click_nth(&mut h, "✏", 0);
     h.get_by_label("Cancel").click();
     h.run();
     assert!(h.state().preview);
-    assert_eq!(h.state().session.text, "Disk full on db01 changed");
+    assert_eq!(h.state().session.text, "");
 }
 
 #[test]
@@ -715,7 +718,8 @@ fn click_step(h: &mut Harness<'_, SyspadApp>, label: &str) {
     h.hover_at(pos);
     h.run();
     h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
-    h.run();
+    // One step only: egui ignores a click held for too long.
+    h.step();
     h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
     h.step();
 }
@@ -983,4 +987,226 @@ fn long_lists_draw_only_visible_rows() {
     h.get_by_label("2000 notes");
     let drawn = h.get_all_by_label("✏").count();
     assert!(drawn < 100, "{drawn} rows drawn");
+}
+
+/// Lets enough time pass for an autosave.
+fn wait(h: &mut Harness<'_, SyspadApp>) {
+    for _ in 0..40 {
+        h.step();
+    }
+    let t = h.ctx.input(|i| i.time) + 5.0;
+    h.input_mut().time = Some(t);
+    h.run();
+    h.run();
+}
+
+fn read(dir: &Path, name: &str) -> String {
+    fs::read_to_string(dir.join(name)).unwrap()
+}
+
+/// Two notes, `aaa` with ALPHA and `bbb` with BRAVO.
+fn two_notes(dir: &Path) {
+    fs::write(dir.join("20261203_090000-aaa.md"), "ALPHA").unwrap();
+    fs::write(dir.join("20261203_100000-bbb.md"), "BRAVO").unwrap();
+}
+
+fn open_note(h: &mut Harness<'_, SyspadApp>, title: &str) {
+    h.get_by_label_contains(title).click();
+    h.run();
+}
+
+#[test]
+fn typed_text_is_saved_after_a_pause() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "df -h");
+    wait(&mut h);
+    let files = names(tmp.path());
+    assert_eq!(files.len(), 1);
+    assert_eq!(read(tmp.path(), &files[0]), "df -h");
+    // The saved note is listed and found at once, and later text goes to the same file.
+    h.get_by_label("1 note");
+    type_text(&mut h, " /var");
+    wait(&mut h);
+    assert_eq!(names(tmp.path()), files);
+    assert_eq!(read(tmp.path(), &files[0]).len(), "df -h /var".len());
+    search_for(&mut h, "var");
+    h.get_by_label("1 note");
+}
+
+#[test]
+fn blank_note_is_never_autosaved() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "  ");
+    h.state_mut().picker.input = "infra".into();
+    wait(&mut h);
+    assert!(names(tmp.path()).is_empty());
+    assert_eq!(h.state().status, None);
+}
+
+#[test]
+fn choosing_a_project_renames_the_note_at_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    press(&mut h, Modifiers::COMMAND, Key::L);
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    type_text(&mut h, "ops");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(names(tmp.path()), ["20261203_090000-ops.md", "20261203_100000-bbb.md"]);
+}
+
+#[test]
+fn half_typed_project_is_not_used() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "df -h");
+    press(&mut h, Modifiers::COMMAND, Key::L);
+    type_text(&mut h, "inf");
+    wait(&mut h);
+    // The text is safe, under its old project, and the picker keeps what was typed.
+    assert!(names(tmp.path())[0].ends_with("-unknown.md"));
+    assert_eq!(h.state().picker.input, "inf");
+    type_text(&mut h, "ra");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    let files = names(tmp.path());
+    assert_eq!(files.len(), 1);
+    assert!(files[0].ends_with("-infra.md"), "{files:?}");
+}
+
+#[test]
+fn picker_stays_empty_for_a_note_without_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "df -h");
+    wait(&mut h);
+    assert_eq!(h.state().picker.input, "");
+    assert!(!h.state().session.is_dirty());
+}
+
+#[test]
+fn leaving_a_note_saves_it_without_asking() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    type_text(&mut h, "x");
+    open_note(&mut h, "BRAVO");
+    assert_eq!(h.state().session.text, "BRAVO");
+    assert!(read(tmp.path(), "20261203_090000-aaa.md").contains('x'));
+}
+
+#[test]
+fn closing_saves_without_asking() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "df -h");
+    let id = eframe::egui::ViewportId::ROOT;
+    h.input_mut().viewports.entry(id).or_default().events.push(eframe::egui::ViewportEvent::Close);
+    h.step();
+    assert_eq!(names(tmp.path()).len(), 1);
+    assert_eq!(h.state().session.pending, None);
+}
+
+#[test]
+fn clicking_the_row_of_the_open_note_keeps_the_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    type_text(&mut h, "x");
+    h.state_mut().picker.input = "zzz".into();
+    open_note(&mut h, "ALPHA");
+    assert!(tmp.path().join("20261203_090000-zzz.md").exists());
+    assert!(h.state().session.text.contains('x'));
+    assert!(!h.state().status.as_ref().unwrap().contains("Can't"));
+}
+
+#[test]
+fn undo_never_brings_back_another_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    wait(&mut h);
+    open_note(&mut h, "BRAVO");
+    wait(&mut h);
+    press(&mut h, Modifiers::COMMAND, Key::Z);
+    assert_eq!(h.state().session.text, "BRAVO");
+    wait(&mut h);
+    assert_eq!(read(tmp.path(), "20261203_100000-bbb.md"), "BRAVO");
+}
+
+/// Opens ALPHA, changes it on disk, types and waits until syspad notices.
+fn conflict(dir: &Path) -> Harness<'static, SyspadApp> {
+    two_notes(dir);
+    let mut h = harness(dir);
+    open_note(&mut h, "ALPHA");
+    fs::write(dir.join("20261203_090000-aaa.md"), "OUTSIDE").unwrap();
+    type_text(&mut h, "x");
+    wait(&mut h);
+    assert_eq!(read(dir, "20261203_090000-aaa.md"), "OUTSIDE");
+    h
+}
+
+#[test]
+fn outside_change_can_be_overwritten() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = conflict(tmp.path());
+    click_nth(&mut h, "Keep my text", 0);
+    assert!(read(tmp.path(), "20261203_090000-aaa.md").contains("ALPHA"));
+    assert!(h.query_by_label("Keep my text").is_none());
+}
+
+#[test]
+fn outside_change_can_be_loaded() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = conflict(tmp.path());
+    click_nth(&mut h, "Load the file", 0);
+    assert_eq!(h.state().session.text, "OUTSIDE");
+    assert_eq!(read(tmp.path(), "20261203_090000-aaa.md"), "OUTSIDE");
+}
+
+#[test]
+fn outside_change_can_keep_both() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = conflict(tmp.path());
+    click_nth(&mut h, "Keep both", 0);
+    assert_eq!(read(tmp.path(), "20261203_090000-aaa.md"), "OUTSIDE");
+    let files = names(tmp.path());
+    assert_eq!(files.len(), 3);
+    assert!(files.iter().any(|f| f.ends_with("-aaa.md") && read(tmp.path(), f).contains("ALPHA")));
+}
+
+#[test]
+fn failed_autosave_keeps_text_and_asks_before_leaving() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("notes");
+    fs::write(&file, "x").unwrap();
+    let mut h = harness(&file);
+    type_text(&mut h, "df -h");
+    wait(&mut h);
+    assert!(h.state().status.as_ref().unwrap().contains("Can't save"));
+    press(&mut h, Modifiers::COMMAND, Key::N);
+    assert_eq!(h.state().session.text, "df -h");
+    h.get_by_label("Discard");
+}
+
+#[test]
+fn text_is_saved_while_typing_never_stops() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    // Each step is a quarter of a second.
+    for _ in 0..20 {
+        h.event(Event::Text("x".into()));
+        h.step();
+    }
+    assert!(names(tmp.path()).is_empty());
+    for _ in 0..25 {
+        h.event(Event::Text("x".into()));
+        h.step();
+    }
+    assert_eq!(names(tmp.path()).len(), 1);
 }

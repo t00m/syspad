@@ -1,18 +1,20 @@
-//! Modal dialogs: unsaved changes, delete and help.
+//! Modal dialogs: failed save, outside change, delete and help.
 
 use eframe::egui;
 
 use super::SyspadApp;
-use crate::session::Choice;
+use crate::session::{Action, Choice};
 
+/// Shown when the note can't be saved before it is left.
 pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
-    if app.session.pending.is_none() {
+    if app.session.pending.is_none() || app.conflict {
         return;
     }
     let mut choice = None;
     egui::Modal::new(egui::Id::unique("unsaved")).show(ctx, |ui| {
         ui.heading("Unsaved changes");
-        ui.label("Save this note before you go on?");
+        ui.label("This note could not be saved:");
+        ui.label(app.status.as_deref().unwrap_or(""));
         ui.horizontal(|ui| {
             if ui.button("Save").clicked() {
                 choice = Some(Choice::Save);
@@ -37,6 +39,60 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         }
         Ok(None) => {}
         Err(e) => app.save_error(e),
+    }
+}
+
+/// Asks what to do when another program changed the file of the open note.
+pub(super) fn show_conflict(app: &mut SyspadApp, ctx: &egui::Context) {
+    if !app.conflict {
+        return;
+    }
+    let Some(meta) = app.session.meta.clone() else {
+        app.conflict = false;
+        return;
+    };
+    let name = meta.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let (mut mine, mut load, mut both) = (false, false, false);
+    egui::Modal::new(egui::Id::unique("conflict")).show(ctx, |ui| {
+        ui.heading("The file was changed outside syspad");
+        ui.label(format!("{name} is not the version you opened."));
+        ui.horizontal(|ui| {
+            both = ui.button("Keep both").on_hover_text("Save your text as a new note").clicked();
+            mine = ui.button("Keep my text").on_hover_text("Overwrite the file").clicked();
+            load = ui.button("Load the file").on_hover_text("Drop your unsaved changes").clicked();
+        });
+    });
+    if load {
+        let next = app.session.pending.take();
+        match app.store.load(&meta.path) {
+            Ok(_) => app.run(Action::Open(meta), ctx),
+            Err(e) => {
+                app.status = Some(format!("Can't open {name}: {e}"));
+                app.session.pending = next;
+                return;
+            }
+        }
+        app.conflict = false;
+        if let Some(action) = next {
+            app.run(action, ctx);
+        }
+    } else if mine || both {
+        app.conflict = false;
+        if both {
+            app.session.detach(super::now());
+        }
+        let old = app.session.meta.as_ref().map(|m| m.path.clone());
+        match app.session.overwrite(&app.store) {
+            Ok(()) => {
+                app.after_save(old);
+                app.rescan();
+                app.focus_editor = true;
+                if let Some(action) = app.session.pending.take() {
+                    app.run(action, ctx);
+                }
+            }
+            Err(e) => app.save_error(e),
+        }
     }
 }
 

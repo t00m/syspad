@@ -25,6 +25,8 @@ pub struct NoteMeta {
 #[derive(Debug)]
 pub enum SaveError {
     Empty,
+    /// Another program changed the file since it was loaded or saved.
+    Changed,
     Io(io::Error),
 }
 
@@ -32,6 +34,7 @@ impl fmt::Display for SaveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SaveError::Empty => write!(f, "Nothing to save: the note is empty"),
+            SaveError::Changed => write!(f, "The file was changed by another program"),
             SaveError::Io(e) => write!(f, "{e}"),
         }
     }
@@ -74,13 +77,22 @@ impl NoteStore {
             let title = read_title(&path).unwrap_or_default();
             notes.push(NoteMeta { path, timestamp, sep, project, title });
         }
-        notes.sort_by(|a, b| a.timestamp.cmp(&b.timestamp).then(a.project.cmp(&b.project)));
+        sort_notes(&mut notes);
         Ok(notes)
     }
 
     pub fn load(&self, path: &Path) -> io::Result<String> {
         let bytes = fs::read(path)?;
         String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    }
+
+    /// True when the file exists and no longer holds `expected`.
+    pub fn changed(&self, path: &Path, expected: &str) -> io::Result<bool> {
+        match fs::read(path) {
+            Ok(bytes) => Ok(bytes != expected.as_bytes()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e),
+        }
     }
 
     /// Reads a note for the search index; bad UTF-8 bytes become U+FFFD.
@@ -147,6 +159,11 @@ impl NoteStore {
         let title = text.lines().find_map(title_of).unwrap_or_default();
         NoteMeta { path, timestamp, sep, project: project.to_string(), title }
     }
+}
+
+/// Oldest first, then by project.
+pub fn sort_notes(notes: &mut [NoteMeta]) {
+    notes.sort_by(|a, b| a.timestamp.cmp(&b.timestamp).then(a.project.cmp(&b.project)));
 }
 
 /// True when both paths name one file, as on case-insensitive file systems.
