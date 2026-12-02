@@ -133,9 +133,9 @@ fn period_kind(p: Period) -> &'static str {
     }
 }
 
-/// Kind of period. A new kind starts at the current period's first day, or today.
+/// Kind of period. A new kind starts around the current period, or today.
 fn period_kind_picker(ui: &mut egui::Ui, period: &mut Period) -> egui::Response {
-    let day = period.anchor().unwrap_or_else(|| Local::now().date_naive());
+    let day = period.reference_day().unwrap_or_else(|| Local::now().date_naive());
     let kind = period_kind(*period);
     let choices = [Period::All, Period::year_of(day), Period::month_of(day), Period::week_of(day), Period::day_of(day)];
     egui::ComboBox::from_id_salt("period")
@@ -168,14 +168,10 @@ fn period_stepper(ui: &mut egui::Ui, period: &mut Period) {
     });
 }
 
-/// Month of the period's first day (a week's Thursday). Days with notes are underlined; a click moves the period there.
+/// Month of the period. Days with notes are underlined; a click shows that day, or its week.
 fn calendar(ui: &mut egui::Ui, notes: &[NoteMeta], project: Option<&str>, period: &mut Period) {
-    let Some(mut anchor) = period.anchor() else { return };
-    if let Period::Week(..) = period {
-        // A week belongs to the month of its Thursday, as in ISO weeks.
-        anchor += chrono::Duration::days(3);
-    }
-    let (year, month) = (anchor.year(), anchor.month());
+    let Some(shown) = period.reference_day() else { return };
+    let (year, month) = (shown.year(), shown.month());
     let marked: std::collections::BTreeSet<u32> = notes
         .iter()
         .filter(|n| project.is_none_or(|p| n.project == p))
@@ -204,7 +200,7 @@ fn calendar(ui: &mut egui::Ui, notes: &[NoteMeta], project: Option<&str>, period
                     button = button.stroke(ui.visuals().selection.stroke);
                 }
                 if ui.add(button).clicked() {
-                    *period = period.same_kind_at(date);
+                    *period = period.clicked(date);
                 }
             }
             ui.end_row();
@@ -220,16 +216,17 @@ fn note_count(ui: &mut egui::Ui, n: usize) {
     }
 }
 
-/// Row text: weak timestamp, the project as a coloured chip, then the title.
+/// Row text: weak timestamp, the project as a tinted chip, then the title.
 fn row_text(ui: &egui::Ui, meta: &NoteMeta, text: &str) -> egui::text::LayoutJob {
     let font = egui::TextStyle::Body.resolve(ui.style());
     let visuals = ui.visuals();
     let mut job = egui::text::LayoutJob::default();
     let time = egui::TextFormat::simple(font.clone(), visuals.weak_text_color());
     job.append(&meta.timestamp.format(TIME_FORMAT).to_string(), 0.0, time);
+    // A tinted chip in both themes, so the project never reads as part of the title.
     let chip = egui::TextFormat {
-        background: visuals.faint_bg_color,
-        ..egui::TextFormat::simple(font.clone(), visuals.hyperlink_color)
+        background: visuals.selection.bg_fill.gamma_multiply(0.45),
+        ..egui::TextFormat::simple(font.clone(), visuals.strong_text_color())
     };
     job.append(&format!(" {} ", meta.project), 6.0, chip);
     job.append(text, 6.0, egui::TextFormat::simple(font, visuals.text_color()));
@@ -252,24 +249,25 @@ fn note_list(
         return None;
     }
     let mut clicked = None;
-    egui::ScrollArea::vertical().id_salt("note-list").show(ui, |ui| {
-        for (n, text) in list {
-            let meta = (*n).clone();
+    let row_height = ui.spacing().interact_size.y.max(ui.text_style_height(&egui::TextStyle::Body));
+    // Only the rows in view are laid out, so long lists stay fast.
+    egui::ScrollArea::vertical().id_salt("note-list").show_rows(ui, row_height, list.len(), |ui, range| {
+        for (n, text) in &list[range] {
             ui.horizontal(|ui| {
-                let marked = bookmarks.contains(&meta.path);
+                let marked = bookmarks.contains(&n.path);
                 let (star, hint) = if marked { ("★", "Remove bookmark") } else { ("☆", "Bookmark") };
                 if icon(ui, star).on_hover_text(hint).clicked() {
-                    clicked = Some(RowAction::Bookmark(meta.clone()));
+                    clicked = Some(RowAction::Bookmark((*n).clone()));
                 }
                 if icon(ui, "✏").on_hover_text("Edit").clicked() {
-                    clicked = Some(RowAction::Edit(meta.clone()));
+                    clicked = Some(RowAction::Edit((*n).clone()));
                 }
                 if icon(ui, "🗑").on_hover_text("Move to trash").clicked() {
-                    clicked = Some(RowAction::Delete(meta.clone()));
+                    clicked = Some(RowAction::Delete((*n).clone()));
                 }
                 let label = row_text(ui, n, text);
                 if ui.add(egui::Button::selectable(false, label).truncate()).clicked() {
-                    clicked = Some(RowAction::Open(meta.clone()));
+                    clicked = Some(RowAction::Open((*n).clone()));
                 }
             });
         }

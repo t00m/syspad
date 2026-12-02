@@ -92,6 +92,7 @@ impl SyspadApp {
             Err(e) => self.status = Some(format!("Can't read {}: {e}", self.store.dir().display())),
         }
         self.projects = project_counts(&self.notes);
+        self.bookmarks.reload();
         let store = &self.store;
         self.index.update(&self.notes, |p| store.load_lossy(p));
         self.index_gen += 1;

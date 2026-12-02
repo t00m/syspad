@@ -109,13 +109,17 @@ impl Period {
         }
     }
 
-    /// The period of the same kind that holds `day`. All becomes that day.
-    pub fn same_kind_at(&self, day: NaiveDate) -> Self {
+    /// Day that stands for the period: its first day, or a week's Thursday as in ISO weeks.
+    pub fn reference_day(&self) -> Option<NaiveDate> {
+        let first = self.anchor()?;
+        Some(if let Period::Week(..) = self { first + chrono::Duration::days(3) } else { first })
+    }
+
+    /// Period after a calendar click: the week of that day in week view, otherwise that day.
+    pub fn clicked(&self, day: NaiveDate) -> Self {
         match self {
-            Period::Year(..) => Period::year_of(day),
-            Period::Month(..) => Period::month_of(day),
             Period::Week(..) => Period::week_of(day),
-            Period::All | Period::Day(_) => Period::Day(day),
+            _ => Period::Day(day),
         }
     }
 
@@ -327,12 +331,20 @@ mod tests {
     }
 
     #[test]
-    fn same_kind_moves_to_the_period_of_a_day() {
+    fn calendar_click_picks_week_or_day() {
         let day = d(2026, 12, 9);
-        assert_eq!(Period::Week(2026, 1).same_kind_at(day), Period::Week(2026, 50));
-        assert_eq!(Period::Month(2025, 1).same_kind_at(day), Period::Month(2026, 12));
-        assert_eq!(Period::Day(d(2025, 1, 1)).same_kind_at(day), Period::Day(day));
-        assert_eq!(Period::All.same_kind_at(day), Period::Day(day));
+        assert_eq!(Period::Week(2026, 1).clicked(day), Period::Week(2026, 50));
+        assert_eq!(Period::Month(2025, 1).clicked(day), Period::Day(day));
+        assert_eq!(Period::Day(d(2025, 1, 1)).clicked(day), Period::Day(day));
+        assert_eq!(Period::All.clicked(day), Period::Day(day));
+    }
+
+    #[test]
+    fn a_week_belongs_to_its_thursday() {
+        assert_eq!(Period::Week(2026, 49).reference_day(), Some(d(2026, 12, 3)));
+        assert_eq!(Period::Week(2026, 1).reference_day(), Some(d(2026, 1, 1)));
+        assert_eq!(Period::Month(2026, 12).reference_day(), Some(d(2026, 12, 1)));
+        assert_eq!(Period::All.reference_day(), None);
     }
 
     #[test]

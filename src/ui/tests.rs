@@ -970,3 +970,17 @@ fn sidebar_labels_sit_left_of_their_widgets() {
         assert!(l.right() <= combo.left(), "{label}: {l:?} {combo:?}");
     }
 }
+
+#[test]
+fn long_lists_draw_only_visible_rows() {
+    let tmp = tempfile::tempdir().unwrap();
+    for i in 0..2000 {
+        let ts = chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap().and_hms_opt(0, 0, 0).unwrap()
+            + chrono::Duration::minutes(i);
+        fs::write(tmp.path().join(format!("{}-ops.md", ts.format("%Y%m%d_%H%M%S"))), format!("note {i}")).unwrap();
+    }
+    let h = harness(tmp.path());
+    h.get_by_label("2000 notes");
+    let drawn = h.get_all_by_label("✏").count();
+    assert!(drawn < 100, "{drawn} rows drawn");
+}
