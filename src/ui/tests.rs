@@ -630,3 +630,20 @@ fn copy_from_search_box_is_not_rewritten() {
         .collect();
     assert_eq!(copied, ["kernel"]);
 }
+
+#[test]
+fn picker_mouse_click_picks_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261130_090000-infra-backup.md"), "old").unwrap();
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::L);
+    type_text(&mut h, "ba");
+    let at = h.get_by_label("infra-backup").rect().center();
+    h.hover_at(at);
+    h.run();
+    h.drag_at(at);
+    h.run();
+    h.drop_at(at);
+    h.run();
+    assert_eq!(h.state().picker.input, "infra-backup");
+}

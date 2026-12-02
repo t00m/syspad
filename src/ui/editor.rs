@@ -78,7 +78,9 @@ fn picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let mut chosen = None;
     egui::Popup::from_response(&resp).open(open).width(220.0).show(|ui| {
         for (i, name) in matches.iter().enumerate() {
-            if ui.selectable_label(app.picker.highlight == Some(i), name).clicked() {
+            // Picked on press: the press takes focus from the text box and closes this popup.
+            let item = ui.selectable_label(app.picker.highlight == Some(i), name);
+            if item.clicked() || (item.hovered() && ui.input(|inp| inp.pointer.primary_pressed())) {
                 chosen = Some(name.clone());
             }
         }
