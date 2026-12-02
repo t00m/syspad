@@ -4,6 +4,7 @@ mod dialog;
 mod editor;
 mod preview;
 mod sidebar;
+mod tabs;
 
 use std::path::PathBuf;
 
@@ -58,8 +59,14 @@ pub struct SyspadApp {
     press_selection: Option<String>,
     /// Preview selection at the last right press, for the menu that opens on release.
     right_press_selection: String,
-    /// The editor holds another note, so its undo history must go.
-    reset_undo: bool,
+    /// Open notes. The state of the active one is in `session`, `picker` and `preview`.
+    tabs: Vec<tabs::Tab>,
+    active: usize,
+    last_id: u64,
+    /// Text boxes no tab uses anymore; their state can go.
+    dead_editors: Vec<u64>,
+    /// Scroll the tab bar to the active tab.
+    show_active_tab: bool,
     /// Open question: the file of this note was changed by another program.
     conflict: bool,
     /// Autosave times, in egui seconds.
@@ -103,7 +110,11 @@ impl SyspadApp {
             kept_cursor: None,
             press_selection: None,
             right_press_selection: String::new(),
-            reset_undo: false,
+            tabs: vec![tabs::Tab::new(0)],
+            active: 0,
+            last_id: 0,
+            dead_editors: Vec::new(),
+            show_active_tab: false,
             conflict: false,
             last_edit: 0.0,
             dirty_since: None,
@@ -316,12 +327,12 @@ impl SyspadApp {
         }
     }
 
-    /// True when the note at this path is open in the editor.
+    /// True when the note at this path is in the active tab.
     fn is_open(&self, meta: &NoteMeta) -> bool {
         self.session.meta.as_ref().is_some_and(|m| m.path == meta.path)
     }
 
-    /// Moves a note to the trash. Resets the editor if that note was open.
+    /// Moves a note to the trash and closes its tab.
     fn delete(&mut self, meta: NoteMeta) {
         let name = meta.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         match self.store.trash(&meta) {
@@ -329,12 +340,8 @@ impl SyspadApp {
                 if let Err(e) = self.bookmarks.remove(&meta.path) {
                     self.status = Some(format!("Can't update bookmarks: {e}"));
                 }
-                if self.is_open(&meta) {
-                    self.session.reset(now());
-                    self.reset_undo = true;
-                    self.picker = PickerState::default();
-                    self.preview = false;
-                    self.focus_editor = true;
+                if let Some(i) = self.tab_of(&meta.path) {
+                    self.close_tab(i);
                 }
                 self.status = Some(format!("Moved {name} to the trash"));
             }
@@ -350,7 +357,11 @@ impl SyspadApp {
         if self.session.needs_save() && matches!(&action, Action::Open(m) if self.is_open(m)) {
             self.save_before_leaving();
             self.focus_editor = true;
-        } else if self.save_before_leaving() {
+            return;
+        }
+        // Closing another tab doesn't touch the active one.
+        let other = matches!(action, Action::CloseTab(id) if id != self.tabs[self.active].id);
+        if other || self.save_before_leaving() {
             self.run(action, ctx);
         } else {
             self.session.pending = Some(action);
@@ -359,26 +370,24 @@ impl SyspadApp {
 
     fn run(&mut self, action: Action, ctx: &egui::Context) {
         match action {
-            Action::New => {
-                self.session.reset(now());
-                self.reset_undo = true;
-                self.picker = PickerState::default();
-                self.preview = false;
-                self.focus_editor = true;
-            }
+            Action::New => self.new_note(),
             Action::Edit(meta) => {
-                self.preview = false;
-                self.run(Action::Open(meta), ctx);
-            }
-            Action::Open(meta) => match self.store.load(&meta.path) {
-                Ok(text) => {
-                    self.picker = picker_for(&meta.project);
-                    self.session.open(meta, text);
-                    self.reset_undo = true;
-                    self.focus_editor = true;
+                self.open_note(meta.clone());
+                if self.is_open(&meta) {
+                    self.preview = false;
                 }
-                Err(e) => self.status = Some(format!("Can't open {}: {e}", meta.path.display())),
-            },
+            }
+            Action::Open(meta) => self.open_note(meta),
+            Action::Switch(id) => {
+                if let Some(i) = self.tab_index(id) {
+                    self.activate(i);
+                }
+            }
+            Action::CloseTab(id) => {
+                if let Some(i) = self.tab_index(id) {
+                    self.close_tab(i);
+                }
+            }
             Action::Close => {
                 self.allow_close = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -388,6 +397,23 @@ impl SyspadApp {
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
         let cmd = egui::Modifiers::COMMAND;
+        // Shift first: without it, Ctrl+Tab also matches Ctrl+Shift+Tab.
+        let (back, forward, close) = ctx.input_mut(|i| {
+            (
+                i.consume_key(cmd | egui::Modifiers::SHIFT, egui::Key::Tab) || i.consume_key(cmd, egui::Key::PageUp),
+                i.consume_key(cmd, egui::Key::Tab) || i.consume_key(cmd, egui::Key::PageDown),
+                i.consume_key(cmd, egui::Key::W),
+            )
+        });
+        if back {
+            self.step_tab(-1, ctx);
+        }
+        if forward {
+            self.step_tab(1, ctx);
+        }
+        if close {
+            self.request(Action::CloseTab(self.tabs[self.active].id), ctx);
+        }
         let (save, new, preview, picker, rescan, find) = ctx.input_mut(|i| {
             (
                 i.consume_key(cmd, egui::Key::S),

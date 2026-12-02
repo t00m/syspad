@@ -211,7 +211,7 @@ fn write_synced(file: &Path, text: &str, like: &Path) -> io::Result<()> {
 }
 
 /// A line counts as a title unless it is empty or only `-` and `=` characters.
-fn title_of(line: &str) -> Option<String> {
+pub(crate) fn title_of(line: &str) -> Option<String> {
     let t = line.trim();
     let rule = t.chars().all(|c| c == '-' || c == '=');
     (!rule).then(|| t.chars().take(TITLE_MAX).collect())

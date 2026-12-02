@@ -200,12 +200,14 @@ fn ctrl_p_toggles_preview_and_keeps_text() {
     h.run();
     press(&mut h, Modifiers::COMMAND, Key::P);
     assert!(h.state().preview);
-    h.get_by_label("Disk report");
+    // The tab title and the heading.
+    assert_eq!(h.get_all_by_label("Disk report").count(), 2);
     h.get_by_label("df -h");
     h.get_by_label_contains("du -sh /var");
     press(&mut h, Modifiers::COMMAND, Key::P);
     assert!(!h.state().preview);
-    assert!(h.query_by_label("Disk report").is_none());
+    // Only the tab title is left.
+    assert_eq!(h.get_all_by_label("Disk report").count(), 1);
     assert_eq!(h.state().session.text, text);
 }
 
@@ -353,7 +355,7 @@ fn icon_glyphs_are_in_fonts() {
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
     let font = eframe::egui::FontId::proportional(14.0);
-    for icon in ["➕", "✏", "🗑", "☆", "★"] {
+    for icon in ["➕", "✏", "🗑", "☆", "★", "×"] {
         assert!(h.ctx.fonts_mut(|f| f.has_glyphs(&font, icon)), "missing glyph {icon}");
     }
 }
@@ -545,7 +547,7 @@ fn sidebar_is_at_most_a_third_of_the_window() {
 
 /// Selects preview text by dragging from one label to another, then copies it.
 fn copy_in_preview(h: &mut Harness<'_, SyspadApp>, from: &str, to: &str) -> Vec<String> {
-    let a = h.get_by_label(from).rect().left_center() + eframe::egui::vec2(1.0, 0.0);
+    let a = h.get_all_by_label(from).last().unwrap().rect().left_center() + eframe::egui::vec2(1.0, 0.0);
     let b = h.get_by_label(to).rect().right_center() - eframe::egui::vec2(1.0, 0.0);
     h.drag_at(a);
     h.run();
@@ -653,7 +655,7 @@ fn body_size(h: &Harness<'_, SyspadApp>) -> f32 {
 }
 
 fn heading_height(h: &Harness<'_, SyspadApp>) -> f32 {
-    h.get_by_label("Big title").rect().height()
+    h.get_all_by_label("Big title").last().unwrap().rect().height()
 }
 
 #[test]
@@ -806,7 +808,7 @@ fn preview_context_menu_copies_selection_as_markdown() {
     h.get_by_label_contains("Disk full").click();
     h.run();
     press(&mut h, Modifiers::COMMAND, Key::P);
-    let a = h.get_by_label("Disk full").rect().left_center() + eframe::egui::vec2(1.0, 0.0);
+    let a = h.get_all_by_label("Disk full").last().unwrap().rect().left_center() + eframe::egui::vec2(1.0, 0.0);
     let b = h.get_by_label(" now.").rect().right_center() - eframe::egui::vec2(1.0, 0.0);
     h.drag_at(a);
     h.run();
@@ -830,7 +832,7 @@ fn preview_right_click_on_empty_space_keeps_selection() {
     h.get_by_label_contains("Disk full").click();
     h.run();
     press(&mut h, Modifiers::COMMAND, Key::P);
-    let a = h.get_by_label("Disk full").rect().left_center() + eframe::egui::vec2(1.0, 0.0);
+    let a = h.get_all_by_label("Disk full").last().unwrap().rect().left_center() + eframe::egui::vec2(1.0, 0.0);
     let b = h.get_by_label(" now.").rect().right_center() - eframe::egui::vec2(1.0, 0.0);
     h.drag_at(a);
     h.run();
@@ -924,7 +926,7 @@ fn bookmark_follows_rename_and_is_dropped_on_delete() {
     press(&mut h, Modifiers::COMMAND, Key::S);
     h.get_by_label("Bookmarks").click();
     h.run();
-    h.get_by_label_contains("Rotate logs");
+    h.get_all_by_label_contains("Rotate logs").next().unwrap();
     click_nth(&mut h, "🗑", 0);
     h.get_by_label("Move to trash").click();
     h.run();
@@ -1010,8 +1012,9 @@ fn two_notes(dir: &Path) {
     fs::write(dir.join("20261203_100000-bbb.md"), "BRAVO").unwrap();
 }
 
+/// Clicks the row of a note. The sidebar comes before the tabs, so the row is the first match.
 fn open_note(h: &mut Harness<'_, SyspadApp>, title: &str) {
-    h.get_by_label_contains(title).click();
+    h.get_all_by_label_contains(title).next().unwrap().click();
     h.run();
 }
 
@@ -1209,4 +1212,151 @@ fn text_is_saved_while_typing_never_stops() {
         h.step();
     }
     assert_eq!(names(tmp.path()).len(), 1);
+}
+
+/// Titles of the open tabs and the index of the active one.
+fn tabs(h: &Harness<'_, SyspadApp>) -> (Vec<String>, usize) {
+    (h.state().tab_titles(), h.state().active)
+}
+
+#[test]
+fn notes_open_in_tabs_and_only_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    assert_eq!(tabs(&h).0, ["New note"]);
+    open_note(&mut h, "ALPHA");
+    open_note(&mut h, "BRAVO");
+    // The empty first tab is reused.
+    assert_eq!(tabs(&h), (vec!["ALPHA".into(), "BRAVO".into()], 1));
+    open_note(&mut h, "ALPHA");
+    assert_eq!(tabs(&h), (vec!["ALPHA".into(), "BRAVO".into()], 0));
+    assert_eq!(h.state().session.text, "ALPHA");
+}
+
+#[test]
+fn ctrl_tab_cycles_and_ctrl_w_closes() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    open_note(&mut h, "BRAVO");
+    press(&mut h, Modifiers::COMMAND, Key::N);
+    assert_eq!(tabs(&h), (vec!["ALPHA".into(), "BRAVO".into(), "New note".into()], 2));
+    press(&mut h, Modifiers::COMMAND, Key::Tab);
+    assert_eq!(tabs(&h).1, 0);
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::Tab);
+    assert_eq!(tabs(&h).1, 2);
+    press(&mut h, Modifiers::COMMAND, Key::PageUp);
+    assert_eq!(h.state().session.text, "BRAVO");
+    press(&mut h, Modifiers::COMMAND, Key::W);
+    assert_eq!(tabs(&h), (vec!["ALPHA".into(), "New note".into()], 1));
+    press(&mut h, Modifiers::COMMAND, Key::W);
+    press(&mut h, Modifiers::COMMAND, Key::W);
+    assert_eq!(tabs(&h), (vec!["New note".into()], 0));
+    type_text(&mut h, "ready");
+    assert_eq!(h.state().session.text, "ready");
+}
+
+#[test]
+fn ctrl_n_does_not_pile_up_empty_tabs() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    press(&mut h, Modifiers::COMMAND, Key::N);
+    press(&mut h, Modifiers::COMMAND, Key::N);
+    press(&mut h, Modifiers::COMMAND, Key::Tab);
+    press(&mut h, Modifiers::COMMAND, Key::N);
+    assert_eq!(tabs(&h), (vec!["ALPHA".into(), "New note".into()], 1));
+}
+
+#[test]
+fn tabs_keep_their_own_undo_and_preview() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    wait(&mut h);
+    type_text(&mut h, "x");
+    wait(&mut h);
+    open_note(&mut h, "BRAVO");
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    press(&mut h, Modifiers::COMMAND, Key::Tab);
+    assert!(!h.state().preview);
+    press(&mut h, Modifiers::COMMAND, Key::Z);
+    assert_eq!(h.state().session.text, "ALPHA");
+    press(&mut h, Modifiers::COMMAND, Key::Tab);
+    assert!(h.state().preview);
+    assert_eq!(h.state().session.text, "BRAVO");
+    wait(&mut h);
+    assert_eq!(read(tmp.path(), "20261203_090000-aaa.md"), "ALPHA");
+    assert_eq!(read(tmp.path(), "20261203_100000-bbb.md"), "BRAVO");
+}
+
+#[test]
+fn switching_tabs_loads_outside_changes() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    open_note(&mut h, "BRAVO");
+    fs::write(tmp.path().join("20261203_090000-aaa.md"), "OUTSIDE").unwrap();
+    press(&mut h, Modifiers::COMMAND, Key::Tab);
+    assert_eq!(h.state().session.text, "OUTSIDE");
+    // A file that is gone keeps its text in the tab.
+    fs::remove_file(tmp.path().join("20261203_100000-bbb.md")).unwrap();
+    press(&mut h, Modifiers::COMMAND, Key::Tab);
+    assert_eq!(h.state().session.text, "BRAVO");
+    assert!(h.state().status.as_ref().unwrap().contains("is gone"));
+}
+
+#[test]
+fn failed_save_blocks_the_switch_and_discard_restores_the_tab() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    open_note(&mut h, "BRAVO");
+    h.state_mut().session.text.clear();
+    press(&mut h, Modifiers::COMMAND, Key::Tab);
+    assert_eq!(tabs(&h).1, 1);
+    h.get_by_label("Discard").click();
+    h.run();
+    assert_eq!(tabs(&h), (vec!["ALPHA".into(), "BRAVO".into()], 0));
+    assert_eq!(read(tmp.path(), "20261203_100000-bbb.md"), "BRAVO");
+}
+
+#[test]
+fn trashing_a_note_closes_its_tab() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    open_note(&mut h, "BRAVO");
+    // Rows are newest first, so the second one is ALPHA, in the inactive tab.
+    click_nth(&mut h, "🗑", 1);
+    h.get_by_label("Move to trash").click();
+    h.run();
+    assert_eq!(tabs(&h), (vec!["BRAVO".into()], 0));
+    assert_eq!(h.state().session.text, "BRAVO");
+    click_nth(&mut h, "🗑", 0);
+    h.get_by_label("Move to trash").click();
+    h.run();
+    assert_eq!(tabs(&h), (vec!["New note".into()], 0));
+    wait(&mut h);
+    assert_eq!(names(tmp.path()), [".trash"]);
+}
+
+#[test]
+fn closing_an_inactive_tab_with_the_mouse_keeps_the_active_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    open_note(&mut h, "BRAVO");
+    type_text(&mut h, "x");
+    click_nth(&mut h, "×", 0);
+    assert_eq!(tabs(&h).0.len(), 1);
+    assert!(h.state().session.text.contains("BRAVO") && h.state().session.text.contains('x'));
 }

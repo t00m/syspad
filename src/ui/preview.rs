@@ -69,14 +69,14 @@ impl egui::Plugin for MarkdownCopy {
 }
 
 /// Draws the note as Markdown. Returns the area it covers.
-pub(super) fn show(ui: &mut egui::Ui, text: &str) -> egui::Rect {
+pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64) -> egui::Rect {
     let copying = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy | egui::Event::Cut)));
     if copying {
         ui.ctx().data_mut(|d| d.insert_temp(source_id(), Arc::new(text.to_string())));
     }
     let theme = CodeTheme::from_memory(ui.ctx(), ui.style());
     let body = ui.text_style_height(&egui::TextStyle::Body);
-    egui::ScrollArea::vertical().id_salt("preview").show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt(("preview", tab)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         for block in blocks(text) {
             match block {

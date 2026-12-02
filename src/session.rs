@@ -11,6 +11,9 @@ pub enum Action {
     New,
     Open(NoteMeta),
     Edit(NoteMeta),
+    /// Shows the tab with this id.
+    Switch(u64),
+    CloseTab(u64),
     Close,
 }
 
@@ -83,7 +86,12 @@ impl Session {
                 self.pending = None;
                 Ok(None)
             }
-            Choice::Discard => Ok(self.pending.take()),
+            // The note may stay open in a tab, so it goes back to its saved state.
+            Choice::Discard => {
+                self.text = self.saved_text.clone();
+                self.project = self.saved_project.clone();
+                Ok(self.pending.take())
+            }
             Choice::Save => {
                 self.save(store)?;
                 Ok(self.pending.take())

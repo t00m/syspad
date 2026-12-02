@@ -3,7 +3,7 @@
 use eframe::egui;
 
 use super::SyspadApp;
-use crate::session::{Action, Choice};
+use crate::session::Choice;
 
 /// Shown when the note can't be saved before it is left.
 pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
@@ -32,8 +32,9 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     let old = app.session.meta.as_ref().map(|m| m.path.clone());
     match app.session.resolve(choice, &app.store) {
         Ok(Some(action)) => {
-            if choice == Choice::Save {
-                app.after_save(old);
+            match choice {
+                Choice::Save => app.after_save(old),
+                _ => app.picker = super::picker_for(&app.session.project),
             }
             app.run(action, ctx);
         }
@@ -65,7 +66,7 @@ pub(super) fn show_conflict(app: &mut SyspadApp, ctx: &egui::Context) {
     if load {
         let next = app.session.pending.take();
         match app.store.load(&meta.path) {
-            Ok(_) => app.run(Action::Open(meta), ctx),
+            Ok(text) => app.show_note(meta, text),
             Err(e) => {
                 app.status = Some(format!("Can't open {name}: {e}"));
                 app.session.pending = next;
