@@ -7,6 +7,8 @@ use crate::markdown::copy_source;
 
 const PICKER_ID: &str = "project-picker";
 const EDITOR_ID: &str = "note-editor";
+/// The picker and its list keep this width whatever they hold.
+const PICKER_WIDTH: f32 = 130.0;
 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     // egui drops the selection when the editor loses focus, so keep it from the moment of a press.
@@ -202,12 +204,12 @@ fn picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
             app.picker.move_highlight(-1, matches.len());
         }
     }
-    let resp = ui.add(
-        egui::TextEdit::singleline(&mut app.picker.input)
-            .id(id)
-            .desired_width(130.0)
-            .hint_text("unknown"),
-    );
+    let edit = egui::TextEdit::singleline(&mut app.picker.input)
+        .id(id)
+        .desired_width(PICKER_WIDTH)
+        .hint_text("unknown");
+    // Exact size, so the wrapping top bar can never squeeze it.
+    let resp = ui.add_sized([PICKER_WIDTH, ui.spacing().interact_size.y], edit);
     if resp.changed() {
         app.picker.highlight = None;
     }
@@ -221,10 +223,11 @@ fn picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
     }
     let open = resp.has_focus() && !matches.is_empty();
     let mut chosen = None;
-    egui::Popup::from_response(&resp).open(open).width(130.0).show(|ui| {
+    egui::Popup::from_response(&resp).open(open).width(PICKER_WIDTH).show(|ui| {
         for (i, name) in matches.iter().enumerate() {
             // Picked on press: the press takes focus from the text box and closes this popup.
-            let item = ui.selectable_label(app.picker.highlight == Some(i), name);
+            let row = egui::Button::selectable(app.picker.highlight == Some(i), name).truncate();
+            let item = ui.add_sized([PICKER_WIDTH, ui.spacing().interact_size.y], row);
             if item.clicked() || (item.hovered() && ui.input(|inp| inp.pointer.primary_pressed())) {
                 chosen = Some(name.clone());
             }

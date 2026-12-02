@@ -854,3 +854,49 @@ fn preview_right_click_on_empty_space_keeps_selection() {
     click_step(&mut h, "Copy selection");
     assert_eq!(copied(&h), [md]);
 }
+
+/// Width of the single-line text box in the editor top bar.
+fn picker_width(h: &Harness<'_, SyspadApp>) -> f32 {
+    let third = h.ctx.content_rect().width() / 3.0;
+    h.get_all_by_role(eframe::egui::accesskit::Role::TextInput)
+        .map(|n| n.rect())
+        .find(|r| r.left() > third)
+        .unwrap()
+        .width()
+}
+
+#[test]
+fn picker_keeps_its_width_while_deleting() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261130_090000-infra-backup.md"), "old").unwrap();
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::L);
+    let mut widths = vec![picker_width(&h)];
+    type_text(&mut h, "infra-backup-and-a-very-long-project-name");
+    widths.push(picker_width(&h));
+    for _ in 0..42 {
+        press(&mut h, Modifiers::NONE, Key::Backspace);
+        widths.push(picker_width(&h));
+    }
+    assert!(widths.iter().all(|w| (w - widths[0]).abs() < 0.5), "{widths:?}");
+}
+#[test]
+fn picker_list_rows_share_one_width() {
+    let tmp = tempfile::tempdir().unwrap();
+    for name in ["infra-backup", "ops", "a-really-long-project-name-for-tests"] {
+        fs::write(tmp.path().join(format!("20261130_090000-{name}.md")), "old").unwrap();
+    }
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::L);
+    let rows = |h: &Harness<'_, SyspadApp>| -> Vec<f32> {
+        ["infra-backup", "ops", "a-really-long-project-name-for-tests"]
+            .iter()
+            .filter_map(|n| h.query_by_label(n).map(|x| x.rect().width()))
+            .collect()
+    };
+    let all = rows(&h);
+    assert_eq!(all.len(), 3);
+    type_text(&mut h, "infra");
+    let one = rows(&h);
+    assert!(all.iter().chain(&one).all(|w| (w - all[0]).abs() < 0.5), "{all:?} {one:?}");
+}
