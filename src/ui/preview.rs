@@ -95,7 +95,12 @@ pub(super) fn show(ui: &mut egui::Ui, text: &str) -> egui::Rect {
                 Block::Item { depth, marker, spans } => {
                     ui.horizontal_wrapped(|ui| {
                         ui.add_space(16.0 * depth as f32);
-                        ui.label(marker);
+                        // Later text of an item has no marker and lines up with its first line.
+                        if marker.is_empty() {
+                            ui.add_space(16.0);
+                        } else {
+                            ui.label(marker);
+                        }
                         spans_ui(ui, &spans, None);
                     });
                 }
