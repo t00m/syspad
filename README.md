@@ -27,9 +27,8 @@ Each note is named `{timestamp}-{project}.md`, for example `20261201_193400-infr
 
 - **Calendar**: pick a day to list its notes. Days with notes are underlined. Filter the list by project.
 - **Projects**: pick a project to list its notes, newest first. Narrow the list with the period selector: All, Year, Month or Week (Monday to Sunday). Use `<` and `>` to step to the previous or next period.
-
 - **Search**: find notes by words or a phrase. Ctrl+F opens it.
-  - Case and accents don't matter: `cafe` finds `Café`.
+  - Case and accents don't matter: `cafe` finds `Café`. Ligatures and full-width letters match their plain forms, `ss` finds `ß`, and Greek final `ς` matches `σ`.
   - Several words find notes that contain all of them, anywhere. Put a phrase in quotes to match it exactly: `"disk full"`.
   - The note text, its project and its filename are searched.
   - Narrow the results by project and by period. Each result shows the first line that matches.
@@ -39,6 +38,16 @@ Click a note to open it. Change its project and save to rename the file.
 - ➕ starts a new note.
 - ✏ opens a note for editing and leaves the preview.
 - 🗑 moves a note to `notes/.trash` after you confirm. Restore it with your file manager.
+- ? shows what syspad is, where to get it and who makes it.
+
+The left panel takes at most a third of the window.
+
+## Preview
+
+Ctrl+P shows the note as Markdown. Text you copy from the preview goes to the clipboard as Markdown source, so links and formatting are kept:
+
+- Plain words inside one paragraph are copied as they are.
+- Otherwise, every block your selection touches is copied whole, from its source.
 
 ## Shortcuts
 
@@ -48,7 +57,7 @@ Click a note to open it. Change its project and save to rename the file.
 | Ctrl+S | Save |
 | Ctrl+P | Toggle Markdown preview |
 | Ctrl+L | Go to the project picker |
-| Ctrl+F | Search notes |
+| Ctrl+F | Search notes, with the old query selected |
 | F5 | Rescan the notes folder |
 
 ## Build from source
