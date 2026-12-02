@@ -1,50 +1,38 @@
-//! Left panel: New button, Calendar, Projects and Search tabs.
+//! Left panel: New button, the Notes view (search, project, period, calendar) and Bookmarks.
 
-use chrono::{Datelike, Local, Months, NaiveDate};
+use chrono::{Datelike, Local, NaiveDate};
 use eframe::egui;
 
 use super::SyspadApp;
-use crate::query::{days_with_notes, month_grid, notes_for_project_in, notes_on_day, Period};
+use crate::query::{month_grid, Period};
 use crate::search::SearchCache;
 use crate::session::Action;
 use crate::store::NoteMeta;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Tab {
-    Calendar,
-    Projects,
-    Search,
+    Notes,
+    Bookmarks,
 }
 
 pub(super) struct SidebarState {
     pub tab: Tab,
-    pub month: (i32, u32),
-    pub day: NaiveDate,
-    pub day_filter: Option<String>,
+    pub query: String,
     pub project: Option<String>,
     pub period: Period,
-    pub search_query: String,
-    pub search_project: Option<String>,
-    pub search_period: Period,
     pub focus_search: bool,
-    pub search_cache: SearchCache,
+    pub cache: SearchCache,
 }
 
 impl Default for SidebarState {
     fn default() -> Self {
-        let today = Local::now().date_naive();
         Self {
-            tab: Tab::Calendar,
-            month: (today.year(), today.month()),
-            day: today,
-            day_filter: None,
+            tab: Tab::Notes,
+            query: String::new(),
             project: None,
             period: Period::All,
-            search_query: String::new(),
-            search_project: None,
-            search_period: Period::All,
             focus_search: false,
-            search_cache: SearchCache::default(),
+            cache: SearchCache::default(),
         }
     }
 }
@@ -54,7 +42,10 @@ pub(super) enum RowAction {
     Open(NoteMeta),
     Edit(NoteMeta),
     Delete(NoteMeta),
+    Bookmark(NoteMeta),
 }
+
+const TIME_FORMAT: &str = "%Y-%m-%d %H:%M";
 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
@@ -63,101 +54,73 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         if ui.button("➕").on_hover_text("New note").clicked() {
             app.request(Action::New, &ctx);
         }
-        ui.selectable_value(&mut app.sidebar.tab, Tab::Calendar, "Calendar");
-        ui.selectable_value(&mut app.sidebar.tab, Tab::Projects, "Projects");
-        ui.selectable_value(&mut app.sidebar.tab, Tab::Search, "Search");
+        ui.selectable_value(&mut app.sidebar.tab, Tab::Notes, "Notes");
+        ui.selectable_value(&mut app.sidebar.tab, Tab::Bookmarks, "Bookmarks");
     });
     ui.separator();
     let action = match app.sidebar.tab {
-        Tab::Calendar => calendar(app, ui),
-        Tab::Projects => projects(app, ui),
-        Tab::Search => search(app, ui),
+        Tab::Notes => notes(app, ui),
+        Tab::Bookmarks => bookmarks(app, ui),
     };
     match action {
         Some(RowAction::Open(meta)) => app.request(Action::Open(meta), &ctx),
         Some(RowAction::Edit(meta)) if app.is_open(&meta) => app.preview = false,
         Some(RowAction::Edit(meta)) => app.request(Action::Edit(meta), &ctx),
         Some(RowAction::Delete(meta)) => app.pending_delete = Some(meta),
+        Some(RowAction::Bookmark(meta)) => app.toggle_bookmark(&meta),
         None => {}
     }
 }
 
-fn calendar(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
+/// Search box, project and period filters, a calendar for short periods, then the notes.
+fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     let s = &mut app.sidebar;
-    let (year, month) = s.month;
-    let first = NaiveDate::from_ymd_opt(year, month, 1)?;
-    ui.horizontal(|ui| {
-        if ui.button("<").clicked() {
-            let prev = first - Months::new(1);
-            s.month = (prev.year(), prev.month());
-        }
-        ui.label(first.format("%B %Y").to_string());
-        if ui.button(">").clicked() {
-            let next = first + Months::new(1);
-            s.month = (next.year(), next.month());
-        }
-    });
-    let marked = days_with_notes(&app.notes, year, month);
-    let today = Local::now().date_naive();
-    egui::Grid::new("month").num_columns(7).spacing([4.0, 2.0]).show(ui, |ui| {
-        for name in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] {
-            ui.weak(name);
-        }
+    let resp = ui.add(egui::TextEdit::singleline(&mut s.query).hint_text("Search notes").desired_width(f32::INFINITY));
+    if std::mem::take(&mut s.focus_search) {
+        resp.request_focus();
+        // Select the old query so typing replaces it.
+        let mut state = egui::TextEdit::load_state(ui.ctx(), resp.id).unwrap_or_default();
+        state.cursor.set_char_range(Some(egui::text::CCursorRange::select_all_str(&s.query)));
+        state.store(ui.ctx(), resp.id);
+    }
+    // Labels on the left, widgets on the right.
+    egui::Grid::new("filters").num_columns(2).show(ui, |ui| {
+        let label = ui.label("Project:");
+        let current = s.project.clone().unwrap_or_else(|| "all".into());
+        egui::ComboBox::from_id_salt("project-filter")
+            .selected_text(current)
+            .truncate()
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut s.project, None, "all");
+                for p in &app.projects {
+                    ui.selectable_value(&mut s.project, Some(p.name.clone()), format!("{} ({})", p.name, p.count));
+                }
+            })
+            .response
+            .labelled_by(label.id);
         ui.end_row();
-        for week in month_grid(year, month) {
-            for cell in week {
-                let Some(d) = cell else {
-                    ui.label("");
-                    continue;
-                };
-                let date = NaiveDate::from_ymd_opt(year, month, d);
-                let mut text = egui::RichText::new(d.to_string());
-                if marked.contains(&d) {
-                    text = text.strong().underline();
-                }
-                let mut button = egui::Button::selectable(date == Some(s.day), text);
-                if date == Some(today) {
-                    button = button.stroke(ui.visuals().selection.stroke);
-                }
-                if ui.add(button).clicked() {
-                    s.day = date.unwrap_or(s.day);
-                }
-            }
-            ui.end_row();
-        }
+        let label = ui.label("Period:");
+        period_kind_picker(ui, &mut s.period).labelled_by(label.id);
+        ui.end_row();
     });
-    let current = s.day_filter.clone().unwrap_or_else(|| "all".into());
-    egui::ComboBox::from_label("project filter").selected_text(current).show_ui(ui, |ui| {
-        ui.selectable_value(&mut s.day_filter, None, "all");
-        for p in &app.projects {
-            ui.selectable_value(&mut s.day_filter, Some(p.name.clone()), &p.name);
-        }
-    });
+    period_stepper(ui, &mut s.period);
+    if matches!(s.period, Period::Month(..) | Period::Week(..) | Period::Day(_)) {
+        calendar(ui, &app.notes, s.project.as_deref(), &mut s.period);
+    }
     ui.separator();
-    let list = notes_on_day(&app.notes, s.day, s.day_filter.as_deref());
-    note_list(ui, &titled(&list), "%H:%M")
+    let found = s.cache.rows(&app.index, app.index_gen, &s.query, s.project.as_deref(), s.period);
+    note_count(ui, found.len());
+    let rows: Vec<_> = found.iter().map(|(m, line)| (m, line.as_str())).collect();
+    note_list(ui, &rows, &app.bookmarks)
 }
 
-fn projects(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
-    let s = &mut app.sidebar;
-    egui::ScrollArea::vertical().id_salt("project-names").max_height(200.0).show(ui, |ui| {
-        for p in &app.projects {
-            let selected = s.project.as_deref() == Some(p.name.as_str());
-            let label = format!("{} ({})", p.name, p.count);
-            if ui.add(egui::Button::selectable(selected, label).truncate()).clicked() {
-                s.project = Some(p.name.clone());
-            }
-        }
-    });
-    ui.separator();
-    period_picker(ui, &mut s.period);
-    let list = s
-        .project
-        .as_deref()
-        .map(|p| notes_for_project_in(&app.notes, p, s.period))
-        .unwrap_or_default();
+/// Bookmarked notes, newest first.
+fn bookmarks(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
+    let mut list: Vec<&NoteMeta> = app.notes.iter().filter(|n| app.bookmarks.contains(&n.path)).collect();
+    list.sort_by_key(|n| std::cmp::Reverse(n.timestamp));
     note_count(ui, list.len());
-    note_list(ui, &titled(&list), "%Y-%m-%d %H:%M")
+    let rows: Vec<_> = list.iter().map(|n| (*n, n.title.as_str())).collect();
+    note_list(ui, &rows, &app.bookmarks)
 }
 
 fn period_kind(p: Period) -> &'static str {
@@ -170,41 +133,83 @@ fn period_kind(p: Period) -> &'static str {
     }
 }
 
-/// Kind of period (All, Year, Month, Week), then arrows to step through periods.
-fn period_picker(ui: &mut egui::Ui, period: &mut Period) {
-    let today = Local::now().date_naive();
+/// Kind of period. A new kind starts at the current period's first day, or today.
+fn period_kind_picker(ui: &mut egui::Ui, period: &mut Period) -> egui::Response {
+    let day = period.anchor().unwrap_or_else(|| Local::now().date_naive());
     let kind = period_kind(*period);
-    egui::ComboBox::from_label("period").selected_text(kind).show_ui(ui, |ui| {
-        let choices = [
-            Period::All,
-            Period::year_of(today),
-            Period::month_of(today),
-            Period::week_of(today),
-        ];
-        for choice in choices {
-            let name = period_kind(choice);
-            if ui.selectable_label(kind == name, name).clicked() && kind != name {
-                *period = choice;
+    let choices = [Period::All, Period::year_of(day), Period::month_of(day), Period::week_of(day), Period::day_of(day)];
+    egui::ComboBox::from_id_salt("period")
+        .selected_text(kind)
+        .show_ui(ui, |ui| {
+            for choice in choices {
+                let name = period_kind(choice);
+                if ui.selectable_label(kind == name, name).clicked() && kind != name {
+                    *period = choice;
+                }
             }
-        }
-    });
-    if *period != Period::All {
-        // Arrows first, so a long label wraps instead of widening the panel.
-        ui.horizontal(|ui| {
-            if ui.button("<").clicked() {
-                *period = period.prev();
-            }
-            if ui.button(">").clicked() {
-                *period = period.next();
-            }
-            ui.add(egui::Label::new(period.label()).wrap());
-        });
-    }
+        })
+        .response
 }
 
-/// Rows that show each note's title.
-fn titled<'a>(list: &[&'a NoteMeta]) -> Vec<(&'a NoteMeta, &'a str)> {
-    list.iter().map(|n| (*n, n.title.as_str())).collect()
+/// Arrows to step to the previous or next period, then its name.
+fn period_stepper(ui: &mut egui::Ui, period: &mut Period) {
+    if *period == Period::All {
+        return;
+    }
+    // Arrows first, so a long label wraps instead of widening the panel.
+    ui.horizontal(|ui| {
+        if ui.button("<").clicked() {
+            *period = period.prev();
+        }
+        if ui.button(">").clicked() {
+            *period = period.next();
+        }
+        ui.add(egui::Label::new(period.label()).wrap());
+    });
+}
+
+/// Month of the period's first day (a week's Thursday). Days with notes are underlined; a click moves the period there.
+fn calendar(ui: &mut egui::Ui, notes: &[NoteMeta], project: Option<&str>, period: &mut Period) {
+    let Some(mut anchor) = period.anchor() else { return };
+    if let Period::Week(..) = period {
+        // A week belongs to the month of its Thursday, as in ISO weeks.
+        anchor += chrono::Duration::days(3);
+    }
+    let (year, month) = (anchor.year(), anchor.month());
+    let marked: std::collections::BTreeSet<u32> = notes
+        .iter()
+        .filter(|n| project.is_none_or(|p| n.project == p))
+        .filter(|n| n.timestamp.year() == year && n.timestamp.month() == month)
+        .map(|n| n.timestamp.day())
+        .collect();
+    let today = Local::now().date_naive();
+    egui::Grid::new("month").num_columns(7).spacing([4.0, 2.0]).show(ui, |ui| {
+        for name in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] {
+            ui.weak(name);
+        }
+        ui.end_row();
+        for week in month_grid(year, month) {
+            for cell in week {
+                let Some(date) = cell.and_then(|d| NaiveDate::from_ymd_opt(year, month, d)) else {
+                    ui.label("");
+                    continue;
+                };
+                let mut text = egui::RichText::new(date.day().to_string());
+                if marked.contains(&date.day()) {
+                    text = text.strong().underline();
+                }
+                let inside = period.contains(date.and_hms_opt(12, 0, 0).unwrap_or_default());
+                let mut button = egui::Button::selectable(inside, text);
+                if date == today {
+                    button = button.stroke(ui.visuals().selection.stroke);
+                }
+                if ui.add(button).clicked() {
+                    *period = period.same_kind_at(date);
+                }
+            }
+            ui.end_row();
+        }
+    });
 }
 
 fn note_count(ui: &mut egui::Ui, n: usize) {
@@ -215,45 +220,28 @@ fn note_count(ui: &mut egui::Ui, n: usize) {
     }
 }
 
-/// Search box, project and period filters, then the matching notes.
-fn search(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
-    let s = &mut app.sidebar;
-    let resp = ui.add(
-        egui::TextEdit::singleline(&mut s.search_query)
-            .hint_text("Search notes")
-            .desired_width(f32::INFINITY),
-    );
-    if std::mem::take(&mut s.focus_search) {
-        resp.request_focus();
-        // Select the old query so typing replaces it.
-        let mut state = egui::TextEdit::load_state(ui.ctx(), resp.id).unwrap_or_default();
-        state.cursor.set_char_range(Some(egui::text::CCursorRange::select_all_str(&s.search_query)));
-        state.store(ui.ctx(), resp.id);
-    }
-    let current = s.search_project.clone().unwrap_or_else(|| "all".into());
-    ui.horizontal(|ui| {
-        let label = ui.label("Project:");
-        egui::ComboBox::from_id_salt("search-project")
-            .selected_text(current)
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut s.search_project, None, "all");
-                for p in &app.projects {
-                    ui.selectable_value(&mut s.search_project, Some(p.name.clone()), &p.name);
-                }
-            })
-            .response
-            .labelled_by(label.id);
-    });
-    period_picker(ui, &mut s.search_period);
-    ui.separator();
-    let found = s.search_cache.rows(&app.index, app.index_gen, &s.search_query, s.search_project.as_deref(), s.search_period);
-    note_count(ui, found.len());
-    let rows: Vec<_> = found.iter().map(|(m, line)| (m, line.as_str())).collect();
-    note_list(ui, &rows, "%Y-%m-%d %H:%M")
+/// Row text: weak timestamp, the project as a coloured chip, then the title.
+fn row_text(ui: &egui::Ui, meta: &NoteMeta, text: &str) -> egui::text::LayoutJob {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let visuals = ui.visuals();
+    let mut job = egui::text::LayoutJob::default();
+    let time = egui::TextFormat::simple(font.clone(), visuals.weak_text_color());
+    job.append(&meta.timestamp.format(TIME_FORMAT).to_string(), 0.0, time);
+    let chip = egui::TextFormat {
+        background: visuals.faint_bg_color,
+        ..egui::TextFormat::simple(font.clone(), visuals.hyperlink_color)
+    };
+    job.append(&format!(" {} ", meta.project), 6.0, chip);
+    job.append(text, 6.0, egui::TextFormat::simple(font, visuals.text_color()));
+    job
 }
 
-/// One row per note with Edit and Delete icons; returns what the user clicked.
-fn note_list(ui: &mut egui::Ui, list: &[(&NoteMeta, &str)], time_format: &str) -> Option<RowAction> {
+/// One row per note with Bookmark, Edit and Delete icons; returns what the user clicked.
+fn note_list(
+    ui: &mut egui::Ui,
+    list: &[(&NoteMeta, &str)],
+    bookmarks: &crate::bookmarks::Bookmarks,
+) -> Option<RowAction> {
     if list.is_empty() {
         ui.weak("No notes");
         return None;
@@ -263,13 +251,18 @@ fn note_list(ui: &mut egui::Ui, list: &[(&NoteMeta, &str)], time_format: &str) -
         for (n, text) in list {
             let meta = (*n).clone();
             ui.horizontal(|ui| {
+                let marked = bookmarks.contains(&meta.path);
+                let (star, hint) = if marked { ("★", "Remove bookmark") } else { ("☆", "Bookmark") };
+                if ui.small_button(star).on_hover_text(hint).clicked() {
+                    clicked = Some(RowAction::Bookmark(meta.clone()));
+                }
                 if ui.small_button("✏").on_hover_text("Edit").clicked() {
                     clicked = Some(RowAction::Edit(meta.clone()));
                 }
                 if ui.small_button("🗑").on_hover_text("Move to trash").clicked() {
                     clicked = Some(RowAction::Delete(meta.clone()));
                 }
-                let label = format!("{}  {}  {}", n.timestamp.format(time_format), n.project, text);
+                let label = row_text(ui, n, text);
                 if ui.add(egui::Button::selectable(false, label).truncate()).clicked() {
                     clicked = Some(RowAction::Open(meta.clone()));
                 }

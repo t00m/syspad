@@ -12,6 +12,7 @@ use eframe::egui;
 
 use crate::picker::PickerState;
 use crate::query::{project_counts, ProjectCount};
+use crate::bookmarks::Bookmarks;
 use crate::fonts::{definitions, SystemFonts};
 use crate::search::SearchIndex;
 use crate::session::{Action, Session};
@@ -34,6 +35,7 @@ pub struct SyspadApp {
     index: SearchIndex,
     index_gen: u64,
     show_help: bool,
+    bookmarks: Bookmarks,
     settings: Settings,
     style_ready: bool,
     /// Pass in which the editor font families were installed.
@@ -53,6 +55,7 @@ pub struct SyspadApp {
 impl SyspadApp {
     pub fn new(notes_dir: PathBuf) -> Self {
         let settings = Settings::load(&crate::settings::path(&notes_dir));
+        let bookmarks = Bookmarks::load(&notes_dir);
         let mut app = Self {
             store: NoteStore::new(notes_dir),
             notes: Vec::new(),
@@ -69,6 +72,7 @@ impl SyspadApp {
             index: SearchIndex::default(),
             index_gen: 0,
             show_help: false,
+            bookmarks,
             settings,
             style_ready: false,
             fonts_pass: 0,
@@ -95,12 +99,6 @@ impl SyspadApp {
         let known = |p: &String| self.projects.iter().any(|c| &c.name == p);
         if self.sidebar.project.as_ref().is_some_and(|p| !known(p)) {
             self.sidebar.project = None;
-        }
-        if self.sidebar.day_filter.as_ref().is_some_and(|p| !known(p)) {
-            self.sidebar.day_filter = None;
-        }
-        if self.sidebar.search_project.as_ref().is_some_and(|p| !known(p)) {
-            self.sidebar.search_project = None;
         }
     }
 
@@ -192,10 +190,22 @@ impl SyspadApp {
         let new = self.session.meta.as_ref().map(|m| m.path.clone());
         let name = new.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
         self.status = name.map(|n| format!("Saved {n}"));
+        if let (Some(old), Some(new)) = (&old, &new)
+            && old != new
+            && let Err(e) = self.bookmarks.rename(old, new)
+        {
+            self.status = Some(format!("Saved, but couldn't update bookmarks: {e}"));
+        }
         if let Some(old) = old.filter(|o| Some(o) != new.as_ref() && o.exists()) {
             self.status = Some(format!("Saved, but couldn't remove {}", old.display()));
         }
         self.rescan();
+    }
+
+    fn toggle_bookmark(&mut self, meta: &NoteMeta) {
+        if let Err(e) = self.bookmarks.toggle(&meta.path) {
+            self.status = Some(format!("Can't save bookmarks: {e}"));
+        }
     }
 
     /// True when the note at this path is open in the editor.
@@ -208,6 +218,9 @@ impl SyspadApp {
         let name = meta.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         match self.store.trash(&meta) {
             Ok(_) => {
+                if let Err(e) = self.bookmarks.remove(&meta.path) {
+                    self.status = Some(format!("Can't update bookmarks: {e}"));
+                }
                 if self.is_open(&meta) {
                     self.session.reset(now());
                     self.picker = PickerState::default();
@@ -269,7 +282,7 @@ impl SyspadApp {
             )
         });
         if find {
-            self.sidebar.tab = sidebar::Tab::Search;
+            self.sidebar.tab = sidebar::Tab::Notes;
             self.sidebar.focus_search = true;
         }
         if save {
