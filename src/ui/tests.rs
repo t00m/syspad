@@ -510,3 +510,123 @@ fn stale_search_project_is_cleared() {
     h.run();
     assert_eq!(h.state().sidebar.search_project, None);
 }
+
+#[test]
+fn ctrl_f_selects_old_query() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    search_for(&mut h, "rotate");
+    search_for(&mut h, "kernel");
+    assert_eq!(h.state().sidebar.search_query, "kernel");
+}
+
+#[test]
+fn search_project_filter_has_plain_label() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    search_for(&mut h, "rotate");
+    assert!(h.query_by_label("search project").is_none());
+}
+
+#[test]
+fn sidebar_is_at_most_a_third_of_the_window() {
+    let tmp = tempfile::tempdir().unwrap();
+    let long = "x".repeat(400);
+    fs::write(tmp.path().join("20261201_090000-infra.md"), &long).unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().sidebar.tab = super::sidebar::Tab::Projects;
+    h.state_mut().sidebar.project = Some("infra".into());
+    h.run();
+    let width = h.ctx.content_rect().width();
+    let row = h.get_by_label_contains("xxxx").rect();
+    assert!(row.right() <= width / 3.0 + 1.0, "row ends at {} of {width}", row.right());
+    h.state_mut().sidebar.period = crate::query::Period::Week(2026, 53);
+    h.run();
+    let next = h.get_all_by_label(">").last().unwrap().rect();
+    assert!(next.right() <= width / 3.0 + 1.0, "period row ends at {} of {width}", next.right());
+    let label = h.get_by_label_contains("Week 53").rect();
+    assert!(label.right() <= width / 3.0 + 1.0, "period label ends at {} of {width}", label.right());
+}
+
+/// Selects preview text by dragging from one label to another, then copies it.
+fn copy_in_preview(h: &mut Harness<'_, SyspadApp>, from: &str, to: &str) -> Vec<String> {
+    let a = h.get_by_label(from).rect().left_center() + eframe::egui::vec2(1.0, 0.0);
+    let b = h.get_by_label(to).rect().right_center() - eframe::egui::vec2(1.0, 0.0);
+    h.drag_at(a);
+    h.run();
+    h.hover_at(b);
+    h.run();
+    h.drop_at(b);
+    h.run();
+    h.event(Event::Copy);
+    h.step();
+    h.output()
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            eframe::egui::OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn copy_in_preview_gives_markdown_source() {
+    let tmp = tempfile::tempdir().unwrap();
+    let md = "# Disk full\n\nSee [runbook](https://example.org/rb) now.";
+    fs::write(tmp.path().join("20261201_090000-infra.md"), md).unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().sidebar.tab = super::sidebar::Tab::Projects;
+    h.state_mut().sidebar.project = Some("infra".into());
+    h.run();
+    h.get_by_label_contains("Disk full").click();
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    assert_eq!(copy_in_preview(&mut h, "Disk full", " now."), [md]);
+}
+
+#[test]
+fn help_button_shows_about_and_closes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label("?").click();
+    h.run();
+    h.get_by_label_contains("notepad for system administrators");
+    h.get_by_label(&format!("syspad {}", env!("CARGO_PKG_VERSION")));
+    h.get_by_label("https://github.com/t00m/syspad");
+    h.get_by_label_contains("Tomás Vírseda");
+    h.get_by_label("Close").click();
+    h.run();
+    assert!(h.query_by_label_contains("notepad for system administrators").is_none());
+}
+
+#[test]
+fn copy_from_search_box_is_not_rewritten() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_090000-infra.md"), "See [kernel docs](u)").unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().sidebar.tab = super::sidebar::Tab::Projects;
+    h.state_mut().sidebar.project = Some("infra".into());
+    h.run();
+    h.get_by_label_contains("kernel docs").click();
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    search_for(&mut h, "kernel");
+    press(&mut h, Modifiers::COMMAND, Key::F);
+    h.event(Event::Copy);
+    h.step();
+    let copied: Vec<_> = h
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            eframe::egui::OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(copied, ["kernel"]);
+}

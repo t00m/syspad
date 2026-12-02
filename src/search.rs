@@ -25,9 +25,10 @@ fn collapse(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Lowercase text without accents, so `Café` and `cafe` compare equal.
+/// Lowercase text without accents or compatibility forms, so `Café` matches `cafe` and `ﬁle` matches `file`.
 pub fn fold(s: &str) -> String {
-    s.nfd().filter(|c| !is_combining_mark(*c)).collect::<String>().to_lowercase()
+    let base: String = s.nfkd().filter(|c| !is_combining_mark(*c)).collect();
+    base.to_lowercase().replace('ß', "ss").replace('ς', "σ")
 }
 
 /// Splits a query into folded terms. Quoted text stays one term.
@@ -43,6 +44,8 @@ pub fn parse_query(q: &str) -> Vec<String> {
             terms.extend(part.split_whitespace().map(fold));
         }
     }
+    // Accents alone fold to nothing or to a space; they are not terms.
+    terms.retain(|t| !t.trim().is_empty());
     terms
 }
 
@@ -226,10 +229,36 @@ mod tests {
     }
 
     #[test]
+    fn fold_handles_ligatures_and_full_width() {
+        assert_eq!(fold("ﬁle Ａｂｃ"), "file abc");
+    }
+
+    #[test]
+    fn fold_handles_sharp_s_and_final_sigma() {
+        assert_eq!(fold("Straße STRASSE ẞ"), "strasse strasse ss");
+        assert_eq!(fold("ΟΔΟΣ οδος"), "οδοσ οδοσ");
+    }
+
+    #[test]
+    fn accent_only_query_does_not_panic() {
+        let idx = SearchIndex::build(vec![(note(1, 9, "x", "a.md"), "\nsecond".into())]);
+        assert_eq!(idx.search("\u{301}", None, Period::All).len(), 1);
+    }
+
+    #[test]
+    fn snippet_found_through_ligature() {
+        let idx = SearchIndex::build(vec![(note(1, 9, "x", "a.md"), "intro\nthe ﬁle is here".into())]);
+        assert_eq!(idx.search("file", None, Period::All)[0].line, "the ﬁle is here");
+        let idx = SearchIndex::build(vec![(note(1, 9, "x", "a.md"), "intro\nStraße 1".into())]);
+        assert_eq!(idx.search("strasse", None, Period::All)[0].line, "Straße 1");
+    }
+
+    #[test]
     fn parses_words_and_phrases() {
         assert_eq!(parse_query(r#"nginx "Disk Full" Café"#), ["nginx", "disk full", "cafe"]);
         assert_eq!(parse_query(r#"a "open phrase"#), ["a", "open phrase"]);
         assert_eq!(parse_query("   "), Vec::<String>::new());
+        assert_eq!(parse_query("\u{301} ´ x"), ["x"]);
     }
 
     #[test]

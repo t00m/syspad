@@ -1,4 +1,4 @@
-//! Left panel: Calendar and Projects tabs with the note list.
+//! Left panel: New and Help buttons, Calendar, Projects and Search tabs.
 
 use chrono::{Datelike, Local, Months, NaiveDate};
 use eframe::egui;
@@ -58,9 +58,13 @@ pub(super) enum RowAction {
 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
-    ui.horizontal(|ui| {
+    // Wraps so a narrow panel never grows past its maximum width.
+    ui.horizontal_wrapped(|ui| {
         if ui.button("➕").on_hover_text("New note").clicked() {
             app.request(Action::New, &ctx);
+        }
+        if ui.button("?").on_hover_text("Help").clicked() {
+            app.show_help = true;
         }
         ui.selectable_value(&mut app.sidebar.tab, Tab::Calendar, "Calendar");
         ui.selectable_value(&mut app.sidebar.tab, Tab::Projects, "Projects");
@@ -143,7 +147,7 @@ fn projects(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
         for p in &app.projects {
             let selected = s.project.as_deref() == Some(p.name.as_str());
             let label = format!("{} ({})", p.name, p.count);
-            if ui.selectable_label(selected, label).clicked() {
+            if ui.add(egui::Button::selectable(selected, label).truncate()).clicked() {
                 s.project = Some(p.name.clone());
             }
         }
@@ -187,14 +191,15 @@ fn period_picker(ui: &mut egui::Ui, period: &mut Period) {
         }
     });
     if *period != Period::All {
+        // Arrows first, so a long label wraps instead of widening the panel.
         ui.horizontal(|ui| {
             if ui.button("<").clicked() {
                 *period = period.prev();
             }
-            ui.label(period.label());
             if ui.button(">").clicked() {
                 *period = period.next();
             }
+            ui.add(egui::Label::new(period.label()).wrap());
         });
     }
 }
@@ -222,13 +227,24 @@ fn search(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     );
     if std::mem::take(&mut s.focus_search) {
         resp.request_focus();
+        // Select the old query so typing replaces it.
+        let mut state = egui::TextEdit::load_state(ui.ctx(), resp.id).unwrap_or_default();
+        state.cursor.set_char_range(Some(egui::text::CCursorRange::select_all_str(&s.search_query)));
+        state.store(ui.ctx(), resp.id);
     }
     let current = s.search_project.clone().unwrap_or_else(|| "all".into());
-    egui::ComboBox::from_label("search project").selected_text(current).show_ui(ui, |ui| {
-        ui.selectable_value(&mut s.search_project, None, "all");
-        for p in &app.projects {
-            ui.selectable_value(&mut s.search_project, Some(p.name.clone()), &p.name);
-        }
+    ui.horizontal(|ui| {
+        let label = ui.label("Project:");
+        egui::ComboBox::from_id_salt("search-project")
+            .selected_text(current)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut s.search_project, None, "all");
+                for p in &app.projects {
+                    ui.selectable_value(&mut s.search_project, Some(p.name.clone()), &p.name);
+                }
+            })
+            .response
+            .labelled_by(label.id);
     });
     period_picker(ui, &mut s.search_period);
     ui.separator();
@@ -256,7 +272,7 @@ fn note_list(ui: &mut egui::Ui, list: &[(&NoteMeta, &str)], time_format: &str) -
                     clicked = Some(RowAction::Delete(meta.clone()));
                 }
                 let label = format!("{}  {}  {}", n.timestamp.format(time_format), n.project, text);
-                if ui.selectable_label(false, label).clicked() {
+                if ui.add(egui::Button::selectable(false, label).truncate()).clicked() {
                     clicked = Some(RowAction::Open(meta.clone()));
                 }
             });
