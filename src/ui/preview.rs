@@ -8,7 +8,7 @@ use egui_extras::syntax_highlighting::{code_view_ui, CodeTheme};
 use crate::markdown::{blocks, copy_source, Block, Span};
 
 fn source_id() -> egui::Id {
-    egui::Id::new("preview-source")
+    egui::Id::unique("preview-source")
 }
 
 /// Puts Markdown source on the clipboard when text is copied from the preview.
