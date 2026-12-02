@@ -14,33 +14,42 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         let focused = ui.memory(|m| m.has_focus(editor_id()));
         app.press_selection = focused.then(|| editor_selection(ui.ctx(), &app.session.text));
     }
-    ui.horizontal(|ui| {
-        ui.label("Project:");
-        picker(app, ui);
-        if ui.button("Save").clicked() {
-            app.save();
-        }
-        ui.toggle_value(&mut app.preview, "Preview");
+    // The left group wraps in the width the right group, measured last frame, leaves free.
+    let right_id = egui::Id::unique("toolbar-right-width");
+    let right_width = ui.data(|d| d.get_temp::<f32>(right_id)).unwrap_or(240.0);
+    ui.horizontal_top(|ui| {
         let ctx = ui.ctx().clone();
-        if ui.button("Copy").on_hover_text("Copy the selection, or the whole note").clicked() {
-            copy(app, &ctx);
-        }
-        let paste_button = egui::Button::new("Paste");
-        if ui.add_enabled(!app.preview, paste_button).on_hover_text("Paste at the cursor").clicked() {
-            paste(app, &ctx);
-        }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let left_width = (ui.available_width() - right_width - ui.spacing().item_spacing.x).max(0.0);
+        let left = egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true);
+        ui.allocate_ui_with_layout(egui::vec2(left_width, 0.0), left, |ui| {
+            ui.label("Project:");
+            picker(app, ui);
+            if ui.button("Save").clicked() {
+                app.save();
+            }
+            ui.toggle_value(&mut app.preview, "Preview");
+            if ui.button("Copy").on_hover_text("Copy the selection, or the whole note").clicked() {
+                copy(app, &ctx);
+            }
+            let paste_button = egui::Button::new("Paste");
+            if ui.add_enabled(!app.preview, paste_button).on_hover_text("Paste at the cursor").clicked() {
+                paste(app, &ctx);
+            }
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+            let start = ui.cursor().right();
             if ui.button("?").on_hover_text("Help").clicked() {
                 app.show_help = true;
             }
             font_family(app, ui);
-            let ctx = ui.ctx().clone();
             if ui.button("A+").on_hover_text("Larger text").clicked() {
                 app.change_font_size(1.0, &ctx);
             }
             if ui.button("A-").on_hover_text("Smaller text").clicked() {
                 app.change_font_size(-1.0, &ctx);
             }
+            let used = start - ui.cursor().right();
+            ui.data_mut(|d| d.insert_temp(right_id, used));
         });
     });
     ui.separator();
@@ -185,7 +194,7 @@ fn picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let resp = ui.add(
         egui::TextEdit::singleline(&mut app.picker.input)
             .id(id)
-            .desired_width(160.0)
+            .desired_width(130.0)
             .hint_text("unknown"),
     );
     if resp.changed() {
@@ -201,7 +210,7 @@ fn picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
     }
     let open = resp.has_focus() && !matches.is_empty();
     let mut chosen = None;
-    egui::Popup::from_response(&resp).open(open).width(160.0).show(|ui| {
+    egui::Popup::from_response(&resp).open(open).width(130.0).show(|ui| {
         for (i, name) in matches.iter().enumerate() {
             // Picked on press: the press takes focus from the text box and closes this popup.
             let item = ui.selectable_label(app.picker.highlight == Some(i), name);
@@ -226,6 +235,8 @@ fn font_family(app: &mut SyspadApp, ui: &mut egui::Ui) {
     egui::ComboBox::from_id_salt("font-family")
         .selected_text(current.as_deref().unwrap_or(DEFAULT_FONT))
         .height(400.0)
+        .width(110.0)
+        .truncate()
         .show_ui(ui, |ui| {
             if ui.selectable_label(current.is_none(), DEFAULT_FONT).clicked() {
                 chosen = Some(None);
