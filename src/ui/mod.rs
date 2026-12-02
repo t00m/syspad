@@ -12,7 +12,7 @@ use eframe::egui;
 
 use crate::picker::PickerState;
 use crate::query::{project_counts, ProjectCount};
-use crate::fonts::{apply_size, definitions, SystemFonts};
+use crate::fonts::{definitions, SystemFonts};
 use crate::search::SearchIndex;
 use crate::session::{Action, Session};
 use crate::settings::Settings;
@@ -36,6 +36,8 @@ pub struct SyspadApp {
     show_help: bool,
     settings: Settings,
     style_ready: bool,
+    /// Pass in which the editor font families were installed.
+    fonts_pass: u64,
     /// Loaded on first use, with the family names.
     system_fonts: Option<(SystemFonts, Vec<String>)>,
     /// Open preview context menu: where, and the selection when it opened.
@@ -69,6 +71,7 @@ impl SyspadApp {
             show_help: false,
             settings,
             style_ready: false,
+            fonts_pass: 0,
             system_fonts: None,
             preview_menu: None,
             kept_cursor: None,
@@ -121,9 +124,8 @@ impl SyspadApp {
         }
     }
 
-    fn change_font_size(&mut self, delta: f32, ctx: &egui::Context) {
+    fn change_font_size(&mut self, delta: f32) {
         self.settings.step_size(delta);
-        apply_size(ctx, self.settings.font_size);
         self.save_settings();
     }
 
@@ -150,14 +152,17 @@ impl SyspadApp {
         if std::mem::replace(&mut self.style_ready, true) {
             return;
         }
-        apply_size(ctx, self.settings.font_size);
+        let mut data = None;
         if let Some(family) = self.settings.font_family.clone() {
             self.font_families();
-            match self.system_fonts.as_ref().and_then(|(fonts, _)| fonts.data(&family)) {
-                Some(data) => ctx.set_fonts(definitions(Some(data))),
-                None => self.status = Some(format!("Font {family} not found, using the default")),
+            data = self.system_fonts.as_ref().and_then(|(fonts, _)| fonts.data(&family));
+            if data.is_none() {
+                self.status = Some(format!("Font {family} not found, using the default"));
             }
         }
+        // The editor families exist from the next pass on.
+        ctx.set_fonts(definitions(data));
+        self.fonts_pass = ctx.cumulative_pass_nr();
     }
 
     /// Takes the highlighted match, or the typed text, as the note's project.

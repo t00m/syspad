@@ -43,16 +43,20 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             }
             font_family(app, ui);
             if ui.button("A+").on_hover_text("Larger text").clicked() {
-                app.change_font_size(1.0, &ctx);
+                app.change_font_size(1.0);
             }
             if ui.button("A-").on_hover_text("Smaller text").clicked() {
-                app.change_font_size(-1.0, &ctx);
+                app.change_font_size(-1.0);
             }
             let used = start - ui.cursor().right();
             ui.data_mut(|d| d.insert_temp(right_id, used));
         });
     });
     ui.separator();
+    // Font size and family apply to this area only.
+    if ui.ctx().cumulative_pass_nr() > app.fonts_pass && app.style_ready {
+        crate::fonts::editor_style(ui.style_mut(), app.settings.font_size);
+    }
     if app.preview {
         let rect = super::preview::show(ui, &app.session.text);
         preview_menu(app, ui, rect);

@@ -662,21 +662,30 @@ fn body_size(h: &Harness<'_, SyspadApp>) -> f32 {
     h.ctx.global_style().text_styles[&eframe::egui::TextStyle::Body].size
 }
 
+fn heading_height(h: &Harness<'_, SyspadApp>) -> f32 {
+    h.get_by_label("Big title").rect().height()
+}
+
 #[test]
-fn larger_text_is_saved_and_restored() {
+fn larger_text_changes_only_the_editor_and_is_restored() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    let before = body_size(&h);
-    h.get_by_label("A+").click();
-    h.run();
-    assert!(body_size(&h) > before);
+    type_text(&mut h, "# Big title");
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    let (body, heading, help) = (body_size(&h), heading_height(&h), h.get_by_label("?").rect().height());
+    for _ in 0..3 {
+        h.get_by_label("A+").click();
+        h.run();
+    }
+    assert!(heading_height(&h) > heading);
+    assert_eq!(body_size(&h), body);
+    assert_eq!(h.get_by_label("?").rect().height(), help);
     let conf = fs::read_to_string(crate::settings::path(tmp.path())).unwrap();
-    assert!(conf.contains("font_size = 14"), "{conf}");
-    let h2 = harness(tmp.path());
-    assert_eq!(body_size(&h2), body_size(&h));
-    h.get_by_label("A-").click();
-    h.run();
-    assert_eq!(body_size(&h), before);
+    assert!(conf.contains("font_size = 16"), "{conf}");
+    let mut h2 = harness(tmp.path());
+    type_text(&mut h2, "# Big title");
+    press(&mut h2, Modifiers::COMMAND, Key::P);
+    assert_eq!(heading_height(&h2), heading_height(&h));
 }
 
 #[test]
