@@ -44,6 +44,8 @@ pub fn parse_query(q: &str) -> Vec<String> {
             terms.extend(part.split_whitespace().map(fold));
         }
     }
+    // Accents alone fold to nothing or to a space; they are not terms.
+    terms.retain(|t| !t.trim().is_empty());
     terms
 }
 
@@ -238,6 +240,12 @@ mod tests {
     }
 
     #[test]
+    fn accent_only_query_does_not_panic() {
+        let idx = SearchIndex::build(vec![(note(1, 9, "x", "a.md"), "\nsecond".into())]);
+        assert_eq!(idx.search("\u{301}", None, Period::All).len(), 1);
+    }
+
+    #[test]
     fn snippet_found_through_ligature() {
         let idx = SearchIndex::build(vec![(note(1, 9, "x", "a.md"), "intro\nthe ﬁle is here".into())]);
         assert_eq!(idx.search("file", None, Period::All)[0].line, "the ﬁle is here");
@@ -250,6 +258,7 @@ mod tests {
         assert_eq!(parse_query(r#"nginx "Disk Full" Café"#), ["nginx", "disk full", "cafe"]);
         assert_eq!(parse_query(r#"a "open phrase"#), ["a", "open phrase"]);
         assert_eq!(parse_query("   "), Vec::<String>::new());
+        assert_eq!(parse_query("\u{301} ´ x"), ["x"]);
     }
 
     #[test]

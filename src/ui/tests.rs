@@ -602,3 +602,31 @@ fn help_button_shows_about_and_closes() {
     h.run();
     assert!(h.query_by_label_contains("notepad for system administrators").is_none());
 }
+
+#[test]
+fn copy_from_search_box_is_not_rewritten() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_090000-infra.md"), "See [kernel docs](u)").unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().sidebar.tab = super::sidebar::Tab::Projects;
+    h.state_mut().sidebar.project = Some("infra".into());
+    h.run();
+    h.get_by_label_contains("kernel docs").click();
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    search_for(&mut h, "kernel");
+    press(&mut h, Modifiers::COMMAND, Key::F);
+    h.event(Event::Copy);
+    h.step();
+    let copied: Vec<_> = h
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            eframe::egui::OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(copied, ["kernel"]);
+}

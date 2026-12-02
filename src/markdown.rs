@@ -30,6 +30,8 @@ struct Builder {
     pos: Range<usize>,
     start: usize,
     item_start: usize,
+    // Headings and code blocks can sit inside items and quotes, so they keep their own start.
+    inner_start: usize,
     spans: Vec<Span>,
     strong: usize,
     italic: usize,
@@ -71,9 +73,8 @@ impl Builder {
     fn start(&mut self, tag: Tag) {
         let top = self.item.is_none() && self.quote == 0;
         match tag {
-            Tag::Paragraph | Tag::Heading { .. } | Tag::CodeBlock(_) | Tag::TableHead | Tag::TableRow if top => {
-                self.start = self.pos.start;
-            }
+            Tag::Heading { .. } | Tag::CodeBlock(_) => self.inner_start = self.pos.start,
+            Tag::Paragraph | Tag::TableHead | Tag::TableRow if top => self.start = self.pos.start,
             Tag::BlockQuote(_) if self.quote == 0 => self.start = self.pos.start,
             _ => {}
         }
@@ -117,7 +118,7 @@ impl Builder {
             TagEnd::Link => self.link = None,
             TagEnd::Heading(level) => {
                 let spans = self.take_spans();
-                self.emit(Block::Heading(heading_level(level), spans), self.start);
+                self.emit(Block::Heading(heading_level(level), spans), self.inner_start);
             }
             TagEnd::Paragraph if self.item.is_none() && self.quote == 0 => {
                 let spans = self.take_spans();
@@ -133,7 +134,7 @@ impl Builder {
             TagEnd::CodeBlock => {
                 if let Some((lang, text)) = self.code.take() {
                     let text = text.strip_suffix('\n').unwrap_or(&text).to_string();
-                    self.emit(Block::Code { lang, text }, self.start);
+                    self.emit(Block::Code { lang, text }, self.inner_start);
                 }
             }
             TagEnd::Item => self.flush_item(self.pos.end),
@@ -328,6 +329,14 @@ mod tests {
     fn copy_of_list_items_keeps_markers_and_links() {
         let md = "- one\n- [two](http://t)\n- three";
         assert_eq!(copy_source(md, "• one\n• two"), "- one\n- [two](http://t)");
+    }
+
+    #[test]
+    fn nested_code_and_heading_start_at_their_own_line() {
+        let md = "Intro\n\n- step:\n\n  ```\n  df -h\n  ```\n\nDone [x](y).";
+        assert!(copy_source(md, "df -h\nDone x.").starts_with("```"));
+        let md = "Intro\n\n- # Title\n\nDone [x](y).";
+        assert_eq!(copy_source(md, "Title\nDone x."), "# Title\n\nDone [x](y).");
     }
 
     #[test]

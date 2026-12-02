@@ -22,6 +22,11 @@ impl egui::Plugin for MarkdownCopy {
 
     fn on_end_pass(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx();
+        // A focused widget, such as the search box, copied its own text.
+        if ctx.memory(|m| m.focused()).is_some() {
+            ctx.data_mut(|d| d.remove_temp::<Arc<String>>(source_id()));
+            return;
+        }
         let Some(source) = ctx.data_mut(|d| d.remove_temp::<Arc<String>>(source_id())) else {
             return;
         };
