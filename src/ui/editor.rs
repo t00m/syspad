@@ -11,10 +11,12 @@ const EDITOR_ID: &str = "note-editor";
 const PICKER_WIDTH: f32 = 130.0;
 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
+    super::tabs::show(app, ui);
+    ui.separator();
     // egui drops the selection when the editor loses focus, so keep it from the moment of a press.
     if ui.input(|i| i.pointer.primary_pressed()) {
-        let focused = ui.memory(|m| m.has_focus(editor_id()));
-        app.press_selection = focused.then(|| editor_selection(ui.ctx(), &app.session.text));
+        let focused = ui.memory(|m| m.has_focus(editor_id(app)));
+        app.press_selection = focused.then(|| editor_selection(app, ui.ctx()));
     }
     // The left group wraps in the width the right group, measured last frame, leaves free.
     let right_id = egui::Id::unique("toolbar-right-width");
@@ -60,13 +62,17 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         crate::fonts::editor_style(ui.style_mut(), app.settings.font_size);
     }
     if app.preview {
-        let rect = super::preview::show(ui, &app.session.text);
+        let rect = super::preview::show(ui, &app.session.text, app.tabs[app.active].editor);
         preview_menu(app, ui, rect);
         return;
     }
     app.preview_menu = None;
-    let editor_id = editor_id();
-    egui::ScrollArea::vertical().show(ui, |ui| {
+    let editor_id = editor_id(app);
+    // egui keeps undo texts for each text box; drop those of closed notes.
+    for id in app.dead_editors.drain(..) {
+        egui::text_edit::TextEditState::default().store(ui.ctx(), text_box_id(id));
+    }
+    egui::ScrollArea::vertical().id_salt(editor_id).show(ui, |ui| {
         let edit = egui::TextEdit::multiline(&mut app.session.text)
             .id(editor_id)
             .code_editor()
@@ -89,6 +95,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         }
         if resp.changed() {
             app.session.mark_typing(super::now());
+            app.last_edit = ui.input(|i| i.time);
         }
         resp.context_menu(|ui| {
             let ctx = ui.ctx().clone();
@@ -115,15 +122,20 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     }
 }
 
-fn editor_id() -> egui::Id {
-    egui::Id::unique(EDITOR_ID)
+fn text_box_id(editor: u64) -> egui::Id {
+    egui::Id::unique((EDITOR_ID, editor))
+}
+
+/// Text box of the active tab.
+fn editor_id(app: &SyspadApp) -> egui::Id {
+    text_box_id(app.tabs[app.active].editor)
 }
 
 /// Selected editor text, or an empty string.
-fn editor_selection(ctx: &egui::Context, text: &str) -> String {
-    egui::TextEdit::load_state(ctx, editor_id())
+fn editor_selection(app: &SyspadApp, ctx: &egui::Context) -> String {
+    egui::TextEdit::load_state(ctx, editor_id(app))
         .and_then(|s| s.cursor.char_range())
-        .map(|r| r.slice_str(text).to_string())
+        .map(|r| r.slice_str(&app.session.text).to_string())
         .unwrap_or_default()
 }
 
@@ -131,8 +143,8 @@ fn editor_selection(ctx: &egui::Context, text: &str) -> String {
 fn copy(app: &mut SyspadApp, ctx: &egui::Context) {
     let selected = if app.preview {
         String::new()
-    } else if ctx.memory(|m| m.has_focus(editor_id())) {
-        editor_selection(ctx, &app.session.text)
+    } else if ctx.memory(|m| m.has_focus(editor_id(app))) {
+        editor_selection(app, ctx)
     } else {
         app.press_selection.clone().unwrap_or_default()
     };
@@ -185,6 +197,11 @@ fn preview_menu(app: &mut SyspadApp, ui: &mut egui::Ui, rect: egui::Rect) {
     if close || escape || outside {
         app.preview_menu = None;
     }
+}
+
+/// True while the user types a project name.
+pub(super) fn picker_focused(ctx: &egui::Context) -> bool {
+    ctx.memory(|m| m.has_focus(egui::Id::unique(PICKER_ID)))
 }
 
 fn picker(app: &mut SyspadApp, ui: &mut egui::Ui) {

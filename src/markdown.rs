@@ -30,14 +30,17 @@ struct Builder {
     pos: Range<usize>,
     start: usize,
     item_start: usize,
-    // Headings and code blocks can sit inside items and quotes, so they keep their own start.
+    // Headings, code blocks and table rows can sit inside items and quotes, so they keep their own start.
     inner_start: usize,
     spans: Vec<Span>,
     strong: usize,
     italic: usize,
     link: Option<String>,
     lists: Vec<Option<u64>>,
+    // Depth and marker. The marker is empty once the item's first text is out.
     item: Option<(usize, String)>,
+    // Items that hold the open quotes.
+    outer: Vec<Option<(usize, String)>>,
     quote: usize,
     code: Option<(String, String)>,
 }
@@ -66,23 +69,62 @@ impl Builder {
     fn flush_item(&mut self, end: usize) {
         if let Some((depth, marker)) = self.item.take() {
             let spans = self.take_spans();
-            self.out.push((Block::Item { depth, marker, spans }, self.item_start..end));
+            if !marker.is_empty() || !spans.is_empty() {
+                self.out.push((Block::Item { depth, marker, spans }, self.item_start..end));
+            }
+        }
+    }
+
+    /// Emits the text so far of the open item or quote, because another block starts inside it.
+    fn break_text(&mut self) {
+        let at = self.pos.start;
+        if let Some((depth, _)) = self.item {
+            self.flush_item(at);
+            self.item = Some((depth, String::new()));
+            self.item_start = at;
+        } else if self.quote > 0 {
+            self.flush_quote(at);
+            self.start = at;
+        }
+    }
+
+    fn flush_quote(&mut self, end: usize) {
+        let spans = self.take_spans();
+        if !spans.is_empty() {
+            self.out.push((Block::Quote(spans), self.start..end));
         }
     }
 
     fn start(&mut self, tag: Tag) {
         let top = self.item.is_none() && self.quote == 0;
         match tag {
-            Tag::Heading { .. } | Tag::CodeBlock(_) => self.inner_start = self.pos.start,
-            Tag::Paragraph | Tag::TableHead | Tag::TableRow if top => self.start = self.pos.start,
-            Tag::BlockQuote(_) if self.quote == 0 => self.start = self.pos.start,
+            Tag::Heading { .. } | Tag::CodeBlock(_) | Tag::Table(_) => {
+                self.break_text();
+                self.inner_start = self.pos.start;
+            }
+            Tag::TableHead | Tag::TableRow => self.inner_start = self.pos.start,
+            Tag::Paragraph if top => self.start = self.pos.start,
+            Tag::Paragraph if self.item.as_ref().is_some_and(|(_, m)| m.is_empty()) || !self.spans.is_empty() => {
+                if self.item.is_some() {
+                    self.break_text();
+                } else {
+                    // An empty line between two paragraphs of a quote.
+                    self.push_text("\n", false);
+                    self.push_text("\n", false);
+                }
+            }
             _ => {}
         }
         match tag {
             Tag::Strong => self.strong += 1,
             Tag::Emphasis => self.italic += 1,
             Tag::Link { dest_url, .. } => self.link = Some(dest_url.to_string()),
-            Tag::BlockQuote(_) => self.quote += 1,
+            Tag::BlockQuote(_) => {
+                self.break_text();
+                self.outer.push(self.item.take());
+                self.quote += 1;
+                self.start = self.pos.start;
+            }
             Tag::CodeBlock(kind) => {
                 let lang = match kind {
                     CodeBlockKind::Fenced(l) => l.split_whitespace().next().unwrap_or("").to_string(),
@@ -91,7 +133,8 @@ impl Builder {
                 self.code = Some((lang, String::new()));
             }
             Tag::List(start) => {
-                self.flush_item(self.pos.start);
+                self.break_text();
+                self.item = None;
                 self.lists.push(start);
             }
             Tag::Item => {
@@ -125,11 +168,11 @@ impl Builder {
                 self.emit(Block::Paragraph(spans), self.start);
             }
             TagEnd::BlockQuote(_) => {
+                self.flush_quote(self.pos.end);
                 self.quote = self.quote.saturating_sub(1);
-                if self.quote == 0 {
-                    let spans = self.take_spans();
-                    self.emit(Block::Quote(spans), self.start);
-                }
+                self.item = self.outer.pop().flatten();
+                self.start = self.pos.end;
+                self.item_start = self.pos.end;
             }
             TagEnd::CodeBlock => {
                 if let Some((lang, text)) = self.code.take() {
@@ -145,7 +188,7 @@ impl Builder {
             TagEnd::TableCell => self.push_text(" | ", false),
             TagEnd::TableHead | TagEnd::TableRow => {
                 let spans = self.take_spans();
-                self.emit(Block::Paragraph(spans), self.start);
+                self.emit(Block::Paragraph(spans), self.inner_start);
             }
             _ => {}
         }
@@ -181,7 +224,10 @@ fn parse(markdown: &str) -> Vec<(Block, Range<usize>)> {
             },
             Event::Code(t) => b.push_text(&t, true),
             Event::SoftBreak | Event::HardBreak => b.push_text("\n", false),
-            Event::Rule => b.emit(Block::Rule, b.pos.start),
+            Event::Rule => {
+                b.break_text();
+                b.emit(Block::Rule, b.pos.start);
+            }
             Event::Html(t) | Event::InlineHtml(t) => b.push_text(&t, false),
             _ => {}
         }
@@ -353,5 +399,51 @@ mod tests {
     fn soft_break_becomes_newline() {
         let b = blocks("line one\nline two");
         assert_eq!(b[0], Block::Paragraph(vec![plain("line one"), plain("\n"), plain("line two")]));
+    }
+
+    /// Blocks as short text, to check their order.
+    fn order(md: &str) -> Vec<String> {
+        blocks(md)
+            .iter()
+            .map(|b| match b {
+                Block::Heading(..) => format!("H {}", shown(b)),
+                Block::Paragraph(_) => format!("P {}", shown(b)),
+                Block::Code { .. } => format!("C {}", shown(b)),
+                Block::Item { .. } => format!("I {}", shown(b)),
+                Block::Quote(_) => format!("Q {}", shown(b)),
+                Block::Rule => "R".into(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn code_in_a_list_item_comes_after_its_text() {
+        let md = "1. Run this:\n\n   ```bash\n   df -h\n   ```\n\n   Then check.\n2. Next";
+        assert_eq!(order(md), ["I 1.Run this:", "C df -h", "I Then check.", "I 2.Next"]);
+        assert_eq!(order("- ```\n  df\n  ```"), ["I •", "C df"]);
+    }
+
+    #[test]
+    fn paragraphs_in_an_item_stay_apart() {
+        assert_eq!(order("- one\n\n  two\n- three"), ["I •one", "I two", "I •three"]);
+    }
+
+    #[test]
+    fn blocks_in_a_quote_keep_their_order() {
+        assert_eq!(order("> Run:\n>\n> ```\n> df\n> ```\n>\n> Done"), ["Q Run:", "C df", "Q Done"]);
+        assert_eq!(order("> Steps\n> - a\n> - b"), ["Q Steps", "I •a", "I •b"]);
+        assert_eq!(order("> first\n>\n> second"), ["Q first\n\nsecond"]);
+    }
+
+    #[test]
+    fn quote_and_table_in_an_item_keep_their_order() {
+        assert_eq!(order("- text\n\n  > careful\n\n  more"), ["I •text", "Q careful", "I more"]);
+        assert_eq!(order("- hosts\n\n  | a | b |\n  |---|---|\n  | 1 | 2 |"), ["I •hosts", "P a | b | ", "P 1 | 2 | "]);
+    }
+
+    #[test]
+    fn copy_of_a_list_step_and_its_code_gives_both() {
+        let md = "1. Run this:\n\n   ```bash\n   df -h\n   ```\n2. Next";
+        assert_eq!(copy_source(md, "1. Run this:\ndf -h"), "1. Run this:\n\n   ```bash\n   df -h\n   ```");
     }
 }

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use std::fmt;
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 
 use chrono::{Duration, NaiveDateTime};
 
@@ -25,6 +25,8 @@ pub struct NoteMeta {
 #[derive(Debug)]
 pub enum SaveError {
     Empty,
+    /// Another program changed the file since it was loaded or saved.
+    Changed,
     Io(io::Error),
 }
 
@@ -32,6 +34,7 @@ impl fmt::Display for SaveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SaveError::Empty => write!(f, "Nothing to save: the note is empty"),
+            SaveError::Changed => write!(f, "The file was changed by another program"),
             SaveError::Io(e) => write!(f, "{e}"),
         }
     }
@@ -74,13 +77,22 @@ impl NoteStore {
             let title = read_title(&path).unwrap_or_default();
             notes.push(NoteMeta { path, timestamp, sep, project, title });
         }
-        notes.sort_by(|a, b| a.timestamp.cmp(&b.timestamp).then(a.project.cmp(&b.project)));
+        sort_notes(&mut notes);
         Ok(notes)
     }
 
     pub fn load(&self, path: &Path) -> io::Result<String> {
         let bytes = fs::read(path)?;
         String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    }
+
+    /// True when the file exists and no longer holds `expected`.
+    pub fn changed(&self, path: &Path, expected: &str) -> io::Result<bool> {
+        match fs::read(path) {
+            Ok(bytes) => Ok(bytes != expected.as_bytes()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e),
+        }
     }
 
     /// Reads a note for the search index; bad UTF-8 bytes become U+FFFD.
@@ -111,13 +123,18 @@ impl NoteStore {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, msg).into());
         }
         // On Windows a case-only change (Infra to infra) names the same file: rename it, never delete it.
-        let same = path != meta.path && same_file(&path, &meta.path);
-        if same {
+        // A symlink moves too, so its target keeps getting the text.
+        let moved = path != meta.path && (meta.path.is_symlink() || same_file(&path, &meta.path));
+        if moved {
             fs::rename(&meta.path, &path)?;
         }
-        write_atomic(&path, text)?;
+        write_like(&path, text, if moved { &path } else { &meta.path }).inspect_err(|_| {
+            if moved {
+                let _ = fs::rename(&path, &meta.path);
+            }
+        })?;
         // The new file holds the text, so a locked old file is not an error.
-        if path != meta.path && !same && meta.path.exists() {
+        if path != meta.path && !moved && meta.path.exists() {
             let _ = fs::remove_file(&meta.path);
         }
         Ok(self.meta(path, meta.timestamp, meta.sep, project, text))
@@ -149,6 +166,11 @@ impl NoteStore {
     }
 }
 
+/// Oldest first, then by project.
+pub fn sort_notes(notes: &mut [NoteMeta]) {
+    notes.sort_by(|a, b| a.timestamp.cmp(&b.timestamp).then(a.project.cmp(&b.project)));
+}
+
 /// True when both paths name one file, as on case-insensitive file systems.
 fn same_file(a: &Path, b: &Path) -> bool {
     matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
@@ -158,18 +180,38 @@ fn check_not_empty(text: &str) -> Result<(), SaveError> {
     if text.trim().is_empty() { Err(SaveError::Empty) } else { Ok(()) }
 }
 
-/// Writes to a temp file first, then renames it over the target.
+/// Writes to a temp file first, then renames it over the target. The file keeps its mode.
 pub(crate) fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
+    write_like(path, text, path)
+}
+
+/// Like `write_atomic`, with the mode of the file `like`, if it exists.
+fn write_like(path: &Path, text: &str, like: &Path) -> io::Result<()> {
+    // Write to the target of a symlink, so the link stays.
+    let path = if path.is_symlink() { fs::canonicalize(path)? } else { path.to_path_buf() };
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let tmp = path.with_file_name(format!(".{name}.tmp"));
-    fs::write(&tmp, text)?;
-    fs::rename(&tmp, path).inspect_err(|_| {
+    write_synced(&tmp, text, like).and_then(|()| fs::rename(&tmp, &path)).inspect_err(|_| {
         let _ = fs::remove_file(&tmp);
     })
 }
 
+/// Writes a file and waits until it is on disk, so a power cut can't leave it empty.
+fn write_synced(file: &Path, text: &str, like: &Path) -> io::Result<()> {
+    let mut f = fs::File::create(file)?;
+    // Before the text goes in, so a private note is never readable by others.
+    #[cfg(unix)]
+    if let Ok(m) = fs::metadata(like) {
+        f.set_permissions(m.permissions())?;
+    }
+    #[cfg(not(unix))]
+    let _ = like;
+    f.write_all(text.as_bytes())?;
+    f.sync_all()
+}
+
 /// A line counts as a title unless it is empty or only `-` and `=` characters.
-fn title_of(line: &str) -> Option<String> {
+pub(crate) fn title_of(line: &str) -> Option<String> {
     let t = line.trim();
     let rule = t.chars().all(|c| c == '-' || c == '=');
     (!rule).then(|| t.chars().take(TITLE_MAX).collect())
@@ -420,5 +462,43 @@ mod tests {
         fs::write(&file, "not a dir").unwrap();
         let store = NoteStore::new(file);
         assert!(matches!(store.save_new(dt(10, 0, 0), "x", "a"), Err(SaveError::Io(_))));
+    }
+
+    fn mode(path: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    #[test]
+    fn save_keeps_the_file_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        let note = store.save_new(dt(10, 0, 0), "infra", "a").unwrap();
+        for m in [0o600, 0o640] {
+            fs::set_permissions(&note.path, fs::Permissions::from_mode(m)).unwrap();
+            store.save_existing(&note, "infra", "b").unwrap();
+            assert_eq!(mode(&note.path), m);
+        }
+        // A new project gives a new file, with the mode of the old one.
+        let moved = store.save_existing(&note, "ops", "c").unwrap();
+        assert_eq!(mode(&moved.path), 0o640);
+    }
+
+    #[test]
+    fn save_writes_through_symlinks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real.txt");
+        fs::write(&real, "a").unwrap();
+        let link = tmp.path().join("20261201_100000-infra.md");
+        std::os::unix::fs::symlink("real.txt", &link).unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        let note = scanned(&store, "20261201_100000-infra.md");
+        store.save_existing(&note, "infra", "b").unwrap();
+        assert!(link.is_symlink());
+        assert_eq!(fs::read_to_string(&real).unwrap(), "b");
+        let moved = store.save_existing(&note, "ops", "c").unwrap();
+        assert!(moved.path.is_symlink() && !link.is_symlink());
+        assert_eq!(fs::read_to_string(&real).unwrap(), "c");
     }
 }

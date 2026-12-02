@@ -23,6 +23,18 @@ Each note is named `{timestamp}-{project}.md`, for example `20261201_193400-infr
 - Project names are lowercased, spaces become `-`, and characters Windows forbids are removed.
 - New notes use `-`. A note keeps its own separator when you save it.
 
+## Saving
+
+syspad saves by itself:
+
+- Two seconds after you stop typing, and at least every ten seconds while you type.
+- As soon as you choose another project. The file is renamed. A half-typed project name is not used until you press Enter, pick one from the list or leave the box.
+- Before you open another note, start a new one or close the window.
+
+Ctrl+S saves at once. An empty note is never saved: if you delete all the text of a note, its file keeps the last text until you type again.
+
+If another program changed the file of the open note, syspad does not overwrite it. It asks whether to keep both, keep your text or load the file. If a save fails, your text stays in the editor and syspad tries again every five seconds.
+
 ## Browse
 
 The left panel has two views.
@@ -38,7 +50,7 @@ The left panel has two views.
 
 **Bookmarks** lists the notes you bookmarked, newest first.
 
-Each row shows the time, the project in blue, then the title. Click a row to open the note. Change its project and save to rename the file.
+Each row shows the time, the project in blue, then the title. Click a row to open the note in a tab. Change its project to rename the file.
 
 - ➕ starts a new note.
 - ☆ bookmarks a note; ★ removes the bookmark. Bookmarks are kept in `notes/.bookmarks`.
@@ -46,6 +58,16 @@ Each row shows the time, the project in blue, then the title. Click a row to ope
 - 🗑 moves a note to `notes/.trash` after you confirm. Restore it with your file manager.
 
 The left panel takes at most a third of the window.
+
+## Tabs
+
+Each note you open gets its own tab above the editor. A note is open only once: click its row again to go to its tab.
+
+- Every tab keeps its own undo history and its own preview setting.
+- Close a tab with ×, a middle click or Ctrl+W. The note is saved first.
+- ➕ and Ctrl+N use a tab that is still empty, if there is one.
+- When you go to a tab whose file was changed by another program, syspad loads the new text.
+- Tabs are not remembered: syspad always starts with one empty note.
 
 ## Editor top bar
 
@@ -72,7 +94,10 @@ Ctrl+P shows the note as Markdown. Text you copy from the preview goes to the cl
 | Key | Action |
 |---|---|
 | Ctrl+N | New note |
-| Ctrl+S | Save |
+| Ctrl+W | Close the tab |
+| Ctrl+Tab, Ctrl+PageDown | Next tab |
+| Ctrl+Shift+Tab, Ctrl+PageUp | Previous tab |
+| Ctrl+S | Save now |
 | Ctrl+P | Toggle Markdown preview |
 | Ctrl+L | Go to the project picker |
 | Ctrl+F | Search notes, with the old query selected |

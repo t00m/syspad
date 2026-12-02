@@ -2,7 +2,7 @@
 
 use chrono::NaiveDateTime;
 
-use crate::naming::sanitize_project;
+use crate::naming::{sanitize_project, UNKNOWN};
 use crate::store::{NoteMeta, NoteStore, SaveError};
 
 /// Something that would replace or drop the current note.
@@ -11,6 +11,9 @@ pub enum Action {
     New,
     Open(NoteMeta),
     Edit(NoteMeta),
+    /// Shows the tab with this id.
+    Switch(u64),
+    CloseTab(u64),
     Close,
 }
 
@@ -19,6 +22,11 @@ pub enum Choice {
     Save,
     Discard,
     Cancel,
+}
+
+/// An empty project means `unknown`.
+fn effective(project: &str) -> &str {
+    if project.trim().is_empty() { UNKNOWN } else { project }
 }
 
 pub struct Session {
@@ -55,18 +63,20 @@ impl Session {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.text != self.saved_text || self.project != self.saved_project
+        self.text_dirty() || self.project_dirty()
     }
 
-    /// Returns the action if it can run now, or holds it until the user decides.
-    pub fn request(&mut self, action: Action) -> Option<Action> {
-        if self.is_dirty() {
-            self.pending = Some(action);
-            None
-        } else {
-            self.pending = None;
-            Some(action)
-        }
+    pub fn text_dirty(&self) -> bool {
+        self.text != self.saved_text
+    }
+
+    pub fn project_dirty(&self) -> bool {
+        effective(&self.project) != effective(&self.saved_project)
+    }
+
+    /// True when leaving the note would lose something worth keeping.
+    pub fn needs_save(&self) -> bool {
+        self.is_dirty() && (self.meta.is_some() || !self.text.trim().is_empty())
     }
 
     /// Applies the user's answer. Returns the held action when it may run.
@@ -76,7 +86,12 @@ impl Session {
                 self.pending = None;
                 Ok(None)
             }
-            Choice::Discard => Ok(self.pending.take()),
+            // The note may stay open in a tab, so it goes back to its saved state.
+            Choice::Discard => {
+                self.text = self.saved_text.clone();
+                self.project = self.saved_project.clone();
+                Ok(self.pending.take())
+            }
             Choice::Save => {
                 self.save(store)?;
                 Ok(self.pending.take())
@@ -85,10 +100,38 @@ impl Session {
     }
 
     /// Writes the note. On error nothing in the session changes.
+    /// Refuses to overwrite a file that another program changed.
     pub fn save(&mut self, store: &NoteStore) -> Result<(), SaveError> {
+        if let Some(m) = &self.meta
+            && store.changed(&m.path, &self.saved_text)?
+        {
+            return Err(SaveError::Changed);
+        }
+        self.overwrite(store)
+    }
+
+    /// Writes the text under the last saved project, while a new one is being typed.
+    pub fn save_text(&mut self, store: &NoteStore) -> Result<(), SaveError> {
+        let typed = std::mem::replace(&mut self.project, self.saved_project.clone());
+        let result = self.save(store);
+        self.project = typed;
+        result
+    }
+
+    /// Makes the text a new, unsaved note, so the file it came from stays as it is.
+    pub fn detach(&mut self, now: NaiveDateTime) {
+        self.meta = None;
+        self.timestamp = now;
+        self.started = true;
+        self.saved_text.clear();
+        self.saved_project.clear();
+    }
+
+    /// Writes the note, whatever the file holds now.
+    pub fn overwrite(&mut self, store: &NoteStore) -> Result<(), SaveError> {
         // An untouched project keeps its name, so files from other tools are not renamed.
         let project = match &self.meta {
-            Some(m) if self.project == self.saved_project => m.project.clone(),
+            Some(m) if !self.project_dirty() => m.project.clone(),
             _ => sanitize_project(&self.project),
         };
         let meta = match &self.meta {
@@ -145,25 +188,11 @@ mod tests {
     }
 
     #[test]
-    fn request_on_clean_passes_through() {
-        let mut s = Session::new(now());
-        assert_eq!(s.request(Action::New), Some(Action::New));
-        assert_eq!(s.pending, None);
-    }
-
-    #[test]
-    fn request_on_dirty_waits() {
-        let mut s = dirty();
-        assert_eq!(s.request(Action::New), None);
-        assert_eq!(s.pending, Some(Action::New));
-    }
-
-    #[test]
     fn cancel_keeps_text_and_drops_pending() {
         let tmp = tempfile::tempdir().unwrap();
         let store = NoteStore::new(tmp.path().to_path_buf());
         let mut s = dirty();
-        s.request(Action::New);
+        s.pending = Some(Action::New);
         assert_eq!(s.resolve(Choice::Cancel, &store).unwrap(), None);
         assert_eq!(s.text, "df -h");
         assert_eq!(s.pending, None);
@@ -174,7 +203,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let store = NoteStore::new(tmp.path().to_path_buf());
         let mut s = dirty();
-        s.request(Action::New);
+        s.pending = Some(Action::New);
         assert_eq!(s.resolve(Choice::Discard, &store).unwrap(), Some(Action::New));
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 0);
     }
@@ -184,7 +213,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let store = NoteStore::new(tmp.path().to_path_buf());
         let mut s = dirty();
-        s.request(Action::Close);
+        s.pending = Some(Action::Close);
         assert_eq!(s.resolve(Choice::Save, &store).unwrap(), Some(Action::Close));
         assert!(!s.is_dirty());
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
@@ -241,5 +270,32 @@ mod tests {
         s.save(&store).unwrap();
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
         assert!(s.meta.is_some());
+    }
+
+    #[test]
+    fn save_refuses_a_file_changed_outside() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        let mut s = dirty();
+        s.save(&store).unwrap();
+        let path = s.meta.clone().unwrap().path;
+        fs::write(&path, "outside").unwrap();
+        s.text.push('x');
+        assert!(matches!(s.save(&store), Err(SaveError::Changed)));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "outside");
+        assert!(s.is_dirty());
+    }
+
+    #[test]
+    fn save_brings_back_a_file_deleted_outside() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        let mut s = dirty();
+        s.save(&store).unwrap();
+        let path = s.meta.clone().unwrap().path;
+        fs::remove_file(&path).unwrap();
+        s.text.push('x');
+        s.save(&store).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "df -hx");
     }
 }
