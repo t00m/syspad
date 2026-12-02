@@ -236,6 +236,11 @@ fn row_text(ui: &egui::Ui, meta: &NoteMeta, text: &str) -> egui::text::LayoutJob
     job
 }
 
+/// A small frameless icon button, to leave room for the row text.
+fn icon(ui: &mut egui::Ui, glyph: &str) -> egui::Response {
+    ui.add(egui::Button::new(glyph).small().frame(false))
+}
+
 /// One row per note with Bookmark, Edit and Delete icons; returns what the user clicked.
 fn note_list(
     ui: &mut egui::Ui,
@@ -253,13 +258,13 @@ fn note_list(
             ui.horizontal(|ui| {
                 let marked = bookmarks.contains(&meta.path);
                 let (star, hint) = if marked { ("★", "Remove bookmark") } else { ("☆", "Bookmark") };
-                if ui.small_button(star).on_hover_text(hint).clicked() {
+                if icon(ui, star).on_hover_text(hint).clicked() {
                     clicked = Some(RowAction::Bookmark(meta.clone()));
                 }
-                if ui.small_button("✏").on_hover_text("Edit").clicked() {
+                if icon(ui, "✏").on_hover_text("Edit").clicked() {
                     clicked = Some(RowAction::Edit(meta.clone()));
                 }
-                if ui.small_button("🗑").on_hover_text("Move to trash").clicked() {
+                if icon(ui, "🗑").on_hover_text("Move to trash").clicked() {
                     clicked = Some(RowAction::Delete(meta.clone()));
                 }
                 let label = row_text(ui, n, text);
