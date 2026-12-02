@@ -83,6 +83,11 @@ impl NoteStore {
         String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
     }
 
+    /// Reads a note for the search index; bad UTF-8 bytes become U+FFFD.
+    pub fn load_lossy(&self, path: &Path) -> String {
+        fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
+    }
+
     /// Saves a new note. Moves to the next free second if the name is taken.
     pub fn save_new(&self, ts: NaiveDateTime, project: &str, text: &str) -> Result<NoteMeta, SaveError> {
         check_not_empty(text)?;
@@ -392,6 +397,15 @@ mod tests {
         fs::write(&path, [0xff, 0xfe, 0x00]).unwrap();
         let err = NoteStore::new(tmp.path().to_path_buf()).load(&path).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn load_lossy_reads_non_utf8() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("20261201_100000-x.md");
+        fs::write(&path, [b'o', b'k', 0xff]).unwrap();
+        let text = NoteStore::new(tmp.path().to_path_buf()).load_lossy(&path);
+        assert!(text.starts_with("ok"));
     }
 
     #[test]
