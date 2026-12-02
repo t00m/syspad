@@ -25,17 +25,23 @@ Each note is named `{timestamp}-{project}.md`, for example `20261201_193400-infr
 
 ## Browse
 
-- **Calendar**: pick a day to list its notes. Days with notes are underlined. Filter the list by project.
-- **Projects**: pick a project to list its notes, newest first. Narrow the list with the period selector: All, Year, Month or Week (Monday to Sunday). Use `<` and `>` to step to the previous or next period.
-- **Search**: find notes by words or a phrase. Ctrl+F opens it.
+The left panel has two views.
+
+**Notes** lists every note, newest first. Narrow it down with:
+
+- **Search**: words or a phrase. Ctrl+F jumps here and selects the old search.
   - Case and accents don't matter: `cafe` finds `Café`. Ligatures and full-width letters match their plain forms, `ss` finds `ß`, and Greek final `ς` matches `σ`.
   - Several words find notes that contain all of them, anywhere. Put a phrase in quotes to match it exactly: `"disk full"`.
-  - The note text, its project and its filename are searched.
-  - Narrow the results by project and by period. Each result shows the first line that matches.
+  - The note text, its project and its filename are searched. Each result shows the first line that matches.
+- **Project**: all, or one project. The list shows how many notes each project has.
+- **Period**: All, Year, Month, Week (Monday to Sunday) or Day. Use `<` and `>` to step to the previous or next period. For Month, Week and Day a calendar shows; days with notes are underlined, and a click moves the period to that day.
 
-Click a note to open it. Change its project and save to rename the file.
+**Bookmarks** lists the notes you bookmarked, newest first.
+
+Each row shows the time, the project in blue, then the title. Click a row to open the note. Change its project and save to rename the file.
 
 - ➕ starts a new note.
+- ☆ bookmarks a note; ★ removes the bookmark. Bookmarks are kept in `notes/.bookmarks`.
 - ✏ opens a note for editing and leaves the preview.
 - 🗑 moves a note to `notes/.trash` after you confirm. Restore it with your file manager.
 
@@ -46,8 +52,8 @@ The left panel takes at most a third of the window.
 - **Project**, **Save** and **Preview**.
 - **Copy** copies the selected text, or the whole note when nothing is selected. In the preview it copies the whole note as Markdown.
 - **Paste** pastes the clipboard at the cursor.
-- **A-** and **A+** make the text smaller or larger.
-- The font list picks any font installed on your computer. **Default font** goes back to the built-in fonts.
+- **A-** and **A+** make the editor and preview text smaller or larger.
+- The font list picks any font installed on your computer for the editor and preview. **Default font** goes back to the built-in fonts.
 - **?** shows what syspad is, where to get it, who makes it and its license.
 
 Text size and font are saved in `notes/.syspad.conf` and used the next time syspad starts.
