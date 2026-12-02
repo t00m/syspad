@@ -15,9 +15,19 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             app.save();
         }
         ui.toggle_value(&mut app.preview, "Preview");
-        let ts = app.session.timestamp.format("%Y-%m-%d %H:%M:%S");
-        let mark = if app.session.is_dirty() { " *" } else { "" };
-        ui.weak(format!("{ts}{mark}"));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.button("?").on_hover_text("Help").clicked() {
+                app.show_help = true;
+            }
+            font_family(app, ui);
+            let ctx = ui.ctx().clone();
+            if ui.button("A+").on_hover_text("Larger text").clicked() {
+                app.change_font_size(1.0, &ctx);
+            }
+            if ui.button("A-").on_hover_text("Smaller text").clicked() {
+                app.change_font_size(-1.0, &ctx);
+            }
+        });
     });
     ui.separator();
     if app.preview {
@@ -60,7 +70,7 @@ fn picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let resp = ui.add(
         egui::TextEdit::singleline(&mut app.picker.input)
             .id(id)
-            .desired_width(220.0)
+            .desired_width(160.0)
             .hint_text("unknown"),
     );
     if resp.changed() {
@@ -76,7 +86,7 @@ fn picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
     }
     let open = resp.has_focus() && !matches.is_empty();
     let mut chosen = None;
-    egui::Popup::from_response(&resp).open(open).width(220.0).show(|ui| {
+    egui::Popup::from_response(&resp).open(open).width(160.0).show(|ui| {
         for (i, name) in matches.iter().enumerate() {
             // Picked on press: the press takes focus from the text box and closes this popup.
             let item = ui.selectable_label(app.picker.highlight == Some(i), name);
@@ -89,5 +99,32 @@ fn picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
         app.picker.input = name;
         app.picker.highlight = None;
         app.focus_editor = true;
+    }
+}
+
+const DEFAULT_FONT: &str = "Default font";
+
+/// Font family list. System fonts are scanned when it first opens.
+fn font_family(app: &mut SyspadApp, ui: &mut egui::Ui) {
+    let current = app.settings.font_family.clone();
+    let mut chosen = None;
+    egui::ComboBox::from_id_salt("font-family")
+        .selected_text(current.as_deref().unwrap_or(DEFAULT_FONT))
+        .height(400.0)
+        .show_ui(ui, |ui| {
+            if ui.selectable_label(current.is_none(), DEFAULT_FONT).clicked() {
+                chosen = Some(None);
+            }
+            for name in app.font_families() {
+                if ui.selectable_label(current.as_ref() == Some(name), name).clicked() {
+                    chosen = Some(Some(name.clone()));
+                }
+            }
+        })
+        .response
+        .on_hover_text("Font family");
+    if let Some(family) = chosen.filter(|f| *f != current) {
+        let ctx = ui.ctx().clone();
+        app.set_font_family(family, &ctx);
     }
 }

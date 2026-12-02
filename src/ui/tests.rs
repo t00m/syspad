@@ -11,7 +11,8 @@ use super::SyspadApp;
 
 fn harness(dir: &Path) -> Harness<'static, SyspadApp> {
     let dir = dir.to_path_buf();
-    let mut h = Harness::new_eframe(move |_| SyspadApp::new(dir));
+    // Same size as the real window.
+    let mut h = Harness::builder().with_size(eframe::egui::vec2(1000.0, 700.0)).build_eframe(move |_| SyspadApp::new(dir));
     h.run();
     h
 }
@@ -595,9 +596,10 @@ fn help_button_shows_about_and_closes() {
     h.get_by_label("?").click();
     h.run();
     h.get_by_label_contains("notepad for system administrators");
-    h.get_by_label(&format!("syspad {}", env!("CARGO_PKG_VERSION")));
-    h.get_by_label("https://github.com/t00m/syspad");
+    h.get_by_label(&format!("Version {}", env!("CARGO_PKG_VERSION")));
+    h.get_by_label("github.com/t00m/syspad");
     h.get_by_label_contains("Tomás Vírseda");
+    h.get_by_label_contains("GPL-3.0");
     h.get_by_label("Close").click();
     h.run();
     assert!(h.query_by_label_contains("notepad for system administrators").is_none());
@@ -646,4 +648,53 @@ fn picker_mouse_click_picks_project() {
     h.drop_at(at);
     h.run();
     assert_eq!(h.state().picker.input, "infra-backup");
+}
+
+#[test]
+fn help_button_is_on_the_right() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    let width = h.ctx.content_rect().width();
+    assert!(h.get_by_label("?").rect().left() > width * 0.75);
+}
+
+fn body_size(h: &Harness<'_, SyspadApp>) -> f32 {
+    h.ctx.global_style().text_styles[&eframe::egui::TextStyle::Body].size
+}
+
+#[test]
+fn larger_text_is_saved_and_restored() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let before = body_size(&h);
+    h.get_by_label("A+").click();
+    h.run();
+    assert!(body_size(&h) > before);
+    let conf = fs::read_to_string(crate::settings::path(tmp.path())).unwrap();
+    assert!(conf.contains("font_size = 14"), "{conf}");
+    let h2 = harness(tmp.path());
+    assert_eq!(body_size(&h2), body_size(&h));
+    h.get_by_label("A-").click();
+    h.run();
+    assert_eq!(body_size(&h), before);
+}
+
+#[test]
+fn choosing_a_font_family_is_saved() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let hack = eframe::egui::FontDefinitions::default().font_data["Hack"].font.as_ref().as_ref().to_vec();
+    h.state_mut().set_system_fonts(crate::fonts::SystemFonts::from_data(vec![hack]));
+    h.get_by_label("Font family").click();
+    h.run();
+    h.get_by_label("Hack").click();
+    h.run();
+    let conf = fs::read_to_string(crate::settings::path(tmp.path())).unwrap();
+    assert!(conf.contains("font_family = Hack"), "{conf}");
+    h.get_by_label("Font family").click();
+    h.run();
+    h.get_by_label("Default font").click();
+    h.run();
+    let conf = fs::read_to_string(crate::settings::path(tmp.path())).unwrap();
+    assert!(conf.contains("font_family = \n"), "{conf}");
 }

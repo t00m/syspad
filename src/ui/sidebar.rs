@@ -1,4 +1,4 @@
-//! Left panel: New and Help buttons, Calendar, Projects and Search tabs.
+//! Left panel: New button, Calendar, Projects and Search tabs.
 
 use chrono::{Datelike, Local, Months, NaiveDate};
 use eframe::egui;
@@ -62,9 +62,6 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     ui.horizontal_wrapped(|ui| {
         if ui.button("➕").on_hover_text("New note").clicked() {
             app.request(Action::New, &ctx);
-        }
-        if ui.button("?").on_hover_text("Help").clicked() {
-            app.show_help = true;
         }
         ui.selectable_value(&mut app.sidebar.tab, Tab::Calendar, "Calendar");
         ui.selectable_value(&mut app.sidebar.tab, Tab::Projects, "Projects");

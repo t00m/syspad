@@ -72,26 +72,46 @@ pub(super) fn show_delete(app: &mut SyspadApp, ctx: &egui::Context) {
 
 const HOME: &str = "https://github.com/t00m/syspad";
 const RELEASES: &str = "https://github.com/t00m/syspad/releases";
+const LICENSE: &str = "https://github.com/t00m/syspad/blob/main/LICENSE";
 
-/// What syspad is, where to get it and who makes it.
+/// What syspad is, where to get it, who makes it and its license.
 pub(super) fn show_help(app: &mut SyspadApp, ctx: &egui::Context) {
     if !app.show_help {
         return;
     }
     let mut close = false;
     let modal = egui::Modal::new(egui::Id::unique("help")).show(ctx, |ui| {
-        ui.heading(format!("syspad {}", env!("CARGO_PKG_VERSION")));
-        ui.label("A Markdown notepad for system administrators.");
-        ui.label("Write fast notes: numbers, commands, long text and code. Each note is a plain .md file named after its timestamp and project.");
-        ui.label("Portable for Windows and Linux. No installation needed.");
+        ui.set_width(380.0);
+        ui.vertical_centered(|ui| {
+            ui.label(egui::RichText::new("syspad").size(28.0).strong());
+            ui.weak(format!("Version {}", env!("CARGO_PKG_VERSION")));
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new("A Markdown notepad for system administrators.").strong());
+        });
+        ui.add_space(8.0);
+        ui.label("Take fast notes: numbers, commands, long text and code. Each note is a plain .md file named after its timestamp and project.");
+        ui.add_space(4.0);
+        ui.label("One portable file for Windows and Linux. Nothing to install.");
+        ui.add_space(10.0);
+        egui::Grid::new("about").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
+            ui.weak("Website");
+            ui.hyperlink_to("github.com/t00m/syspad", HOME);
+            ui.end_row();
+            ui.weak("Downloads");
+            ui.hyperlink_to("Releases", RELEASES);
+            ui.end_row();
+            ui.weak("Author");
+            ui.label("Tomás Vírseda");
+            ui.end_row();
+            ui.weak("License");
+            ui.hyperlink_to("GNU GPL-3.0", LICENSE);
+            ui.end_row();
+        });
+        ui.add_space(10.0);
         ui.separator();
-        ui.label("Project page:");
-        ui.hyperlink(HOME);
-        ui.label("Downloads:");
-        ui.hyperlink(RELEASES);
-        ui.label("Made by Tomás Vírseda.");
-        ui.separator();
-        close = ui.button("Close").clicked();
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            close = ui.button("Close").clicked();
+        });
     });
     if close || modal.should_close() {
         app.show_help = false;
