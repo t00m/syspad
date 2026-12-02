@@ -38,6 +38,12 @@ pub struct SyspadApp {
     style_ready: bool,
     /// Loaded on first use, with the family names.
     system_fonts: Option<(SystemFonts, Vec<String>)>,
+    /// Open preview context menu: where, and the selection when it opened.
+    preview_menu: Option<(egui::Pos2, String)>,
+    /// Editor selection saved during a right click.
+    kept_cursor: Option<egui::text_edit::TextEditState>,
+    /// Editor selection at the last mouse press, if the editor had focus.
+    press_selection: Option<String>,
 }
 
 impl SyspadApp {
@@ -62,6 +68,9 @@ impl SyspadApp {
             settings,
             style_ready: false,
             system_fonts: None,
+            preview_menu: None,
+            kept_cursor: None,
+            press_selection: None,
         };
         app.rescan();
         app

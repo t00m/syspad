@@ -3,11 +3,17 @@
 use eframe::egui;
 
 use super::SyspadApp;
+use crate::markdown::copy_source;
 
 const PICKER_ID: &str = "project-picker";
 const EDITOR_ID: &str = "note-editor";
 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
+    // egui drops the selection when the editor loses focus, so keep it from the moment of a press.
+    if ui.input(|i| i.pointer.primary_pressed()) {
+        let focused = ui.memory(|m| m.has_focus(editor_id()));
+        app.press_selection = focused.then(|| editor_selection(ui.ctx(), &app.session.text));
+    }
     ui.horizontal(|ui| {
         ui.label("Project:");
         picker(app, ui);
@@ -15,6 +21,14 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             app.save();
         }
         ui.toggle_value(&mut app.preview, "Preview");
+        let ctx = ui.ctx().clone();
+        if ui.button("Copy").on_hover_text("Copy the selection, or the whole note").clicked() {
+            copy(app, &ctx);
+        }
+        let paste_button = egui::Button::new("Paste");
+        if ui.add_enabled(!app.preview, paste_button).on_hover_text("Paste at the cursor").clicked() {
+            paste(app, &ctx);
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button("?").on_hover_text("Help").clicked() {
                 app.show_help = true;
@@ -31,22 +45,123 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     });
     ui.separator();
     if app.preview {
-        super::preview::show(ui, &app.session.text);
+        let rect = super::preview::show(ui, &app.session.text);
+        preview_menu(app, ui, rect);
         return;
     }
-    let editor_id = egui::Id::unique(EDITOR_ID);
+    app.preview_menu = None;
+    let editor_id = editor_id();
     egui::ScrollArea::vertical().show(ui, |ui| {
         let edit = egui::TextEdit::multiline(&mut app.session.text)
             .id(editor_id)
             .code_editor()
             .desired_width(f32::INFINITY)
             .hint_text("Type or paste here");
-        if ui.add_sized(ui.available_size(), edit).changed() {
+        // egui moves the cursor on any press and drag; a right click must keep the selection.
+        let (right_press, right_down) = ui.input(|i| {
+            let b = egui::PointerButton::Secondary;
+            (i.pointer.button_pressed(b), i.pointer.button_down(b) || i.pointer.button_released(b))
+        });
+        if right_press {
+            app.kept_cursor = egui::TextEdit::load_state(ui.ctx(), editor_id);
+        }
+        let resp = ui.add_sized(ui.available_size(), edit);
+        if let Some(state) = app.kept_cursor.clone() {
+            state.store(ui.ctx(), editor_id);
+        }
+        if !right_down {
+            app.kept_cursor = None;
+        }
+        if resp.changed() {
             app.session.mark_typing(super::now());
         }
+        resp.context_menu(|ui| {
+            let ctx = ui.ctx().clone();
+            if ui.button("Copy").clicked() {
+                copy(app, &ctx);
+                ui.close();
+            }
+            if ui.button("Paste").clicked() {
+                paste(app, &ctx);
+                ui.close();
+            }
+            if ui.button("Select all").clicked() {
+                let mut state = egui::TextEdit::load_state(&ctx, editor_id).unwrap_or_default();
+                let all = egui::text::CCursorRange::select_all_str(&app.session.text);
+                state.cursor.set_char_range(Some(all));
+                state.store(&ctx, editor_id);
+                app.focus_editor = true;
+                ui.close();
+            }
+        });
     });
     if std::mem::take(&mut app.focus_editor) {
         ui.memory_mut(|m| m.request_focus(editor_id));
+    }
+}
+
+fn editor_id() -> egui::Id {
+    egui::Id::unique(EDITOR_ID)
+}
+
+/// Selected editor text, or an empty string.
+fn editor_selection(ctx: &egui::Context, text: &str) -> String {
+    egui::TextEdit::load_state(ctx, editor_id())
+        .and_then(|s| s.cursor.char_range())
+        .map(|r| r.slice_str(text).to_string())
+        .unwrap_or_default()
+}
+
+/// Copies the editor selection, or the whole note. The preview copies the whole note as Markdown.
+fn copy(app: &mut SyspadApp, ctx: &egui::Context) {
+    let selected = if app.preview {
+        String::new()
+    } else if ctx.memory(|m| m.has_focus(editor_id())) {
+        editor_selection(ctx, &app.session.text)
+    } else {
+        app.press_selection.clone().unwrap_or_default()
+    };
+    let text = if selected.is_empty() { app.session.text.clone() } else { selected };
+    ctx.copy_text(text);
+}
+
+/// Asks the platform for the clipboard; it arrives as a paste into the focused editor.
+fn paste(app: &mut SyspadApp, ctx: &egui::Context) {
+    app.focus_editor = true;
+    ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+}
+
+/// Right-click menu of the preview: copy the selection as Markdown, or the whole note.
+fn preview_menu(app: &mut SyspadApp, ui: &mut egui::Ui, rect: egui::Rect) {
+    let ctx = ui.ctx().clone();
+    let (right_click, pos) = ui.input(|i| (i.pointer.secondary_clicked(), i.pointer.interact_pos()));
+    if let Some(pos) = pos.filter(|p| right_click && rect.contains(*p)) {
+        // Kept now: clicking the menu clears the label selection.
+        app.preview_menu = Some((pos, super::preview::selection(&ctx)));
+    }
+    let Some((pos, selected)) = app.preview_menu.clone() else { return };
+    let mut close = false;
+    let area = egui::Area::new(egui::Id::unique("preview-menu"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(pos)
+        .show(&ctx, |ui| {
+            egui::Frame::menu(ui.style()).show(ui, |ui| {
+                let copy_selection = egui::Button::new("Copy selection");
+                if ui.add_enabled(!selected.is_empty(), copy_selection).clicked() {
+                    ctx.copy_text(copy_source(&app.session.text, &selected));
+                    close = true;
+                }
+                if ui.button("Copy note").clicked() {
+                    ctx.copy_text(app.session.text.clone());
+                    close = true;
+                }
+            });
+        });
+    let (pressed, escape, at) =
+        ui.input(|i| (i.pointer.any_pressed(), i.key_pressed(egui::Key::Escape), i.pointer.interact_pos()));
+    let outside = pressed && at.is_some_and(|p| !area.response.rect.contains(p));
+    if close || escape || outside {
+        app.preview_menu = None;
     }
 }
 
