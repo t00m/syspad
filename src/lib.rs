@@ -5,3 +5,4 @@ pub mod session;
 pub mod picker;
 pub mod ui;
 pub mod markdown;
+pub mod search;
