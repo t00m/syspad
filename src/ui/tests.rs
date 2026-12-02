@@ -542,6 +542,12 @@ fn sidebar_is_at_most_a_third_of_the_window() {
     let width = h.ctx.content_rect().width();
     let row = h.get_by_label_contains("xxxx").rect();
     assert!(row.right() <= width / 3.0 + 1.0, "row ends at {} of {width}", row.right());
+    h.state_mut().sidebar.period = crate::query::Period::Week(2026, 53);
+    h.run();
+    let next = h.get_all_by_label(">").last().unwrap().rect();
+    assert!(next.right() <= width / 3.0 + 1.0, "period row ends at {} of {width}", next.right());
+    let label = h.get_by_label_contains("Week 53").rect();
+    assert!(label.right() <= width / 3.0 + 1.0, "period label ends at {} of {width}", label.right());
 }
 
 /// Selects preview text by dragging from one label to another, then copies it.
@@ -580,4 +586,19 @@ fn copy_in_preview_gives_markdown_source() {
     h.run();
     press(&mut h, Modifiers::COMMAND, Key::P);
     assert_eq!(copy_in_preview(&mut h, "Disk full", " now."), [md]);
+}
+
+#[test]
+fn help_button_shows_about_and_closes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label("?").click();
+    h.run();
+    h.get_by_label_contains("notepad for system administrators");
+    h.get_by_label(&format!("syspad {}", env!("CARGO_PKG_VERSION")));
+    h.get_by_label("https://github.com/t00m/syspad");
+    h.get_by_label_contains("Tomás Vírseda");
+    h.get_by_label("Close").click();
+    h.run();
+    assert!(h.query_by_label_contains("notepad for system administrators").is_none());
 }

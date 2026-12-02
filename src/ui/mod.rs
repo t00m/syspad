@@ -31,6 +31,7 @@ pub struct SyspadApp {
     pending_delete: Option<NoteMeta>,
     index: SearchIndex,
     index_gen: u64,
+    show_help: bool,
 }
 
 impl SyspadApp {
@@ -50,6 +51,7 @@ impl SyspadApp {
             pending_delete: None,
             index: SearchIndex::default(),
             index_gen: 0,
+            show_help: false,
         };
         app.rescan();
         app
@@ -217,7 +219,7 @@ impl eframe::App for SyspadApp {
         // Ignored after the first frame: egui adds a plugin type only once.
         ctx.add_plugin(preview::MarkdownCopy);
         self.handle_close(&ctx);
-        if self.session.pending.is_none() && self.pending_delete.is_none() {
+        if self.session.pending.is_none() && self.pending_delete.is_none() && !self.show_help {
             self.shortcuts(&ctx);
         }
         egui::Panel::bottom("status").show(ui, |ui| {
@@ -228,6 +230,7 @@ impl eframe::App for SyspadApp {
         egui::CentralPanel::default().show(ui, |ui| editor::show(self, ui));
         dialog::show(self, &ctx);
         dialog::show_delete(self, &ctx);
+        dialog::show_help(self, &ctx);
     }
 }
 

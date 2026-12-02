@@ -1,4 +1,4 @@
-//! Save, Discard or Cancel prompt for unsaved changes.
+//! Modal dialogs: unsaved changes, delete and help.
 
 use eframe::egui;
 
@@ -67,5 +67,33 @@ pub(super) fn show_delete(app: &mut SyspadApp, ctx: &egui::Context) {
         }
         Some(false) => app.pending_delete = None,
         None => {}
+    }
+}
+
+const HOME: &str = "https://github.com/t00m/syspad";
+const RELEASES: &str = "https://github.com/t00m/syspad/releases";
+
+/// What syspad is, where to get it and who makes it.
+pub(super) fn show_help(app: &mut SyspadApp, ctx: &egui::Context) {
+    if !app.show_help {
+        return;
+    }
+    let mut close = false;
+    let modal = egui::Modal::new(egui::Id::unique("help")).show(ctx, |ui| {
+        ui.heading(format!("syspad {}", env!("CARGO_PKG_VERSION")));
+        ui.label("A Markdown notepad for system administrators.");
+        ui.label("Write fast notes: numbers, commands, long text and code. Each note is a plain .md file named after its timestamp and project.");
+        ui.label("Portable for Windows and Linux. No installation needed.");
+        ui.separator();
+        ui.label("Project page:");
+        ui.hyperlink(HOME);
+        ui.label("Downloads:");
+        ui.hyperlink(RELEASES);
+        ui.label("Made by Tomás Vírseda.");
+        ui.separator();
+        close = ui.button("Close").clicked();
+    });
+    if close || modal.should_close() {
+        app.show_help = false;
     }
 }

@@ -1,4 +1,4 @@
-//! Left panel: Calendar and Projects tabs with the note list.
+//! Left panel: New and Help buttons, Calendar, Projects and Search tabs.
 
 use chrono::{Datelike, Local, Months, NaiveDate};
 use eframe::egui;
@@ -58,9 +58,13 @@ pub(super) enum RowAction {
 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
-    ui.horizontal(|ui| {
+    // Wraps so a narrow panel never grows past its maximum width.
+    ui.horizontal_wrapped(|ui| {
         if ui.button("➕").on_hover_text("New note").clicked() {
             app.request(Action::New, &ctx);
+        }
+        if ui.button("?").on_hover_text("Help").clicked() {
+            app.show_help = true;
         }
         ui.selectable_value(&mut app.sidebar.tab, Tab::Calendar, "Calendar");
         ui.selectable_value(&mut app.sidebar.tab, Tab::Projects, "Projects");
@@ -187,14 +191,15 @@ fn period_picker(ui: &mut egui::Ui, period: &mut Period) {
         }
     });
     if *period != Period::All {
+        // Arrows first, so a long label wraps instead of widening the panel.
         ui.horizontal(|ui| {
             if ui.button("<").clicked() {
                 *period = period.prev();
             }
-            ui.label(period.label());
             if ui.button(">").clicked() {
                 *period = period.next();
             }
+            ui.add(egui::Label::new(period.label()).wrap());
         });
     }
 }
