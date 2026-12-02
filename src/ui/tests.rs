@@ -510,3 +510,36 @@ fn stale_search_project_is_cleared() {
     h.run();
     assert_eq!(h.state().sidebar.search_project, None);
 }
+
+#[test]
+fn ctrl_f_selects_old_query() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    search_for(&mut h, "rotate");
+    search_for(&mut h, "kernel");
+    assert_eq!(h.state().sidebar.search_query, "kernel");
+}
+
+#[test]
+fn search_project_filter_has_plain_label() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    search_for(&mut h, "rotate");
+    assert!(h.query_by_label("search project").is_none());
+}
+
+#[test]
+fn sidebar_is_at_most_a_third_of_the_window() {
+    let tmp = tempfile::tempdir().unwrap();
+    let long = "x".repeat(400);
+    fs::write(tmp.path().join("20261201_090000-infra.md"), &long).unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().sidebar.tab = super::sidebar::Tab::Projects;
+    h.state_mut().sidebar.project = Some("infra".into());
+    h.run();
+    let width = h.ctx.content_rect().width();
+    let row = h.get_by_label_contains("xxxx").rect();
+    assert!(row.right() <= width / 3.0 + 1.0, "row ends at {} of {width}", row.right());
+}

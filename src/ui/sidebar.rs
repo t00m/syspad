@@ -143,7 +143,7 @@ fn projects(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
         for p in &app.projects {
             let selected = s.project.as_deref() == Some(p.name.as_str());
             let label = format!("{} ({})", p.name, p.count);
-            if ui.selectable_label(selected, label).clicked() {
+            if ui.add(egui::Button::selectable(selected, label).truncate()).clicked() {
                 s.project = Some(p.name.clone());
             }
         }
@@ -222,13 +222,24 @@ fn search(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     );
     if std::mem::take(&mut s.focus_search) {
         resp.request_focus();
+        // Select the old query so typing replaces it.
+        let mut state = egui::TextEdit::load_state(ui.ctx(), resp.id).unwrap_or_default();
+        state.cursor.set_char_range(Some(egui::text::CCursorRange::select_all_str(&s.search_query)));
+        state.store(ui.ctx(), resp.id);
     }
     let current = s.search_project.clone().unwrap_or_else(|| "all".into());
-    egui::ComboBox::from_label("search project").selected_text(current).show_ui(ui, |ui| {
-        ui.selectable_value(&mut s.search_project, None, "all");
-        for p in &app.projects {
-            ui.selectable_value(&mut s.search_project, Some(p.name.clone()), &p.name);
-        }
+    ui.horizontal(|ui| {
+        let label = ui.label("Project:");
+        egui::ComboBox::from_id_salt("search-project")
+            .selected_text(current)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut s.search_project, None, "all");
+                for p in &app.projects {
+                    ui.selectable_value(&mut s.search_project, Some(p.name.clone()), &p.name);
+                }
+            })
+            .response
+            .labelled_by(label.id);
     });
     period_picker(ui, &mut s.search_period);
     ui.separator();
@@ -256,7 +267,7 @@ fn note_list(ui: &mut egui::Ui, list: &[(&NoteMeta, &str)], time_format: &str) -
                     clicked = Some(RowAction::Delete(meta.clone()));
                 }
                 let label = format!("{}  {}  {}", n.timestamp.format(time_format), n.project, text);
-                if ui.selectable_label(false, label).clicked() {
+                if ui.add(egui::Button::selectable(false, label).truncate()).clicked() {
                     clicked = Some(RowAction::Open(meta.clone()));
                 }
             });

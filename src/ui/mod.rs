@@ -221,7 +221,8 @@ impl eframe::App for SyspadApp {
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.label(self.status.as_deref().unwrap_or(""));
         });
-        egui::Panel::left("sidebar").resizable(true).default_size(300.0).show(ui, |ui| sidebar::show(self, ui));
+        let max = ui.available_width() / 3.0;
+        egui::Panel::left("sidebar").resizable(true).default_size(300.0_f32.min(max)).max_size(max).show(ui, |ui| sidebar::show(self, ui));
         egui::CentralPanel::default().show(ui, |ui| editor::show(self, ui));
         dialog::show(self, &ctx);
         dialog::show_delete(self, &ctx);
