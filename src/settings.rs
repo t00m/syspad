@@ -1,0 +1,109 @@
+//! User preferences kept in a small text file next to the notes.
+
+use std::path::{Path, PathBuf};
+
+pub const FILE_NAME: &str = ".syspad.conf";
+pub const DEFAULT_SIZE: f32 = 13.0;
+pub const MIN_SIZE: f32 = 8.0;
+pub const MAX_SIZE: f32 = 32.0;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    pub font_size: f32,
+    /// A system font family, or None for the built-in fonts.
+    pub font_family: Option<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { font_size: DEFAULT_SIZE, font_family: None }
+    }
+}
+
+impl Settings {
+    /// Reads `key = value` lines. Unknown keys and bad values are skipped.
+    pub fn load(file: &Path) -> Self {
+        let mut s = Self::default();
+        let Ok(text) = std::fs::read_to_string(file) else { return s };
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else { continue };
+            let value = value.trim();
+            match key.trim() {
+                "font_size" => {
+                    // NaN and infinity parse fine but would break every text size.
+                    if let Some(size) = value.parse::<f32>().ok().filter(|v| v.is_finite()) {
+                        s.font_size = size.clamp(MIN_SIZE, MAX_SIZE);
+                    }
+                }
+                "font_family" => s.font_family = (!value.is_empty()).then(|| value.to_string()),
+                _ => {}
+            }
+        }
+        s
+    }
+
+    pub fn save(&self, file: &Path) -> std::io::Result<()> {
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let family = self.font_family.as_deref().unwrap_or("");
+        std::fs::write(file, format!("font_size = {}\nfont_family = {family}\n", self.font_size))
+    }
+
+    /// Changes the font size by `delta` points, within the limits.
+    pub fn step_size(&mut self, delta: f32) {
+        self.font_size = (self.font_size + delta).clamp(MIN_SIZE, MAX_SIZE);
+    }
+}
+
+pub fn path(notes_dir: &Path) -> PathBuf {
+    notes_dir.join(FILE_NAME)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_file_gives_defaults() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(Settings::load(&path(tmp.path())), Settings::default());
+    }
+
+    #[test]
+    fn save_then_load_round_trips() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = path(&tmp.path().join("notes"));
+        let s = Settings { font_size: 17.0, font_family: Some("DejaVu Sans Mono".into()) };
+        s.save(&file).unwrap();
+        assert_eq!(Settings::load(&file), s);
+    }
+
+    #[test]
+    fn bad_lines_are_ignored_and_size_is_clamped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = path(tmp.path());
+        std::fs::write(&file, "junk\nfont_size = 99\nfont_family =  \nother = 1\n").unwrap();
+        assert_eq!(Settings::load(&file), Settings { font_size: MAX_SIZE, font_family: None });
+    }
+
+    #[test]
+    fn non_finite_size_is_ignored() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = path(tmp.path());
+        std::fs::write(&file, "font_size = NaN\n").unwrap();
+        assert_eq!(Settings::load(&file).font_size, DEFAULT_SIZE);
+        std::fs::write(&file, "font_size = inf\n").unwrap();
+        assert_eq!(Settings::load(&file).font_size, DEFAULT_SIZE);
+    }
+
+    #[test]
+    fn step_changes_size_within_limits() {
+        let mut s = Settings::default();
+        s.step_size(1.0);
+        assert_eq!(s.font_size, DEFAULT_SIZE + 1.0);
+        s.font_size = MIN_SIZE;
+        s.step_size(-1.0);
+        assert_eq!(s.font_size, MIN_SIZE);
+    }
+}

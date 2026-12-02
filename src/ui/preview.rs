@@ -11,6 +11,33 @@ fn source_id() -> egui::Id {
     egui::Id::unique("preview-source")
 }
 
+fn selection_id() -> egui::Id {
+    egui::Id::unique("preview-selection")
+}
+
+/// Text of the current label selection, or an empty string.
+pub(super) fn selection(ctx: &egui::Context) -> String {
+    ctx.data(|d| d.get_temp::<String>(selection_id())).unwrap_or_default()
+}
+
+/// Remembers the selected label text egui reports, and forgets it when nothing is selected.
+fn track_selection(ctx: &egui::Context) {
+    let selected = ctx.plugin::<egui::text_selection::LabelSelectionState>().lock().has_selection();
+    if !selected {
+        ctx.data_mut(|d| d.remove::<String>(selection_id()));
+        return;
+    }
+    let settled = ctx.output(|o| {
+        o.commands.iter().rev().find_map(|c| match c {
+            egui::OutputCommand::TextSelectionSettled(t) => Some(t.clone()),
+            _ => None,
+        })
+    });
+    if let Some(text) = settled {
+        ctx.data_mut(|d| d.insert_temp(selection_id(), text));
+    }
+}
+
 /// Puts Markdown source on the clipboard when text is copied from the preview.
 /// Added after egui's label selection plugin, so it sees the copy command.
 pub(super) struct MarkdownCopy;
@@ -22,6 +49,7 @@ impl egui::Plugin for MarkdownCopy {
 
     fn on_end_pass(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx();
+        track_selection(ctx);
         // A focused widget, such as the search box, copied its own text.
         if ctx.memory(|m| m.focused()).is_some() {
             ctx.data_mut(|d| d.remove_temp::<Arc<String>>(source_id()));
@@ -40,22 +68,25 @@ impl egui::Plugin for MarkdownCopy {
     }
 }
 
-pub(super) fn show(ui: &mut egui::Ui, text: &str) {
+/// Draws the note as Markdown. Returns the area it covers.
+pub(super) fn show(ui: &mut egui::Ui, text: &str) -> egui::Rect {
     let copying = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy | egui::Event::Cut)));
     if copying {
         ui.ctx().data_mut(|d| d.insert_temp(source_id(), Arc::new(text.to_string())));
     }
     let theme = CodeTheme::from_memory(ui.ctx(), ui.style());
+    let body = ui.text_style_height(&egui::TextStyle::Body);
     egui::ScrollArea::vertical().id_salt("preview").show(ui, |ui| {
         ui.set_width(ui.available_width());
         for block in blocks(text) {
             match block {
                 Block::Heading(level, spans) => {
-                    let size = match level {
-                        1 => 24.0,
-                        2 => 20.0,
-                        3 => 17.0,
-                        _ => 15.0,
+                    // Relative to body text, so they follow the font size.
+                    let size = body * match level {
+                        1 => 1.9,
+                        2 => 1.6,
+                        3 => 1.35,
+                        _ => 1.2,
                     };
                     ui.add_space(6.0);
                     inline(ui, &spans, Some(size));
@@ -89,7 +120,8 @@ pub(super) fn show(ui: &mut egui::Ui, text: &str) {
             }
             ui.add_space(4.0);
         }
-    });
+    })
+    .inner_rect
 }
 
 fn inline(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>) {

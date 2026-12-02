@@ -12,8 +12,10 @@ use eframe::egui;
 
 use crate::picker::PickerState;
 use crate::query::{project_counts, ProjectCount};
+use crate::fonts::{apply_size, definitions, SystemFonts};
 use crate::search::SearchIndex;
 use crate::session::{Action, Session};
+use crate::settings::Settings;
 use crate::store::{NoteMeta, NoteStore, SaveError};
 
 pub struct SyspadApp {
@@ -32,10 +34,23 @@ pub struct SyspadApp {
     index: SearchIndex,
     index_gen: u64,
     show_help: bool,
+    settings: Settings,
+    style_ready: bool,
+    /// Loaded on first use, with the family names.
+    system_fonts: Option<(SystemFonts, Vec<String>)>,
+    /// Open preview context menu: where, and the selection when it opened.
+    preview_menu: Option<(egui::Pos2, String)>,
+    /// Editor selection saved during a right click.
+    kept_cursor: Option<egui::text_edit::TextEditState>,
+    /// Editor selection at the last mouse press, if the editor had focus.
+    press_selection: Option<String>,
+    /// Preview selection at the last right press, for the menu that opens on release.
+    right_press_selection: String,
 }
 
 impl SyspadApp {
     pub fn new(notes_dir: PathBuf) -> Self {
+        let settings = Settings::load(&crate::settings::path(&notes_dir));
         let mut app = Self {
             store: NoteStore::new(notes_dir),
             notes: Vec::new(),
@@ -52,6 +67,13 @@ impl SyspadApp {
             index: SearchIndex::default(),
             index_gen: 0,
             show_help: false,
+            settings,
+            style_ready: false,
+            system_fonts: None,
+            preview_menu: None,
+            kept_cursor: None,
+            press_selection: None,
+            right_press_selection: String::new(),
         };
         app.rescan();
         app
@@ -76,6 +98,65 @@ impl SyspadApp {
         }
         if self.sidebar.search_project.as_ref().is_some_and(|p| !known(p)) {
             self.sidebar.search_project = None;
+        }
+    }
+
+    pub fn set_system_fonts(&mut self, fonts: SystemFonts) {
+        let names = fonts.families();
+        self.system_fonts = Some((fonts, names));
+    }
+
+    /// System font families, scanned the first time they are needed.
+    fn font_families(&mut self) -> &[String] {
+        if self.system_fonts.is_none() {
+            self.set_system_fonts(SystemFonts::load());
+        }
+        self.system_fonts.as_ref().map_or(&[], |(_, names)| names.as_slice())
+    }
+
+    fn save_settings(&mut self) {
+        let file = crate::settings::path(self.store.dir());
+        if let Err(e) = self.settings.save(&file) {
+            self.status = Some(format!("Can't save settings to {}: {e}", file.display()));
+        }
+    }
+
+    fn change_font_size(&mut self, delta: f32, ctx: &egui::Context) {
+        self.settings.step_size(delta);
+        apply_size(ctx, self.settings.font_size);
+        self.save_settings();
+    }
+
+    /// Uses a system font family, or the built-in fonts for None.
+    fn set_font_family(&mut self, family: Option<String>, ctx: &egui::Context) {
+        let data = match &family {
+            Some(name) => {
+                self.font_families();
+                self.system_fonts.as_ref().and_then(|(fonts, _)| fonts.data(name))
+            }
+            None => None,
+        };
+        if family.is_some() && data.is_none() {
+            self.status = Some(format!("Font {} not found", family.unwrap_or_default()));
+            return;
+        }
+        ctx.set_fonts(definitions(data));
+        self.settings.font_family = family;
+        self.save_settings();
+    }
+
+    /// Applies the saved font size and family on the first frame.
+    fn setup_style(&mut self, ctx: &egui::Context) {
+        if std::mem::replace(&mut self.style_ready, true) {
+            return;
+        }
+        apply_size(ctx, self.settings.font_size);
+        if let Some(family) = self.settings.font_family.clone() {
+            self.font_families();
+            match self.system_fonts.as_ref().and_then(|(fonts, _)| fonts.data(&family)) {
+                Some(data) => ctx.set_fonts(definitions(Some(data))),
+                None => self.status = Some(format!("Font {family} not found, using the default")),
+            }
         }
     }
 
@@ -218,12 +299,20 @@ impl eframe::App for SyspadApp {
         let ctx = ui.ctx().clone();
         // Ignored after the first frame: egui adds a plugin type only once.
         ctx.add_plugin(preview::MarkdownCopy);
+        self.setup_style(&ctx);
         self.handle_close(&ctx);
         if self.session.pending.is_none() && self.pending_delete.is_none() && !self.show_help {
             self.shortcuts(&ctx);
         }
         egui::Panel::bottom("status").show(ui, |ui| {
-            ui.label(self.status.as_deref().unwrap_or(""));
+            ui.horizontal(|ui| {
+                ui.label(self.status.as_deref().unwrap_or(""));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let ts = self.session.timestamp.format("%Y-%m-%d %H:%M:%S");
+                    let mark = if self.session.is_dirty() { " *" } else { "" };
+                    ui.weak(format!("{ts}{mark}"));
+                });
+            });
         });
         let max = ui.available_width() / 3.0;
         egui::Panel::left("sidebar").resizable(true).default_size(300.0_f32.min(max)).max_size(max).show(ui, |ui| sidebar::show(self, ui));

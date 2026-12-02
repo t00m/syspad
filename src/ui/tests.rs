@@ -11,7 +11,8 @@ use super::SyspadApp;
 
 fn harness(dir: &Path) -> Harness<'static, SyspadApp> {
     let dir = dir.to_path_buf();
-    let mut h = Harness::new_eframe(move |_| SyspadApp::new(dir));
+    // Same size as the real window.
+    let mut h = Harness::builder().with_size(eframe::egui::vec2(1000.0, 700.0)).build_eframe(move |_| SyspadApp::new(dir));
     h.run();
     h
 }
@@ -595,9 +596,10 @@ fn help_button_shows_about_and_closes() {
     h.get_by_label("?").click();
     h.run();
     h.get_by_label_contains("notepad for system administrators");
-    h.get_by_label(&format!("syspad {}", env!("CARGO_PKG_VERSION")));
-    h.get_by_label("https://github.com/t00m/syspad");
+    h.get_by_label(&format!("Version {}", env!("CARGO_PKG_VERSION")));
+    h.get_by_label("github.com/t00m/syspad");
     h.get_by_label_contains("Tomás Vírseda");
+    h.get_by_label_contains("GPL-3.0");
     h.get_by_label("Close").click();
     h.run();
     assert!(h.query_by_label_contains("notepad for system administrators").is_none());
@@ -629,4 +631,217 @@ fn copy_from_search_box_is_not_rewritten() {
         })
         .collect();
     assert_eq!(copied, ["kernel"]);
+}
+
+#[test]
+fn picker_mouse_click_picks_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261130_090000-infra-backup.md"), "old").unwrap();
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::L);
+    type_text(&mut h, "ba");
+    let at = h.get_by_label("infra-backup").rect().center();
+    h.hover_at(at);
+    h.run();
+    h.drag_at(at);
+    h.run();
+    h.drop_at(at);
+    h.run();
+    assert_eq!(h.state().picker.input, "infra-backup");
+}
+
+#[test]
+fn help_button_is_on_the_right() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    let width = h.ctx.content_rect().width();
+    assert!(h.get_by_label("?").rect().left() > width * 0.75);
+}
+
+fn body_size(h: &Harness<'_, SyspadApp>) -> f32 {
+    h.ctx.global_style().text_styles[&eframe::egui::TextStyle::Body].size
+}
+
+#[test]
+fn larger_text_is_saved_and_restored() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let before = body_size(&h);
+    h.get_by_label("A+").click();
+    h.run();
+    assert!(body_size(&h) > before);
+    let conf = fs::read_to_string(crate::settings::path(tmp.path())).unwrap();
+    assert!(conf.contains("font_size = 14"), "{conf}");
+    let h2 = harness(tmp.path());
+    assert_eq!(body_size(&h2), body_size(&h));
+    h.get_by_label("A-").click();
+    h.run();
+    assert_eq!(body_size(&h), before);
+}
+
+#[test]
+fn choosing_a_font_family_is_saved() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let hack = eframe::egui::FontDefinitions::default().font_data["Hack"].font.as_ref().as_ref().to_vec();
+    h.state_mut().set_system_fonts(crate::fonts::SystemFonts::from_data(vec![hack]));
+    h.get_by_label("Font family").click();
+    h.run();
+    h.get_by_label("Hack").click();
+    h.run();
+    let conf = fs::read_to_string(crate::settings::path(tmp.path())).unwrap();
+    assert!(conf.contains("font_family = Hack"), "{conf}");
+    h.get_by_label("Font family").click();
+    h.run();
+    h.get_by_label("Default font").click();
+    h.run();
+    let conf = fs::read_to_string(crate::settings::path(tmp.path())).unwrap();
+    assert!(conf.contains("font_family = \n"), "{conf}");
+}
+
+/// Text egui was asked to put on the clipboard in the last step.
+fn copied(h: &Harness<'_, SyspadApp>) -> Vec<String> {
+    h.output()
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            eframe::egui::OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Clicks the last widget with this label using the mouse, ending on the release step.
+fn click_step(h: &mut Harness<'_, SyspadApp>, label: &str) {
+    use eframe::egui::PointerButton;
+    let pos = h.get_all_by_label(label).last().unwrap().rect().center();
+    h.hover_at(pos);
+    h.run();
+    h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.run();
+    h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.step();
+}
+
+fn right_click(h: &mut Harness<'_, SyspadApp>, pos: eframe::egui::Pos2) {
+    use eframe::egui::PointerButton;
+    h.hover_at(pos);
+    for pressed in [true, false] {
+        h.event(Event::PointerButton { pos, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE });
+        h.run();
+    }
+}
+
+#[test]
+fn copy_button_copies_editor_selection() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "hello world");
+    for _ in 0..5 {
+        press(&mut h, Modifiers::SHIFT, Key::ArrowLeft);
+    }
+    click_step(&mut h, "Copy");
+    assert_eq!(copied(&h), ["world"]);
+}
+
+#[test]
+fn copy_button_without_selection_copies_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "hello world");
+    click_step(&mut h, "Copy");
+    assert_eq!(copied(&h), ["hello world"]);
+}
+
+#[test]
+fn copy_button_in_preview_copies_markdown_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "See [docs](https://x.org)");
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    click_step(&mut h, "Copy");
+    assert_eq!(copied(&h), ["See [docs](https://x.org)"]);
+}
+
+#[test]
+fn paste_button_inserts_clipboard_at_cursor() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "ab");
+    press(&mut h, Modifiers::NONE, Key::ArrowLeft);
+    click_step(&mut h, "Paste");
+    let asked = h.output().viewport_output.values().any(|v| {
+        v.commands.iter().any(|c| matches!(c, eframe::egui::ViewportCommand::RequestPaste))
+    });
+    assert!(asked);
+    // The platform answers a paste request with a Paste event.
+    h.event(Event::Paste("X".into()));
+    h.run();
+    assert_eq!(h.state().session.text, "aXb");
+}
+
+#[test]
+fn editor_context_menu_copies_selection() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "hello world");
+    for _ in 0..5 {
+        press(&mut h, Modifiers::SHIFT, Key::ArrowLeft);
+    }
+    let at = h.get_by_role(eframe::egui::accesskit::Role::MultilineTextInput).rect().center();
+    right_click(&mut h, at);
+    click_step(&mut h, "Copy");
+    assert_eq!(copied(&h), ["world"]);
+}
+
+#[test]
+fn preview_context_menu_copies_selection_as_markdown() {
+    let tmp = tempfile::tempdir().unwrap();
+    let md = "# Disk full\n\nSee [runbook](https://example.org/rb) now.";
+    fs::write(tmp.path().join("20261201_090000-infra.md"), md).unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().sidebar.tab = super::sidebar::Tab::Projects;
+    h.state_mut().sidebar.project = Some("infra".into());
+    h.run();
+    h.get_by_label_contains("Disk full").click();
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    let a = h.get_by_label("Disk full").rect().left_center() + eframe::egui::vec2(1.0, 0.0);
+    let b = h.get_by_label(" now.").rect().right_center() - eframe::egui::vec2(1.0, 0.0);
+    h.drag_at(a);
+    h.run();
+    h.hover_at(b);
+    h.run();
+    h.drop_at(b);
+    h.run();
+    right_click(&mut h, b);
+    click_step(&mut h, "Copy selection");
+    assert_eq!(copied(&h), [md]);
+}
+
+#[test]
+fn preview_right_click_on_empty_space_keeps_selection() {
+    let tmp = tempfile::tempdir().unwrap();
+    let md = "# Disk full\n\nSee [runbook](https://example.org/rb) now.";
+    fs::write(tmp.path().join("20261201_090000-infra.md"), md).unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().sidebar.tab = super::sidebar::Tab::Projects;
+    h.state_mut().sidebar.project = Some("infra".into());
+    h.run();
+    h.get_by_label_contains("Disk full").click();
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    let a = h.get_by_label("Disk full").rect().left_center() + eframe::egui::vec2(1.0, 0.0);
+    let b = h.get_by_label(" now.").rect().right_center() - eframe::egui::vec2(1.0, 0.0);
+    h.drag_at(a);
+    h.run();
+    h.hover_at(b);
+    h.run();
+    h.drop_at(b);
+    h.run();
+    // Well below the text, still inside the preview.
+    right_click(&mut h, b + eframe::egui::vec2(0.0, 200.0));
+    click_step(&mut h, "Copy selection");
+    assert_eq!(copied(&h), [md]);
 }

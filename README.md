@@ -38,9 +38,21 @@ Click a note to open it. Change its project and save to rename the file.
 - ➕ starts a new note.
 - ✏ opens a note for editing and leaves the preview.
 - 🗑 moves a note to `notes/.trash` after you confirm. Restore it with your file manager.
-- ? shows what syspad is, where to get it and who makes it.
 
 The left panel takes at most a third of the window.
+
+## Editor top bar
+
+- **Project**, **Save** and **Preview**.
+- **Copy** copies the selected text, or the whole note when nothing is selected. In the preview it copies the whole note as Markdown.
+- **Paste** pastes the clipboard at the cursor.
+- **A-** and **A+** make the text smaller or larger.
+- The font list picks any font installed on your computer. **Default font** goes back to the built-in fonts.
+- **?** shows what syspad is, where to get it, who makes it and its license.
+
+Text size and font are saved in `notes/.syspad.conf` and used the next time syspad starts.
+
+Right click in the editor for Copy, Paste and Select all. Right click in the preview for Copy selection and Copy note.
 
 ## Preview
 
