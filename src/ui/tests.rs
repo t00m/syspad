@@ -104,10 +104,10 @@ fn seed(dir: &Path) {
     fs::write(dir.join("20261204_080000-infra.md"), "Kernel update").unwrap();
 }
 
+/// Shows the notes of 2026-12-01, newest first.
 fn at_dec_2026(h: &mut Harness<'_, SyspadApp>) {
     let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
-    h.state_mut().sidebar.month = (2026, 12);
-    h.state_mut().sidebar.day = day;
+    h.state_mut().sidebar.period = crate::query::Period::Day(day);
     h.run();
 }
 
@@ -131,7 +131,7 @@ fn calendar_filter_narrows_day_list() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
     let mut h = harness(tmp.path());
-    h.state_mut().sidebar.day_filter = Some("ops".into());
+    h.state_mut().sidebar.project = Some("ops".into());
     at_dec_2026(&mut h);
     h.get_by_label_contains("Rotate logs");
     assert!(h.query_by_label_contains("Disk full").is_none());
@@ -142,9 +142,7 @@ fn projects_tab_lists_project_notes() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
     let mut h = harness(tmp.path());
-    h.get_by_label("Projects").click();
-    h.run();
-    h.get_by_label("infra (2)").click();
+    h.state_mut().sidebar.project = Some("infra".into());
     h.run();
     h.get_by_label_contains("Kernel update");
     h.get_by_label_contains("Disk full on db01");
@@ -279,7 +277,7 @@ fn edit_icon_opens_note_and_leaves_preview() {
     let mut h = harness(tmp.path());
     h.state_mut().preview = true;
     at_dec_2026(&mut h);
-    click_nth(&mut h, "✏", 1);
+    click_nth(&mut h, "✏", 0);
     assert_eq!(h.state().session.text, "Rotate logs");
     assert!(!h.state().preview);
 }
@@ -290,7 +288,7 @@ fn delete_icon_moves_to_trash_after_confirm() {
     seed(tmp.path());
     let mut h = harness(tmp.path());
     at_dec_2026(&mut h);
-    click_nth(&mut h, "🗑", 1);
+    click_nth(&mut h, "🗑", 0);
     h.get_by_label_contains("20261201_100000-ops.md to the trash?");
     assert!(tmp.path().join("20261201_100000-ops.md").exists());
     h.get_by_label("Move to trash").click();
@@ -307,7 +305,7 @@ fn delete_cancel_keeps_file() {
     seed(tmp.path());
     let mut h = harness(tmp.path());
     at_dec_2026(&mut h);
-    click_nth(&mut h, "🗑", 1);
+    click_nth(&mut h, "🗑", 0);
     h.get_by_label("Cancel").click();
     h.run();
     assert!(tmp.path().join("20261201_100000-ops.md").exists());
@@ -324,7 +322,7 @@ fn deleting_open_dirty_note_resets_editor_after_confirm() {
     h.run();
     h.state_mut().session.text.push_str(" changed");
     h.run();
-    click_nth(&mut h, "🗑", 1);
+    click_nth(&mut h, "🗑", 0);
     h.get_by_label_contains("Unsaved changes to this note will be lost.");
     assert_eq!(h.state().session.text, "Rotate logs changed");
     h.get_by_label("Move to trash").click();
@@ -340,7 +338,7 @@ fn delete_of_missing_file_shows_error() {
     let mut h = harness(tmp.path());
     at_dec_2026(&mut h);
     fs::remove_file(tmp.path().join("20261201_100000-ops.md")).unwrap();
-    click_nth(&mut h, "🗑", 1);
+    click_nth(&mut h, "🗑", 0);
     h.get_by_label("Move to trash").click();
     h.run();
     let status = h.state().status.clone().unwrap_or_default();
@@ -353,7 +351,7 @@ fn icon_glyphs_are_in_fonts() {
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
     let font = eframe::egui::FontId::proportional(14.0);
-    for icon in ["➕", "✏", "🗑"] {
+    for icon in ["➕", "✏", "🗑", "☆", "★"] {
         assert!(h.ctx.fonts_mut(|f| f.has_glyphs(&font, icon)), "missing glyph {icon}");
     }
 }
@@ -369,7 +367,7 @@ fn edit_icon_cancel_keeps_preview() {
     h.state_mut().session.text.push_str(" changed");
     h.state_mut().preview = true;
     h.run();
-    click_nth(&mut h, "✏", 1);
+    click_nth(&mut h, "✏", 0);
     h.get_by_label("Cancel").click();
     h.run();
     assert!(h.state().preview);
@@ -387,7 +385,7 @@ fn edit_icon_on_open_dirty_note_just_leaves_preview() {
     h.state_mut().session.text.push_str(" changed");
     h.state_mut().preview = true;
     h.run();
-    click_nth(&mut h, "✏", 1);
+    click_nth(&mut h, "✏", 0);
     assert!(h.query_by_label("Unsaved changes").is_none());
     assert!(!h.state().preview);
     assert_eq!(h.state().session.text, "Rotate logs changed");
@@ -399,9 +397,7 @@ fn projects_period_filters_and_steps() {
     seed(tmp.path());
     fs::write(tmp.path().join("20251201_090000-infra.md"), "Last year").unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("Projects").click();
-    h.run();
-    h.get_by_label("infra (3)").click();
+    h.state_mut().sidebar.project = Some("infra".into());
     h.run();
     h.get_by_label_contains("Last year");
     h.state_mut().sidebar.period = crate::query::Period::Month(2026, 12);
@@ -420,11 +416,7 @@ fn choosing_week_starts_at_this_week() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
     let mut h = harness(tmp.path());
-    h.get_by_label("Projects").click();
-    h.run();
-    h.get_by_label("infra (2)").click();
-    h.run();
-    h.get_by_label("period").click();
+    h.get_all_by_label("Period:").last().unwrap().click();
     h.run();
     h.get_by_label("Week").click();
     h.run();
@@ -437,9 +429,7 @@ fn project_without_notes_is_unselected() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
     let mut h = harness(tmp.path());
-    h.get_by_label("Projects").click();
-    h.run();
-    h.get_by_label("ops (1)").click();
+    h.state_mut().sidebar.project = Some("ops".into());
     h.run();
     click_nth(&mut h, "🗑", 0);
     h.get_by_label("Move to trash").click();
@@ -471,7 +461,7 @@ fn search_project_filter_narrows_results() {
     let mut h = harness(tmp.path());
     search_for(&mut h, "kernel");
     h.get_by_label("2 notes");
-    h.state_mut().sidebar.search_project = Some("ops".into());
+    h.state_mut().sidebar.project = Some("ops".into());
     h.run();
     h.get_by_label("1 note");
     h.get_by_label_contains("Kernel update on proxy");
@@ -504,12 +494,12 @@ fn stale_search_project_is_cleared() {
     seed(tmp.path());
     let mut h = harness(tmp.path());
     search_for(&mut h, "rotate");
-    h.state_mut().sidebar.search_project = Some("ops".into());
+    h.state_mut().sidebar.project = Some("ops".into());
     h.run();
     click_nth(&mut h, "🗑", 0);
     h.get_by_label("Move to trash").click();
     h.run();
-    assert_eq!(h.state().sidebar.search_project, None);
+    assert_eq!(h.state().sidebar.project, None);
 }
 
 #[test]
@@ -519,7 +509,7 @@ fn ctrl_f_selects_old_query() {
     let mut h = harness(tmp.path());
     search_for(&mut h, "rotate");
     search_for(&mut h, "kernel");
-    assert_eq!(h.state().sidebar.search_query, "kernel");
+    assert_eq!(h.state().sidebar.query, "kernel");
 }
 
 #[test]
@@ -537,7 +527,6 @@ fn sidebar_is_at_most_a_third_of_the_window() {
     let long = "x".repeat(400);
     fs::write(tmp.path().join("20261201_090000-infra.md"), &long).unwrap();
     let mut h = harness(tmp.path());
-    h.state_mut().sidebar.tab = super::sidebar::Tab::Projects;
     h.state_mut().sidebar.project = Some("infra".into());
     h.run();
     let width = h.ctx.content_rect().width();
@@ -580,7 +569,6 @@ fn copy_in_preview_gives_markdown_source() {
     let md = "# Disk full\n\nSee [runbook](https://example.org/rb) now.";
     fs::write(tmp.path().join("20261201_090000-infra.md"), md).unwrap();
     let mut h = harness(tmp.path());
-    h.state_mut().sidebar.tab = super::sidebar::Tab::Projects;
     h.state_mut().sidebar.project = Some("infra".into());
     h.run();
     h.get_by_label_contains("Disk full").click();
@@ -610,7 +598,6 @@ fn copy_from_search_box_is_not_rewritten() {
     let tmp = tempfile::tempdir().unwrap();
     fs::write(tmp.path().join("20261201_090000-infra.md"), "See [kernel docs](u)").unwrap();
     let mut h = harness(tmp.path());
-    h.state_mut().sidebar.tab = super::sidebar::Tab::Projects;
     h.state_mut().sidebar.project = Some("infra".into());
     h.run();
     h.get_by_label_contains("kernel docs").click();
@@ -662,21 +649,30 @@ fn body_size(h: &Harness<'_, SyspadApp>) -> f32 {
     h.ctx.global_style().text_styles[&eframe::egui::TextStyle::Body].size
 }
 
+fn heading_height(h: &Harness<'_, SyspadApp>) -> f32 {
+    h.get_by_label("Big title").rect().height()
+}
+
 #[test]
-fn larger_text_is_saved_and_restored() {
+fn larger_text_changes_only_the_editor_and_is_restored() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    let before = body_size(&h);
-    h.get_by_label("A+").click();
-    h.run();
-    assert!(body_size(&h) > before);
+    type_text(&mut h, "# Big title");
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    let (body, heading, help) = (body_size(&h), heading_height(&h), h.get_by_label("?").rect().height());
+    for _ in 0..3 {
+        h.get_by_label("A+").click();
+        h.run();
+    }
+    assert!(heading_height(&h) > heading);
+    assert_eq!(body_size(&h), body);
+    assert_eq!(h.get_by_label("?").rect().height(), help);
     let conf = fs::read_to_string(crate::settings::path(tmp.path())).unwrap();
-    assert!(conf.contains("font_size = 14"), "{conf}");
-    let h2 = harness(tmp.path());
-    assert_eq!(body_size(&h2), body_size(&h));
-    h.get_by_label("A-").click();
-    h.run();
-    assert_eq!(body_size(&h), before);
+    assert!(conf.contains("font_size = 16"), "{conf}");
+    let mut h2 = harness(tmp.path());
+    type_text(&mut h2, "# Big title");
+    press(&mut h2, Modifiers::COMMAND, Key::P);
+    assert_eq!(heading_height(&h2), heading_height(&h));
 }
 
 #[test]
@@ -801,7 +797,6 @@ fn preview_context_menu_copies_selection_as_markdown() {
     let md = "# Disk full\n\nSee [runbook](https://example.org/rb) now.";
     fs::write(tmp.path().join("20261201_090000-infra.md"), md).unwrap();
     let mut h = harness(tmp.path());
-    h.state_mut().sidebar.tab = super::sidebar::Tab::Projects;
     h.state_mut().sidebar.project = Some("infra".into());
     h.run();
     h.get_by_label_contains("Disk full").click();
@@ -826,7 +821,6 @@ fn preview_right_click_on_empty_space_keeps_selection() {
     let md = "# Disk full\n\nSee [runbook](https://example.org/rb) now.";
     fs::write(tmp.path().join("20261201_090000-infra.md"), md).unwrap();
     let mut h = harness(tmp.path());
-    h.state_mut().sidebar.tab = super::sidebar::Tab::Projects;
     h.state_mut().sidebar.project = Some("infra".into());
     h.run();
     h.get_by_label_contains("Disk full").click();
@@ -844,4 +838,149 @@ fn preview_right_click_on_empty_space_keeps_selection() {
     right_click(&mut h, b + eframe::egui::vec2(0.0, 200.0));
     click_step(&mut h, "Copy selection");
     assert_eq!(copied(&h), [md]);
+}
+
+/// Width of the single-line text box in the editor top bar.
+fn picker_width(h: &Harness<'_, SyspadApp>) -> f32 {
+    let third = h.ctx.content_rect().width() / 3.0;
+    h.get_all_by_role(eframe::egui::accesskit::Role::TextInput)
+        .map(|n| n.rect())
+        .find(|r| r.left() > third)
+        .unwrap()
+        .width()
+}
+
+#[test]
+fn picker_keeps_its_width_while_deleting() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261130_090000-infra-backup.md"), "old").unwrap();
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::L);
+    let mut widths = vec![picker_width(&h)];
+    type_text(&mut h, "infra-backup-and-a-very-long-project-name");
+    widths.push(picker_width(&h));
+    for _ in 0..42 {
+        press(&mut h, Modifiers::NONE, Key::Backspace);
+        widths.push(picker_width(&h));
+    }
+    assert!(widths.iter().all(|w| (w - widths[0]).abs() < 0.5), "{widths:?}");
+}
+#[test]
+fn picker_list_rows_share_one_width() {
+    let tmp = tempfile::tempdir().unwrap();
+    for name in ["infra-backup", "ops", "a-really-long-project-name-for-tests"] {
+        fs::write(tmp.path().join(format!("20261130_090000-{name}.md")), "old").unwrap();
+    }
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::L);
+    let rows = |h: &Harness<'_, SyspadApp>| -> Vec<f32> {
+        ["infra-backup", "ops", "a-really-long-project-name-for-tests"]
+            .iter()
+            .filter_map(|n| h.query_by_label(n).map(|x| x.rect().width()))
+            .collect()
+    };
+    let all = rows(&h);
+    assert_eq!(all.len(), 3);
+    type_text(&mut h, "infra");
+    let one = rows(&h);
+    assert!(all.iter().chain(&one).all(|w| (w - all[0]).abs() < 0.5), "{all:?} {one:?}");
+}
+
+#[test]
+fn bookmark_icon_adds_note_to_bookmarks_view() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    click_nth(&mut h, "☆", 0);
+    assert_eq!(h.get_all_by_label("★").count(), 1);
+    h.get_by_label("Bookmarks").click();
+    h.run();
+    h.get_by_label_contains("Rotate logs");
+    h.get_by_label("1 note");
+    assert!(h.query_by_label_contains("Disk full").is_none());
+    let mut h2 = harness(tmp.path());
+    h2.get_by_label("Bookmarks").click();
+    h2.run();
+    h2.get_by_label_contains("Rotate logs");
+    click_nth(&mut h2, "★", 0);
+    h2.get_by_label("No notes");
+}
+
+#[test]
+fn bookmark_follows_rename_and_is_dropped_on_delete() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    click_nth(&mut h, "☆", 0);
+    h.get_by_label_contains("Rotate logs").click();
+    h.run();
+    h.state_mut().picker.input = "infra".into();
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    h.get_by_label("Bookmarks").click();
+    h.run();
+    h.get_by_label_contains("Rotate logs");
+    click_nth(&mut h, "🗑", 0);
+    h.get_by_label("Move to trash").click();
+    h.run();
+    h.get_by_label("No notes");
+    let saved = fs::read_to_string(tmp.path().join(crate::bookmarks::FILE_NAME)).unwrap();
+    assert!(saved.trim().is_empty(), "{saved}");
+}
+
+#[test]
+fn clicking_a_calendar_day_moves_the_week() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    h.state_mut().sidebar.period = crate::query::Period::Week(2026, 49);
+    h.run();
+    h.get_by_label("Week 49, 2026 (Nov 30 to Dec 6)");
+    h.get_by_label("9").click();
+    h.run();
+    assert_eq!(h.state().sidebar.period, crate::query::Period::Week(2026, 50));
+}
+
+#[test]
+fn day_period_lists_that_day_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    h.get_by_label("Tuesday, Dec 1, 2026");
+    h.get_by_label("2 notes");
+    h.get_by_label(">").click();
+    h.run();
+    h.get_by_label("Wednesday, Dec 2, 2026");
+    h.get_by_label("No notes");
+}
+
+#[test]
+fn sidebar_labels_sit_left_of_their_widgets() {
+    use eframe::egui::accesskit::Role;
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let h = harness(tmp.path());
+    let third = h.ctx.content_rect().width() / 3.0;
+    let combos: Vec<_> = h.get_all_by_role(Role::ComboBox).map(|n| n.rect()).filter(|r| r.right() < third).collect();
+    for label in ["Project:", "Period:"] {
+        let l = h.get_all_by_value(label).map(|n| n.rect()).find(|r| r.right() < third).unwrap();
+        let combo = combos.iter().find(|c| c.center().y > l.top() && c.center().y < l.bottom()).unwrap();
+        assert!(l.right() <= combo.left(), "{label}: {l:?} {combo:?}");
+    }
+}
+
+#[test]
+fn long_lists_draw_only_visible_rows() {
+    let tmp = tempfile::tempdir().unwrap();
+    for i in 0..2000 {
+        let ts = chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap().and_hms_opt(0, 0, 0).unwrap()
+            + chrono::Duration::minutes(i);
+        fs::write(tmp.path().join(format!("{}-ops.md", ts.format("%Y%m%d_%H%M%S"))), format!("note {i}")).unwrap();
+    }
+    let h = harness(tmp.path());
+    h.get_by_label("2000 notes");
+    let drawn = h.get_all_by_label("✏").count();
+    assert!(drawn < 100, "{drawn} rows drawn");
 }

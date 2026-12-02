@@ -82,6 +82,7 @@ pub enum Period {
     Year(i32),
     Month(i32, u32),
     Week(i32, u32),
+    Day(NaiveDate),
 }
 
 impl Period {
@@ -91,6 +92,35 @@ impl Period {
 
     pub fn month_of(day: NaiveDate) -> Self {
         Period::Month(day.year(), day.month())
+    }
+
+    pub fn day_of(day: NaiveDate) -> Self {
+        Period::Day(day)
+    }
+
+    /// First day of the period, or None for All.
+    pub fn anchor(&self) -> Option<NaiveDate> {
+        match *self {
+            Period::All => None,
+            Period::Year(y) => NaiveDate::from_ymd_opt(y, 1, 1),
+            Period::Month(y, m) => NaiveDate::from_ymd_opt(y, m, 1),
+            Period::Week(..) => self.week_start(),
+            Period::Day(d) => Some(d),
+        }
+    }
+
+    /// Day that stands for the period: its first day, or a week's Thursday as in ISO weeks.
+    pub fn reference_day(&self) -> Option<NaiveDate> {
+        let first = self.anchor()?;
+        Some(if let Period::Week(..) = self { first + chrono::Duration::days(3) } else { first })
+    }
+
+    /// Period after a calendar click: the week of that day in week view, otherwise that day.
+    pub fn clicked(&self, day: NaiveDate) -> Self {
+        match self {
+            Period::Week(..) => Period::week_of(day),
+            _ => Period::Day(day),
+        }
     }
 
     pub fn week_of(day: NaiveDate) -> Self {
@@ -105,6 +135,7 @@ impl Period {
             Period::Year(y) => day.year() == y,
             Period::Month(y, m) => day.year() == y && day.month() == m,
             Period::Week(..) => Period::week_of(day) == *self,
+            Period::Day(d) => day == d,
         }
     }
 
@@ -128,6 +159,7 @@ impl Period {
                 Some(monday) => Period::week_of(monday + chrono::Duration::days(7 * dir as i64)),
                 None => self,
             },
+            Period::Day(d) => Period::Day(d + chrono::Duration::days(dir as i64)),
         }
     }
 
@@ -153,6 +185,7 @@ impl Period {
                 }
                 None => format!("Week {w}, {y}"),
             },
+            Period::Day(d) => d.format("%A, %b %-d, %Y").to_string(),
         }
     }
 }
@@ -274,6 +307,44 @@ mod tests {
         assert_eq!(Period::Week(2026, 49).label(), "Week 49, 2026 (Nov 30 to Dec 6)");
         assert_eq!(Period::Week(2026, 1).label(), "Week 1, 2026 (Dec 29, 2025 to Jan 4, 2026)");
         assert_eq!(Period::Week(2026, 53).label(), "Week 53, 2026 (Dec 28, 2026 to Jan 3, 2027)");
+    }
+
+    #[test]
+    fn day_period() {
+        let day = d(2026, 12, 1);
+        let p = Period::day_of(day);
+        assert_eq!(p, Period::Day(day));
+        assert!(p.contains(day.and_hms_opt(23, 59, 0).unwrap()));
+        assert!(!p.contains(d(2026, 12, 2).and_hms_opt(0, 0, 0).unwrap()));
+        assert_eq!(Period::Day(d(2026, 12, 31)).next(), Period::Day(d(2027, 1, 1)));
+        assert_eq!(Period::Day(d(2027, 1, 1)).prev(), Period::Day(d(2026, 12, 31)));
+        assert_eq!(p.label(), "Tuesday, Dec 1, 2026");
+    }
+
+    #[test]
+    fn period_anchor_day() {
+        assert_eq!(Period::Day(d(2026, 12, 9)).anchor(), Some(d(2026, 12, 9)));
+        assert_eq!(Period::Week(2026, 49).anchor(), Some(d(2026, 11, 30)));
+        assert_eq!(Period::Month(2026, 12).anchor(), Some(d(2026, 12, 1)));
+        assert_eq!(Period::Year(2026).anchor(), Some(d(2026, 1, 1)));
+        assert_eq!(Period::All.anchor(), None);
+    }
+
+    #[test]
+    fn calendar_click_picks_week_or_day() {
+        let day = d(2026, 12, 9);
+        assert_eq!(Period::Week(2026, 1).clicked(day), Period::Week(2026, 50));
+        assert_eq!(Period::Month(2025, 1).clicked(day), Period::Day(day));
+        assert_eq!(Period::Day(d(2025, 1, 1)).clicked(day), Period::Day(day));
+        assert_eq!(Period::All.clicked(day), Period::Day(day));
+    }
+
+    #[test]
+    fn a_week_belongs_to_its_thursday() {
+        assert_eq!(Period::Week(2026, 49).reference_day(), Some(d(2026, 12, 3)));
+        assert_eq!(Period::Week(2026, 1).reference_day(), Some(d(2026, 1, 1)));
+        assert_eq!(Period::Month(2026, 12).reference_day(), Some(d(2026, 12, 1)));
+        assert_eq!(Period::All.reference_day(), None);
     }
 
     #[test]

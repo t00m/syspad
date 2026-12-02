@@ -110,9 +110,14 @@ impl NoteStore {
             let msg = format!("{} already exists", path.display());
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, msg).into());
         }
+        // On Windows a case-only change (Infra to infra) names the same file: rename it, never delete it.
+        let same = path != meta.path && same_file(&path, &meta.path);
+        if same {
+            fs::rename(&meta.path, &path)?;
+        }
         write_atomic(&path, text)?;
         // The new file holds the text, so a locked old file is not an error.
-        if path != meta.path && meta.path.exists() {
+        if path != meta.path && !same && meta.path.exists() {
             let _ = fs::remove_file(&meta.path);
         }
         Ok(self.meta(path, meta.timestamp, meta.sep, project, text))
@@ -154,7 +159,7 @@ fn check_not_empty(text: &str) -> Result<(), SaveError> {
 }
 
 /// Writes to a temp file first, then renames it over the target.
-fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let tmp = path.with_file_name(format!(".{name}.tmp"));
     fs::write(&tmp, text)?;

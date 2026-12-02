@@ -1,8 +1,6 @@
-//! Font size and system font families for the whole window.
+//! Font size and system font families for the editor and preview.
 
 use eframe::egui;
-
-use crate::settings::DEFAULT_SIZE;
 
 /// Name of the user's font inside egui's font definitions.
 const USER_FONT: &str = "syspad-user";
@@ -57,31 +55,41 @@ pub fn usable(data: &[u8], index: u32) -> bool {
     skrifa::FontRef::from_index(data, index).is_ok() && harfrust::Font::new(data.to_vec(), index).is_some()
 }
 
-/// egui's fonts, with the user's font first when there is one.
+const EDITOR_PROP: &str = "syspad-editor";
+const EDITOR_MONO: &str = "syspad-editor-mono";
+
+/// Font family of the editor and preview, monospace or not.
+pub fn editor_family(mono: bool) -> egui::FontFamily {
+    egui::FontFamily::Name(if mono { EDITOR_MONO } else { EDITOR_PROP }.into())
+}
+
+/// egui's fonts plus the editor families, with the user's font first in those.
 pub fn definitions(user: Option<(Vec<u8>, u32)>) -> egui::FontDefinitions {
     let mut defs = egui::FontDefinitions::default();
+    for (mono, base) in [(false, egui::FontFamily::Proportional), (true, egui::FontFamily::Monospace)] {
+        // The built-in fonts stay behind the user's font for icons and missing glyphs.
+        let fonts = defs.families.get(&base).cloned().unwrap_or_default();
+        defs.families.insert(editor_family(mono), fonts);
+    }
     if let Some((bytes, index)) = user {
         let mut data = egui::FontData::from_owned(bytes);
         data.index = index;
         defs.font_data.insert(USER_FONT.into(), data.into());
-        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-            // The built-in fonts stay behind it for icons and missing glyphs.
-            defs.families.entry(family).or_default().insert(0, USER_FONT.into());
+        for mono in [false, true] {
+            defs.families.entry(editor_family(mono)).or_default().insert(0, USER_FONT.into());
         }
     }
     defs
 }
 
-/// Text sizes scaled so body text is `size` points.
-pub fn apply_size(ctx: &egui::Context, size: f32) {
-    let base = egui::Style::default().text_styles;
-    ctx.all_styles_mut(|style| {
-        for (ts, font) in style.text_styles.iter_mut() {
-            if let Some(b) = base.get(ts) {
-                font.size = b.size * size / DEFAULT_SIZE;
-            }
-        }
-    });
+/// Text styles for the editor and preview area: body text is `size` points.
+pub fn editor_style(style: &mut egui::Style, size: f32) {
+    use egui::TextStyle;
+    let prop = editor_family(false);
+    style.text_styles.insert(TextStyle::Body, egui::FontId::new(size, prop.clone()));
+    style.text_styles.insert(TextStyle::Monospace, egui::FontId::new(size, editor_family(true)));
+    style.text_styles.insert(TextStyle::Heading, egui::FontId::new(size * 1.4, prop.clone()));
+    style.text_styles.insert(TextStyle::Small, egui::FontId::new(size * 0.75, prop));
 }
 
 #[cfg(test)]
@@ -113,20 +121,27 @@ mod tests {
     }
 
     #[test]
-    fn user_font_goes_first_in_both_families() {
+    fn user_font_goes_first_only_in_editor_families() {
         let defs = definitions(Some((hack(), 0)));
-        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+        for family in [editor_family(false), editor_family(true)] {
             assert_eq!(defs.families[&family][0], USER_FONT);
         }
-        assert!(!definitions(None).font_data.contains_key(USER_FONT));
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            assert_ne!(defs.families[&family][0], USER_FONT);
+        }
+        let plain = definitions(None);
+        assert!(!plain.font_data.contains_key(USER_FONT));
+        assert_eq!(plain.families[&editor_family(true)], plain.families[&egui::FontFamily::Monospace]);
     }
 
     #[test]
-    fn size_scales_all_text_styles() {
-        let ctx = egui::Context::default();
-        apply_size(&ctx, DEFAULT_SIZE * 2.0);
-        let body = ctx.global_style().text_styles[&egui::TextStyle::Body].size;
-        let base = egui::Style::default().text_styles[&egui::TextStyle::Body].size;
-        assert_eq!(body, base * 2.0);
+    fn editor_style_sets_sizes_and_families() {
+        let mut style = egui::Style::default();
+        editor_style(&mut style, 20.0);
+        let body = &style.text_styles[&egui::TextStyle::Body];
+        assert_eq!((body.size, body.family.clone()), (20.0, editor_family(false)));
+        let mono = &style.text_styles[&egui::TextStyle::Monospace];
+        assert_eq!((mono.size, mono.family.clone()), (20.0, editor_family(true)));
+        assert!(style.text_styles[&egui::TextStyle::Heading].size > 20.0);
     }
 }

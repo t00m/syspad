@@ -4,6 +4,7 @@ pub mod query;
 pub mod session;
 pub mod settings;
 pub mod fonts;
+pub mod bookmarks;
 pub mod picker;
 pub mod ui;
 pub mod markdown;
