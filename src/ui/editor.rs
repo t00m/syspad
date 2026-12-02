@@ -143,10 +143,17 @@ fn paste(app: &mut SyspadApp, ctx: &egui::Context) {
 /// Right-click menu of the preview: copy the selection as Markdown, or the whole note.
 fn preview_menu(app: &mut SyspadApp, ui: &mut egui::Ui, rect: egui::Rect) {
     let ctx = ui.ctx().clone();
-    let (right_click, pos) = ui.input(|i| (i.pointer.secondary_clicked(), i.pointer.interact_pos()));
-    if let Some(pos) = pos.filter(|p| right_click && rect.contains(*p)) {
-        // Kept now: clicking the menu clears the label selection.
-        app.preview_menu = Some((pos, super::preview::selection(&ctx)));
+    let secondary = egui::PointerButton::Secondary;
+    let (right_press, right_click, pos) = ui.input(|i| {
+        (i.pointer.button_pressed(secondary), i.pointer.secondary_clicked(), i.pointer.interact_pos())
+    });
+    let inside = pos.filter(|p| rect.contains(*p));
+    // A press off the text clears egui's selection, so keep it from the press.
+    if right_press && inside.is_some() {
+        app.right_press_selection = super::preview::selection(&ctx);
+    }
+    if let Some(pos) = inside.filter(|_| right_click) {
+        app.preview_menu = Some((pos, std::mem::take(&mut app.right_press_selection)));
     }
     let Some((pos, selected)) = app.preview_menu.clone() else { return };
     let mut close = false;

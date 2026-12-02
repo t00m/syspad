@@ -30,7 +30,8 @@ impl Settings {
             let value = value.trim();
             match key.trim() {
                 "font_size" => {
-                    if let Ok(size) = value.parse::<f32>() {
+                    // NaN and infinity parse fine but would break every text size.
+                    if let Some(size) = value.parse::<f32>().ok().filter(|v| v.is_finite()) {
                         s.font_size = size.clamp(MIN_SIZE, MAX_SIZE);
                     }
                 }
@@ -84,6 +85,16 @@ mod tests {
         let file = path(tmp.path());
         std::fs::write(&file, "junk\nfont_size = 99\nfont_family =  \nother = 1\n").unwrap();
         assert_eq!(Settings::load(&file), Settings { font_size: MAX_SIZE, font_family: None });
+    }
+
+    #[test]
+    fn non_finite_size_is_ignored() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = path(tmp.path());
+        std::fs::write(&file, "font_size = NaN\n").unwrap();
+        assert_eq!(Settings::load(&file).font_size, DEFAULT_SIZE);
+        std::fs::write(&file, "font_size = inf\n").unwrap();
+        assert_eq!(Settings::load(&file).font_size, DEFAULT_SIZE);
     }
 
     #[test]

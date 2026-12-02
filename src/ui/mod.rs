@@ -44,6 +44,8 @@ pub struct SyspadApp {
     kept_cursor: Option<egui::text_edit::TextEditState>,
     /// Editor selection at the last mouse press, if the editor had focus.
     press_selection: Option<String>,
+    /// Preview selection at the last right press, for the menu that opens on release.
+    right_press_selection: String,
 }
 
 impl SyspadApp {
@@ -71,6 +73,7 @@ impl SyspadApp {
             preview_menu: None,
             kept_cursor: None,
             press_selection: None,
+            right_press_selection: String::new(),
         };
         app.rescan();
         app

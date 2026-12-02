@@ -819,3 +819,29 @@ fn preview_context_menu_copies_selection_as_markdown() {
     click_step(&mut h, "Copy selection");
     assert_eq!(copied(&h), [md]);
 }
+
+#[test]
+fn preview_right_click_on_empty_space_keeps_selection() {
+    let tmp = tempfile::tempdir().unwrap();
+    let md = "# Disk full\n\nSee [runbook](https://example.org/rb) now.";
+    fs::write(tmp.path().join("20261201_090000-infra.md"), md).unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().sidebar.tab = super::sidebar::Tab::Projects;
+    h.state_mut().sidebar.project = Some("infra".into());
+    h.run();
+    h.get_by_label_contains("Disk full").click();
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    let a = h.get_by_label("Disk full").rect().left_center() + eframe::egui::vec2(1.0, 0.0);
+    let b = h.get_by_label(" now.").rect().right_center() - eframe::egui::vec2(1.0, 0.0);
+    h.drag_at(a);
+    h.run();
+    h.hover_at(b);
+    h.run();
+    h.drop_at(b);
+    h.run();
+    // Well below the text, still inside the preview.
+    right_click(&mut h, b + eframe::egui::vec2(0.0, 200.0));
+    click_step(&mut h, "Copy selection");
+    assert_eq!(copied(&h), [md]);
+}

@@ -31,8 +31,12 @@ impl SystemFonts {
 
     /// Family names, sorted and without duplicates.
     pub fn families(&self) -> Vec<String> {
-        let mut names: Vec<String> =
-            self.db.faces().filter_map(|f| f.families.first().map(|(name, _)| name.clone())).collect();
+        let mut names: Vec<String> = self
+            .db
+            .faces()
+            .filter(|f| self.db.with_face_data(f.id, usable).unwrap_or(false))
+            .filter_map(|f| f.families.first().map(|(name, _)| name.clone()))
+            .collect();
         names.sort_by_key(|n| n.to_lowercase());
         names.dedup();
         names
@@ -42,8 +46,14 @@ impl SystemFonts {
     pub fn data(&self, family: &str) -> Option<(Vec<u8>, u32)> {
         let query = fontdb::Query { families: &[fontdb::Family::Name(family)], ..Default::default() };
         let id = self.db.query(&query)?;
-        self.db.with_face_data(id, |data, index| (data.to_vec(), index))
+        self.db.with_face_data(id, |data, index| (data.to_vec(), index)).filter(|(d, i)| usable(d, *i))
     }
+}
+
+/// True when egui can load this face. egui panics on fonts it cannot parse.
+pub fn usable(data: &[u8], index: u32) -> bool {
+    // The same two checks egui runs when it builds a font family.
+    skrifa::FontRef::from_index(data, index).is_ok() && harfrust::Font::new(data.to_vec(), index).is_some()
 }
 
 /// egui's fonts, with the user's font first when there is one.
@@ -79,6 +89,13 @@ mod tests {
 
     fn hack() -> Vec<u8> {
         egui::FontDefinitions::default().font_data["Hack"].font.as_ref().as_ref().to_vec()
+    }
+
+    #[test]
+    fn only_fonts_egui_can_read_are_usable() {
+        assert!(usable(&hack(), 0));
+        assert!(!usable(b"not a font at all", 0));
+        assert!(!usable(&hack(), 3));
     }
 
     #[test]

@@ -3193,7 +3193,9 @@ dependencies = [
  "egui_extras",
  "egui_kittest",
  "fontdb",
+ "harfrust",
  "pulldown-cmark",
+ "skrifa",
  "tempfile",
  "unicode-normalization",
 ]
