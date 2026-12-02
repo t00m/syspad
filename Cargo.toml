@@ -8,6 +8,7 @@ chrono = "0.4.45"
 eframe = "0.38.0"
 egui = { version = "0.38", features = ["monochrome_emoji_fonts"] }
 egui_extras = { version = "0.38", default-features = false }
+fontdb = { version = "0.24.0", default-features = false, features = ["fs", "memmap"] }
 pulldown-cmark = { version = "0.13", default-features = false }
 unicode-normalization = "0.1.26"
 
