@@ -34,7 +34,8 @@ impl SystemFonts {
         let mut names: Vec<String> = self
             .db
             .faces()
-            .filter(|f| self.db.with_face_data(f.id, usable).unwrap_or(false))
+            // The cheap check only; `data` runs the full one before a font is used.
+            .filter(|f| self.db.with_face_data(f.id, |d, i| skrifa::FontRef::from_index(d, i).is_ok()).unwrap_or(false))
             .filter_map(|f| f.families.first().map(|(name, _)| name.clone()))
             .collect();
         names.sort_by_key(|n| n.to_lowercase());
