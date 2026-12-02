@@ -5,6 +5,7 @@ use eframe::egui;
 
 use super::SyspadApp;
 use crate::query::{days_with_notes, month_grid, notes_for_project_in, notes_on_day, Period};
+use crate::search::SearchCache;
 use crate::session::Action;
 use crate::store::NoteMeta;
 
@@ -12,6 +13,7 @@ use crate::store::NoteMeta;
 pub(super) enum Tab {
     Calendar,
     Projects,
+    Search,
 }
 
 pub(super) struct SidebarState {
@@ -21,6 +23,11 @@ pub(super) struct SidebarState {
     pub day_filter: Option<String>,
     pub project: Option<String>,
     pub period: Period,
+    pub search_query: String,
+    pub search_project: Option<String>,
+    pub search_period: Period,
+    pub focus_search: bool,
+    pub search_cache: SearchCache,
 }
 
 impl Default for SidebarState {
@@ -33,6 +40,11 @@ impl Default for SidebarState {
             day_filter: None,
             project: None,
             period: Period::All,
+            search_query: String::new(),
+            search_project: None,
+            search_period: Period::All,
+            focus_search: false,
+            search_cache: SearchCache::default(),
         }
     }
 }
@@ -52,11 +64,13 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         }
         ui.selectable_value(&mut app.sidebar.tab, Tab::Calendar, "Calendar");
         ui.selectable_value(&mut app.sidebar.tab, Tab::Projects, "Projects");
+        ui.selectable_value(&mut app.sidebar.tab, Tab::Search, "Search");
     });
     ui.separator();
     let action = match app.sidebar.tab {
         Tab::Calendar => calendar(app, ui),
         Tab::Projects => projects(app, ui),
+        Tab::Search => search(app, ui),
     };
     match action {
         Some(RowAction::Open(meta)) => app.request(Action::Open(meta), &ctx),
@@ -120,7 +134,7 @@ fn calendar(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     });
     ui.separator();
     let list = notes_on_day(&app.notes, s.day, s.day_filter.as_deref());
-    note_list(ui, &list, "%H:%M")
+    note_list(ui, &titled(&list), "%H:%M")
 }
 
 fn projects(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
@@ -141,12 +155,8 @@ fn projects(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
         .as_deref()
         .map(|p| notes_for_project_in(&app.notes, p, s.period))
         .unwrap_or_default();
-    match list.len() {
-        0 => {}
-        1 => _ = ui.weak("1 note"),
-        n => _ = ui.weak(format!("{n} notes")),
-    }
-    note_list(ui, &list, "%Y-%m-%d %H:%M")
+    note_count(ui, list.len());
+    note_list(ui, &titled(&list), "%Y-%m-%d %H:%M")
 }
 
 fn period_kind(p: Period) -> &'static str {
@@ -189,15 +199,54 @@ fn period_picker(ui: &mut egui::Ui, period: &mut Period) {
     }
 }
 
+/// Rows that show each note's title.
+fn titled<'a>(list: &[&'a NoteMeta]) -> Vec<(&'a NoteMeta, &'a str)> {
+    list.iter().map(|n| (*n, n.title.as_str())).collect()
+}
+
+fn note_count(ui: &mut egui::Ui, n: usize) {
+    match n {
+        0 => {}
+        1 => _ = ui.weak("1 note"),
+        n => _ = ui.weak(format!("{n} notes")),
+    }
+}
+
+/// Search box, project and period filters, then the matching notes.
+fn search(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
+    let s = &mut app.sidebar;
+    let resp = ui.add(
+        egui::TextEdit::singleline(&mut s.search_query)
+            .hint_text("Search notes")
+            .desired_width(f32::INFINITY),
+    );
+    if std::mem::take(&mut s.focus_search) {
+        resp.request_focus();
+    }
+    let current = s.search_project.clone().unwrap_or_else(|| "all".into());
+    egui::ComboBox::from_label("search project").selected_text(current).show_ui(ui, |ui| {
+        ui.selectable_value(&mut s.search_project, None, "all");
+        for p in &app.projects {
+            ui.selectable_value(&mut s.search_project, Some(p.name.clone()), &p.name);
+        }
+    });
+    period_picker(ui, &mut s.search_period);
+    ui.separator();
+    let found = s.search_cache.rows(&app.index, app.index_gen, &s.search_query, s.search_project.as_deref(), s.search_period);
+    note_count(ui, found.len());
+    let rows: Vec<_> = found.iter().map(|(m, line)| (m, line.as_str())).collect();
+    note_list(ui, &rows, "%Y-%m-%d %H:%M")
+}
+
 /// One row per note with Edit and Delete icons; returns what the user clicked.
-fn note_list(ui: &mut egui::Ui, list: &[&NoteMeta], time_format: &str) -> Option<RowAction> {
+fn note_list(ui: &mut egui::Ui, list: &[(&NoteMeta, &str)], time_format: &str) -> Option<RowAction> {
     if list.is_empty() {
         ui.weak("No notes");
         return None;
     }
     let mut clicked = None;
     egui::ScrollArea::vertical().id_salt("note-list").show(ui, |ui| {
-        for n in list {
+        for (n, text) in list {
             let meta = (*n).clone();
             ui.horizontal(|ui| {
                 if ui.small_button("✏").on_hover_text("Edit").clicked() {
@@ -206,7 +255,7 @@ fn note_list(ui: &mut egui::Ui, list: &[&NoteMeta], time_format: &str) -> Option
                 if ui.small_button("🗑").on_hover_text("Move to trash").clicked() {
                     clicked = Some(RowAction::Delete(meta.clone()));
                 }
-                let label = format!("{}  {}  {}", n.timestamp.format(time_format), n.project, n.title);
+                let label = format!("{}  {}  {}", n.timestamp.format(time_format), n.project, text);
                 if ui.selectable_label(false, label).clicked() {
                     clicked = Some(RowAction::Open(meta.clone()));
                 }

@@ -445,3 +445,68 @@ fn project_without_notes_is_unselected() {
     h.run();
     assert_eq!(h.state().sidebar.project, None);
 }
+
+fn search_for(h: &mut Harness<'_, SyspadApp>, q: &str) {
+    press(h, Modifiers::COMMAND, Key::F);
+    type_text(h, q);
+}
+
+#[test]
+fn ctrl_f_opens_search_and_finds_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    search_for(&mut h, "rotate");
+    h.get_by_label_contains("Rotate logs");
+    h.get_by_label("1 note");
+    assert!(h.query_by_label_contains("Disk full").is_none());
+}
+
+#[test]
+fn search_project_filter_narrows_results() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    fs::write(tmp.path().join("20261202_090000-ops.md"), "Kernel update on proxy").unwrap();
+    let mut h = harness(tmp.path());
+    search_for(&mut h, "kernel");
+    h.get_by_label("2 notes");
+    h.state_mut().sidebar.search_project = Some("ops".into());
+    h.run();
+    h.get_by_label("1 note");
+    h.get_by_label_contains("Kernel update on proxy");
+}
+
+#[test]
+fn clicking_a_search_result_opens_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    search_for(&mut h, "db01");
+    h.get_by_label_contains("Disk full on db01").click();
+    h.run();
+    assert_eq!(h.state().session.text, "Disk full on db01");
+}
+
+#[test]
+fn saved_note_is_found_at_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "first line\nsecret token rotation");
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    search_for(&mut h, "token");
+    h.get_by_label_contains("secret token rotation");
+}
+
+#[test]
+fn stale_search_project_is_cleared() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    search_for(&mut h, "rotate");
+    h.state_mut().sidebar.search_project = Some("ops".into());
+    h.run();
+    click_nth(&mut h, "🗑", 0);
+    h.get_by_label("Move to trash").click();
+    h.run();
+    assert_eq!(h.state().sidebar.search_project, None);
+}

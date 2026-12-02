@@ -12,6 +12,7 @@ use eframe::egui;
 
 use crate::picker::PickerState;
 use crate::query::{project_counts, ProjectCount};
+use crate::search::SearchIndex;
 use crate::session::{Action, Session};
 use crate::store::{NoteMeta, NoteStore, SaveError};
 
@@ -28,6 +29,8 @@ pub struct SyspadApp {
     allow_close: bool,
     sidebar: sidebar::SidebarState,
     pending_delete: Option<NoteMeta>,
+    index: SearchIndex,
+    index_gen: u64,
 }
 
 impl SyspadApp {
@@ -45,6 +48,8 @@ impl SyspadApp {
             allow_close: false,
             sidebar: sidebar::SidebarState::default(),
             pending_delete: None,
+            index: SearchIndex::default(),
+            index_gen: 0,
         };
         app.rescan();
         app
@@ -56,6 +61,9 @@ impl SyspadApp {
             Err(e) => self.status = Some(format!("Can't read {}: {e}", self.store.dir().display())),
         }
         self.projects = project_counts(&self.notes);
+        let store = &self.store;
+        self.index.update(&self.notes, |p| store.load_lossy(p));
+        self.index_gen += 1;
         // Forget filters that point to a project with no notes left.
         let known = |p: &String| self.projects.iter().any(|c| &c.name == p);
         if self.sidebar.project.as_ref().is_some_and(|p| !known(p)) {
@@ -63,6 +71,9 @@ impl SyspadApp {
         }
         if self.sidebar.day_filter.as_ref().is_some_and(|p| !known(p)) {
             self.sidebar.day_filter = None;
+        }
+        if self.sidebar.search_project.as_ref().is_some_and(|p| !known(p)) {
+            self.sidebar.search_project = None;
         }
     }
 
@@ -159,15 +170,20 @@ impl SyspadApp {
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
         let cmd = egui::Modifiers::COMMAND;
-        let (save, new, preview, picker, rescan) = ctx.input_mut(|i| {
+        let (save, new, preview, picker, rescan, find) = ctx.input_mut(|i| {
             (
                 i.consume_key(cmd, egui::Key::S),
                 i.consume_key(cmd, egui::Key::N),
                 i.consume_key(cmd, egui::Key::P),
                 i.consume_key(cmd, egui::Key::L),
                 i.consume_key(egui::Modifiers::NONE, egui::Key::F5),
+                i.consume_key(cmd, egui::Key::F),
             )
         });
+        if find {
+            self.sidebar.tab = sidebar::Tab::Search;
+            self.sidebar.focus_search = true;
+        }
         if save {
             self.save();
         }

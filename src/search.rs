@@ -1,0 +1,335 @@
+//! Full-text search over notes kept in memory.
+
+use unicode_normalization::char::is_combining_mark;
+use unicode_normalization::UnicodeNormalization;
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use crate::query::Period;
+use crate::store::NoteMeta;
+
+const LINE_MAX: usize = 80;
+const LEAD: usize = 20;
+
+/// Modification time and size, to spot files that changed on disk.
+type Stamp = Option<(SystemTime, u64)>;
+
+fn stamp(path: &Path) -> Stamp {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+fn collapse(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Lowercase text without accents, so `Café` and `cafe` compare equal.
+pub fn fold(s: &str) -> String {
+    s.nfd().filter(|c| !is_combining_mark(*c)).collect::<String>().to_lowercase()
+}
+
+/// Splits a query into folded terms. Quoted text stays one term.
+pub fn parse_query(q: &str) -> Vec<String> {
+    let mut terms = Vec::new();
+    for (i, part) in q.split('"').enumerate() {
+        if i % 2 == 1 {
+            let phrase = part.split_whitespace().collect::<Vec<_>>().join(" ");
+            if !phrase.is_empty() {
+                terms.push(fold(&phrase));
+            }
+        } else {
+            terms.extend(part.split_whitespace().map(fold));
+        }
+    }
+    terms
+}
+
+struct Entry {
+    meta: NoteMeta,
+    text: String,
+    folded: String,
+    stamp: Stamp,
+}
+
+impl Entry {
+    fn new(meta: NoteMeta, text: String, stamp: Stamp) -> Self {
+        let name = meta.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        // Whitespace is collapsed so phrases match across line breaks and double spaces.
+        let folded = collapse(&fold(&format!("{} {} {}", meta.project, name, text)));
+        Self { meta, text, folded, stamp }
+    }
+}
+
+/// One search result: the note and the line to show for it.
+pub struct Hit<'a> {
+    pub meta: &'a NoteMeta,
+    pub line: String,
+}
+
+#[derive(Default)]
+pub struct SearchIndex {
+    entries: Vec<Entry>,
+}
+
+impl SearchIndex {
+    /// Builds the index from notes and their full text.
+    pub fn build(notes: Vec<(NoteMeta, String)>) -> Self {
+        let entries = notes.into_iter().map(|(meta, text)| Entry::new(meta, text, None)).collect();
+        Self { entries }
+    }
+
+    /// Syncs the index with the notes. Reads only files that are new or changed on disk.
+    pub fn update(&mut self, notes: &[NoteMeta], mut read: impl FnMut(&Path) -> String) {
+        let mut old: HashMap<PathBuf, Entry> =
+            std::mem::take(&mut self.entries).into_iter().map(|e| (e.meta.path.clone(), e)).collect();
+        for meta in notes {
+            let now = stamp(&meta.path);
+            let entry = match old.remove(&meta.path) {
+                Some(mut e) if e.stamp.is_some() && e.stamp == now => {
+                    e.meta = meta.clone();
+                    e
+                }
+                _ => Entry::new(meta.clone(), read(&meta.path), now),
+            };
+            self.entries.push(entry);
+        }
+    }
+
+    /// Notes that contain every term and pass the filters, newest first.
+    pub fn search(&self, query: &str, project: Option<&str>, period: Period) -> Vec<Hit<'_>> {
+        let terms = parse_query(query);
+        let mut hits: Vec<_> = self
+            .entries
+            .iter()
+            .filter(|e| project.is_none_or(|p| e.meta.project == p))
+            .filter(|e| period.contains(e.meta.timestamp))
+            .filter(|e| terms.iter().all(|t| e.folded.contains(t.as_str())))
+            .map(|e| Hit { meta: &e.meta, line: matching_line(e, &terms) })
+            .collect();
+        hits.sort_by_key(|h| std::cmp::Reverse(h.meta.timestamp));
+        hits
+    }
+}
+
+type CacheKey = (String, Option<String>, Period, u64);
+
+/// Keeps the last search result, so it is not recomputed on every frame.
+#[derive(Default)]
+pub struct SearchCache {
+    key: Option<CacheKey>,
+    rows: Vec<(NoteMeta, String)>,
+    pub computed: usize,
+}
+
+impl SearchCache {
+    /// Rows for this search. `generation` changes whenever the index is rebuilt.
+    pub fn rows(
+        &mut self,
+        index: &SearchIndex,
+        generation: u64,
+        query: &str,
+        project: Option<&str>,
+        period: Period,
+    ) -> &[(NoteMeta, String)] {
+        let key = (query.to_string(), project.map(str::to_string), period, generation);
+        if self.key.as_ref() != Some(&key) {
+            self.rows = index.search(query, project, period).into_iter().map(|h| (h.meta.clone(), h.line)).collect();
+            self.key = Some(key);
+            self.computed += 1;
+        }
+        &self.rows
+    }
+}
+
+/// The first text line that holds a term, cut around the match, or the title.
+fn matching_line(e: &Entry, terms: &[String]) -> String {
+    if terms.is_empty() {
+        return e.meta.title.clone();
+    }
+    e.text.lines().find_map(|line| window(line.trim(), terms)).unwrap_or_else(|| e.meta.title.clone())
+}
+
+/// Folds a line char by char, remembering where each folded char came from.
+fn fold_map(line: &str) -> (String, Vec<usize>) {
+    let mut folded = String::new();
+    let mut origin = Vec::new();
+    let mut space = true;
+    for (i, ch) in line.chars().enumerate() {
+        if ch.is_whitespace() {
+            if !space {
+                folded.push(' ');
+                origin.push(i);
+            }
+            space = true;
+            continue;
+        }
+        space = false;
+        for f in fold(&ch.to_string()).chars() {
+            folded.push(f);
+            origin.push(i);
+        }
+    }
+    (folded, origin)
+}
+
+/// The line, or up to LINE_MAX chars of it around the first match, with … where cut.
+fn window(line: &str, terms: &[String]) -> Option<String> {
+    let (folded, origin) = fold_map(line);
+    let byte = terms.iter().filter_map(|t| folded.find(t.as_str())).min()?;
+    let at = origin[folded[..byte].chars().count()];
+    let chars: Vec<char> = line.chars().collect();
+    if chars.len() <= LINE_MAX {
+        return Some(line.to_string());
+    }
+    let start = at.saturating_sub(LEAD).min(chars.len() - LINE_MAX);
+    let end = start + LINE_MAX;
+    let mut out = String::new();
+    if start > 0 {
+        out.push('…');
+    }
+    out.extend(&chars[start..end]);
+    if end < chars.len() {
+        out.push('…');
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::NaiveDate;
+    use std::path::PathBuf;
+
+    fn note(day: u32, h: u32, project: &str, name: &str) -> NoteMeta {
+        let timestamp = NaiveDate::from_ymd_opt(2026, 12, day).unwrap().and_hms_opt(h, 0, 0).unwrap();
+        NoteMeta { path: PathBuf::from(name), timestamp, sep: '-', project: project.into(), title: format!("title {name}") }
+    }
+
+    fn index() -> SearchIndex {
+        SearchIndex::build(vec![
+            (note(1, 9, "infra", "20261201_090000-infra.md"), "# Disk full on db01\ndf -h /var\nnginx reload done".into()),
+            (note(2, 9, "ops", "20261202_090000-ops.md"), "Rotate logs\nThe disk is not full".into()),
+            (note(3, 9, "infra", "20261203_090000-infra.md"), "Café con el equipo\nkernel update".into()),
+            (note(4, 9, "erp_month_end", "20261204_090000_erp_month_end.md"), "checklist".into()),
+        ])
+    }
+
+    fn found(q: &str, project: Option<&str>, period: Period) -> Vec<String> {
+        index().search(q, project, period).iter().map(|h| h.meta.path.display().to_string()).collect()
+    }
+
+    #[test]
+    fn fold_ignores_case_and_accents() {
+        assert_eq!(fold("Café ÀÉÎÕÜ ñ"), "cafe aeiou n");
+    }
+
+    #[test]
+    fn parses_words_and_phrases() {
+        assert_eq!(parse_query(r#"nginx "Disk Full" Café"#), ["nginx", "disk full", "cafe"]);
+        assert_eq!(parse_query(r#"a "open phrase"#), ["a", "open phrase"]);
+        assert_eq!(parse_query("   "), Vec::<String>::new());
+    }
+
+    #[test]
+    fn all_words_anywhere() {
+        assert_eq!(found("reload NGINX", None, Period::All), ["20261201_090000-infra.md"]);
+        assert_eq!(found("disk full", None, Period::All), ["20261202_090000-ops.md", "20261201_090000-infra.md"]);
+    }
+
+    #[test]
+    fn phrase_must_be_exact() {
+        assert_eq!(found(r#""disk full""#, None, Period::All), ["20261201_090000-infra.md"]);
+    }
+
+    #[test]
+    fn accents_do_not_matter() {
+        assert_eq!(found("cafe", None, Period::All), ["20261203_090000-infra.md"]);
+    }
+
+    #[test]
+    fn project_and_filename_are_searched() {
+        assert_eq!(found("erp", None, Period::All), ["20261204_090000_erp_month_end.md"]);
+        assert_eq!(found("20261202", None, Period::All), ["20261202_090000-ops.md"]);
+    }
+
+    #[test]
+    fn filters_by_project_and_period() {
+        assert_eq!(found("", Some("infra"), Period::All), ["20261203_090000-infra.md", "20261201_090000-infra.md"]);
+        assert_eq!(found("", None, Period::Week(2026, 49)).len(), 4);
+        assert_eq!(found("", None, Period::Month(2026, 11)), Vec::<String>::new());
+    }
+
+    #[test]
+    fn snippet_is_first_matching_line() {
+        let idx = index();
+        let hits = idx.search("nginx", None, Period::All);
+        assert_eq!(hits[0].line, "nginx reload done");
+    }
+
+    #[test]
+    fn snippet_matches_collapsed_whitespace() {
+        let idx = SearchIndex::build(vec![(note(1, 9, "x", "a.md"), "intro\ndisk\t  full here".into())]);
+        assert_eq!(idx.search(r#""disk full""#, None, Period::All)[0].line, "disk\t  full here");
+    }
+
+    #[test]
+    fn long_snippet_gets_ellipsis() {
+        let long = format!("{} needle", "x".repeat(100));
+        let idx = SearchIndex::build(vec![(note(1, 9, "x", "a.md"), long)]);
+        let line = &idx.search("needle", None, Period::All)[0].line;
+        assert!(line.contains('…'), "{line}");
+        assert!(line.contains("needle"), "{line}");
+        assert!(line.chars().count() <= 82);
+    }
+
+    fn write(dir: &std::path::Path, name: &str, text: &str) -> NoteMeta {
+        let path = dir.join(name);
+        std::fs::write(&path, text).unwrap();
+        let (timestamp, sep, project) = crate::naming::parse_filename(name).unwrap();
+        NoteMeta { path, timestamp, sep, project, title: String::new() }
+    }
+
+    #[test]
+    fn update_reads_only_new_or_changed_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let a = write(tmp.path(), "20261201_090000-a.md", "alpha");
+        let b = write(tmp.path(), "20261201_100000-b.md", "beta");
+        let reads = std::cell::Cell::new(0);
+        let read = |p: &std::path::Path| {
+            reads.set(reads.get() + 1);
+            std::fs::read_to_string(p).unwrap()
+        };
+        let mut idx = SearchIndex::default();
+        idx.update(&[a.clone(), b.clone()], read);
+        assert_eq!(reads.get(), 2);
+        let c = write(tmp.path(), "20261201_110000-c.md", "gamma");
+        idx.update(&[a.clone(), b.clone(), c.clone()], read);
+        assert_eq!(reads.get(), 3);
+        write(tmp.path(), "20261201_090000-a.md", "alpha changed");
+        idx.update(&[a.clone(), c.clone()], read);
+        assert_eq!(reads.get(), 4);
+        assert_eq!(idx.search("changed", None, Period::All).len(), 1);
+        assert!(idx.search("beta", None, Period::All).is_empty());
+    }
+
+    #[test]
+    fn cache_recomputes_only_when_key_changes() {
+        let idx = index();
+        let mut cache = SearchCache::default();
+        cache.rows(&idx, 1, "disk", None, Period::All);
+        cache.rows(&idx, 1, "disk", None, Period::All);
+        assert_eq!(cache.computed, 1);
+        assert_eq!(cache.rows(&idx, 1, "disk", Some("ops"), Period::All).len(), 1);
+        cache.rows(&idx, 2, "disk", Some("ops"), Period::All);
+        assert_eq!(cache.computed, 3);
+    }
+
+    #[test]
+    fn snippet_falls_back_to_title() {
+        let idx = index();
+        let hits = idx.search("erp", None, Period::All);
+        assert_eq!(hits[0].line, "title 20261204_090000_erp_month_end.md");
+    }
+}
