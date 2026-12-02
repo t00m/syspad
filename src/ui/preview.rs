@@ -1,11 +1,45 @@
 //! Read-only rendering of the note as Markdown.
 
+use std::sync::Arc;
+
 use eframe::egui;
 use egui_extras::syntax_highlighting::{code_view_ui, CodeTheme};
 
-use crate::markdown::{blocks, Block, Span};
+use crate::markdown::{blocks, copy_source, Block, Span};
+
+fn source_id() -> egui::Id {
+    egui::Id::new("preview-source")
+}
+
+/// Puts Markdown source on the clipboard when text is copied from the preview.
+/// Added after egui's label selection plugin, so it sees the copy command.
+pub(super) struct MarkdownCopy;
+
+impl egui::Plugin for MarkdownCopy {
+    fn debug_name(&self) -> &'static str {
+        "syspad-markdown-copy"
+    }
+
+    fn on_end_pass(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx();
+        let Some(source) = ctx.data_mut(|d| d.remove_temp::<Arc<String>>(source_id())) else {
+            return;
+        };
+        ctx.output_mut(|o| {
+            for cmd in &mut o.commands {
+                if let egui::OutputCommand::CopyText(text) = cmd {
+                    *text = copy_source(&source, text);
+                }
+            }
+        });
+    }
+}
 
 pub(super) fn show(ui: &mut egui::Ui, text: &str) {
+    let copying = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy | egui::Event::Cut)));
+    if copying {
+        ui.ctx().data_mut(|d| d.insert_temp(source_id(), Arc::new(text.to_string())));
+    }
     let theme = CodeTheme::from_memory(ui.ctx(), ui.style());
     egui::ScrollArea::vertical().id_salt("preview").show(ui, |ui| {
         ui.set_width(ui.available_width());

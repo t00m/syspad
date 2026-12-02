@@ -214,6 +214,8 @@ impl SyspadApp {
 impl eframe::App for SyspadApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        // Ignored after the first frame: egui adds a plugin type only once.
+        ctx.add_plugin(preview::MarkdownCopy);
         self.handle_close(&ctx);
         if self.session.pending.is_none() && self.pending_delete.is_none() {
             self.shortcuts(&ctx);

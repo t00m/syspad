@@ -543,3 +543,41 @@ fn sidebar_is_at_most_a_third_of_the_window() {
     let row = h.get_by_label_contains("xxxx").rect();
     assert!(row.right() <= width / 3.0 + 1.0, "row ends at {} of {width}", row.right());
 }
+
+/// Selects preview text by dragging from one label to another, then copies it.
+fn copy_in_preview(h: &mut Harness<'_, SyspadApp>, from: &str, to: &str) -> Vec<String> {
+    let a = h.get_by_label(from).rect().left_center() + eframe::egui::vec2(1.0, 0.0);
+    let b = h.get_by_label(to).rect().right_center() - eframe::egui::vec2(1.0, 0.0);
+    h.drag_at(a);
+    h.run();
+    h.hover_at(b);
+    h.run();
+    h.drop_at(b);
+    h.run();
+    h.event(Event::Copy);
+    h.step();
+    h.output()
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            eframe::egui::OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn copy_in_preview_gives_markdown_source() {
+    let tmp = tempfile::tempdir().unwrap();
+    let md = "# Disk full\n\nSee [runbook](https://example.org/rb) now.";
+    fs::write(tmp.path().join("20261201_090000-infra.md"), md).unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().sidebar.tab = super::sidebar::Tab::Projects;
+    h.state_mut().sidebar.project = Some("infra".into());
+    h.run();
+    h.get_by_label_contains("Disk full").click();
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    assert_eq!(copy_in_preview(&mut h, "Disk full", " now."), [md]);
+}
