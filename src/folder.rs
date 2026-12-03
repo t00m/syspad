@@ -71,7 +71,7 @@ impl FolderConfig {
     }
 }
 
-/// True if `scripts/install.sh` put the program there. It leaves this file in `share`, next to `bin`.
+/// True if `scripts/install.sh` or a package put the program there. They leave this file in `share`, next to `bin`.
 fn is_installed(program_dir: &Path) -> bool {
     program_dir.parent().is_some_and(|prefix| prefix.join("share/syspad/installed").is_file())
 }

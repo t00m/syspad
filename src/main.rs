@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+use std::cell::Cell;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -62,17 +63,30 @@ fn window(notes: Option<PathBuf>) -> ExitCode {
     let folders = FolderConfig::of_program();
     let dir = notes_dir(notes, &folders);
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).unwrap_or_default();
-    let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("syspad")
-            // Desktops use it to find syspad.desktop and its icon.
-            .with_app_id("syspad")
-            .with_icon(icon)
-            .with_inner_size([1000.0, 700.0]),
-        ..Default::default()
+    let opened = Cell::new(false);
+    let open = |renderer| {
+        let options = eframe::NativeOptions {
+            viewport: eframe::egui::ViewportBuilder::default()
+                .with_title("syspad")
+                // Desktops use it to find syspad.desktop and its icon.
+                .with_app_id("syspad")
+                .with_icon(icon.clone())
+                .with_inner_size([1000.0, 700.0]),
+            renderer,
+            ..Default::default()
+        };
+        let app = |_cc: &eframe::CreationContext| {
+            opened.set(true);
+            Ok(Box::new(SyspadApp::with_folders(dir.clone(), folders.clone())) as Box<dyn eframe::App>)
+        };
+        eframe::run_native("syspad", options, Box::new(app))
     };
-    let app = move |_cc: &eframe::CreationContext| Ok(Box::new(SyspadApp::with_folders(dir, folders)) as Box<dyn eframe::App>);
-    match eframe::run_native("syspad", options, Box::new(app)) {
+    let mut result = open(eframe::Renderer::Wgpu);
+    // Old graphics chips, such as the one in a Raspberry Pi 3, only have OpenGL ES 2.
+    if result.is_err() && !opened.get() {
+        result = open(eframe::Renderer::Glow);
+    }
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => say(&format!("syspad: can't open the window: {e}\n"), 1),
     }

@@ -813,6 +813,7 @@ dependencies = [
  "egui-winit",
  "egui_glow",
  "egui_system_font_provider",
+ "glow",
  "glutin",
  "glutin-winit",
  "image",
@@ -3244,7 +3245,7 @@ dependencies = [
 
 [[package]]
 name = "syspad"
-version = "0.9.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "eframe",
