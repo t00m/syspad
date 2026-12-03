@@ -33,6 +33,13 @@ if [[ $file == *.AppImage ]]; then
     # Containers have no FUSE.
     export APPIMAGE_EXTRACT_AND_RUN=1
     install -m755 "$file" /usr/local/bin/syspad
+    # QEMU refuses the AppImage mark in bytes 8 to 10 of the file; a real kernel ignores it.
+    code=0
+    /usr/local/bin/syspad --version >/dev/null 2>&1 || code=$?
+    if [ $code -eq 126 ]; then
+        echo "Emulated system: testing a copy without the AppImage mark"
+        printf '\0\0\0' | dd of=/usr/local/bin/syspad bs=1 seek=8 conv=notrunc status=none
+    fi
 else
     # Only with what the package asks for, so a missing dependency shows.
     add "$file"
