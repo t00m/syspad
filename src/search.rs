@@ -4,6 +4,7 @@ use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::UnicodeNormalization;
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -175,12 +176,61 @@ fn fold_map(line: &str) -> (String, Vec<usize>) {
             continue;
         }
         space = false;
+        if ch.is_ascii() {
+            folded.push(ch.to_ascii_lowercase());
+            origin.push(i);
+            continue;
+        }
         for f in fold(&ch.to_string()).chars() {
             folded.push(f);
             origin.push(i);
         }
     }
     (folded, origin)
+}
+
+/// Where a folded term is in the text, as char ranges. Case, accents and kinds of space don't matter.
+pub fn find_all(text: &str, term: &str) -> Vec<Range<usize>> {
+    if term.trim().is_empty() {
+        return Vec::new();
+    }
+    let (folded, origin) = fold_map(text);
+    let (mut byte, mut pos) = (0, 0);
+    let mut found: Vec<Range<usize>> = Vec::new();
+    for (at, m) in folded.match_indices(term) {
+        pos += folded[byte..at].chars().count();
+        byte = at;
+        let range = origin[pos]..origin[pos + m.chars().count() - 1] + 1;
+        // A letter like `ß` folds to two chars and can match twice.
+        if found.last().is_none_or(|last| last.end <= range.start) {
+            found.push(range);
+        }
+    }
+    found
+}
+
+/// The folded term for text typed in the find bar, spaces included.
+pub fn find_term(typed: &str) -> String {
+    collapse(&fold(typed))
+}
+
+/// Char range of the match that the result row of this search shows.
+/// None if only the project or the filename match.
+pub fn locate(text: &str, query: &str) -> Option<Range<usize>> {
+    let terms = parse_query(query);
+    let first = |part: &str| {
+        let hits = terms.iter().filter_map(|t| find_all(part, t).into_iter().next());
+        hits.min_by_key(|r| r.start)
+    };
+    let mut start = 0;
+    for line in text.split_inclusive('\n') {
+        if let Some(r) = first(line) {
+            return Some(start + r.start..start + r.end);
+        }
+        start += line.chars().count();
+    }
+    // A phrase can run over a line break.
+    first(text)
 }
 
 /// The line, or up to LINE_MAX chars of it around the first match, with … where cut.
@@ -366,5 +416,31 @@ mod tests {
         let idx = index();
         let hits = idx.search("erp", None, Period::All);
         assert_eq!(hits[0].line, "title 20261204_090000_erp_month_end.md");
+    }
+
+    fn texts(text: &str, typed: &str) -> Vec<String> {
+        let chars: Vec<char> = text.chars().collect();
+        find_all(text, &find_term(typed)).into_iter().map(|r| chars[r].iter().collect()).collect()
+    }
+
+    #[test]
+    fn find_all_returns_source_text() {
+        assert_eq!(texts("Café cafe\nCAFE\u{301}!", "café"), ["Café", "cafe", "CAFE"]);
+        assert_eq!(texts("disk\n  full, disk full", "disk  full"), ["disk\n  full", "disk full"]);
+        assert_eq!(texts("Straße", "ss"), ["ß"]);
+        assert_eq!(texts("ß", "s"), ["ß"]);
+        assert_eq!(texts("aaa", "aa"), ["aa"]);
+        assert_eq!(texts("abc", "  "), Vec::<String>::new());
+        assert_eq!(texts("", "a"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn locate_gives_the_match_of_the_shown_line() {
+        let text = "é first\nthe Disk is\nfull disk";
+        assert_eq!(locate(text, "disk full"), Some(12..16));
+        // The phrase is only there over a line break.
+        assert_eq!(locate(text, "\"is full\""), Some(17..24));
+        assert_eq!(locate(text, "nginx"), None);
+        assert_eq!(locate(text, ""), None);
     }
 }

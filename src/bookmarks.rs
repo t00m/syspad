@@ -12,7 +12,10 @@ pub struct Bookmarks {
 }
 
 fn read(file: &Path) -> BTreeSet<String> {
-    let text = std::fs::read_to_string(file).unwrap_or_default();
+    parse(&std::fs::read_to_string(file).unwrap_or_default())
+}
+
+pub fn parse(text: &str) -> BTreeSet<String> {
     text.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect()
 }
 
@@ -59,6 +62,15 @@ impl Bookmarks {
     /// Moves a bookmark to the note's new filename.
     pub fn rename(&mut self, old: &Path, new: &Path) -> std::io::Result<()> {
         self.change(|names| names.remove(&name_of(old)) && names.insert(name_of(new)))
+    }
+
+    /// Adds filenames from a backup.
+    pub fn add(&mut self, new: impl IntoIterator<Item = String>) -> std::io::Result<()> {
+        self.change(|names| {
+            let before = names.len();
+            names.extend(new);
+            names.len() > before
+        })
     }
 
     pub fn remove(&mut self, note: &Path) -> std::io::Result<()> {

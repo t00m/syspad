@@ -1,5 +1,7 @@
 //! The note being edited and the unsaved-changes guard.
 
+use std::path::PathBuf;
+
 use chrono::NaiveDateTime;
 
 use crate::naming::{sanitize_project, UNKNOWN};
@@ -9,8 +11,12 @@ use crate::store::{NoteMeta, NoteStore, SaveError};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     New,
-    Open(NoteMeta),
-    Edit(NoteMeta),
+    /// Shows a note. `edit` leaves the preview. A search `query` goes to its match.
+    Open { meta: NoteMeta, edit: bool, query: String },
+    /// Starts a new note from this template.
+    Template(String),
+    /// Loads another notes folder.
+    UseFolder(PathBuf),
     /// Shows the tab with this id.
     Switch(u64),
     CloseTab(u64),
@@ -52,6 +58,17 @@ impl Session {
             started: false,
             pending: None,
         }
+    }
+
+    /// Fills a new note with a template. It counts as saved until the user changes it.
+    pub fn start_from(&mut self, text: String) {
+        self.saved_text = text.clone();
+        self.text = text;
+    }
+
+    /// True for a new note that holds nothing of the user's.
+    pub fn is_blank(&self) -> bool {
+        self.meta.is_none() && (self.text.trim().is_empty() || !self.is_dirty())
     }
 
     /// Sets the timestamp of a new note when the user starts typing.

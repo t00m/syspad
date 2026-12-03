@@ -104,7 +104,7 @@ pub(super) fn show_delete(app: &mut SyspadApp, ctx: &egui::Context) {
     let unsaved = app.is_open(&meta) && app.session.is_dirty();
     let mut confirmed = None;
     egui::Modal::new(egui::Id::unique("delete")).show(ctx, |ui| {
-        ui.label(format!("Move {name} to the trash? You can restore it from notes/.trash."));
+        ui.label(format!("Move {name} to the trash? You can restore it from .trash in the notes folder."));
         if unsaved {
             ui.label("Unsaved changes to this note will be lost.");
         }

@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::Path;
 
+use eframe::egui::accesskit::Role;
 use eframe::egui::{Event, Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
@@ -1359,4 +1360,291 @@ fn closing_an_inactive_tab_with_the_mouse_keeps_the_active_one() {
     click_nth(&mut h, "×", 0);
     assert_eq!(tabs(&h).0.len(), 1);
     assert!(h.state().session.text.contains("BRAVO") && h.state().session.text.contains('x'));
+}
+
+#[test]
+fn project_filter_starts_with_all_in_uppercase() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    let filter = h.get_by_role_and_label(Role::ComboBox, "Project:");
+    assert_eq!(filter.value().as_deref(), Some("All"));
+    filter.click();
+    h.run();
+    h.get_by_label("All");
+    assert!(h.query_by_label("all").is_none());
+}
+
+/// Two notes; the old one has `needle` far down, twice.
+fn long_note(dir: &Path) {
+    let filler = "filler line\n".repeat(200);
+    let text = format!("LONG\n{filler}the Néedle here\n{filler}needle again\n");
+    fs::write(dir.join("20261203_090000-aaa.md"), text).unwrap();
+    fs::write(dir.join("20261203_100000-bbb.md"), "SHORT").unwrap();
+}
+
+/// Text from the editor cursor on, as far as `n` chars.
+fn at_cursor(h: &Harness<'_, SyspadApp>, n: usize) -> String {
+    let at = super::editor::cursor(h.state(), &h.ctx);
+    h.state().session.text.chars().skip(at).take(n).collect()
+}
+
+#[test]
+fn search_result_opens_at_the_matching_line() {
+    let tmp = tempfile::tempdir().unwrap();
+    long_note(tmp.path());
+    let mut h = harness(tmp.path());
+    search_for(&mut h, "needle");
+    open_note(&mut h, "the Néedle here");
+    assert_eq!(at_cursor(&h, 6), "Néedle");
+    // The editor is scrolled down: its top is far above the window.
+    let top = h.get_by_role(Role::MultilineTextInput).rect().top();
+    assert!((-3500.0..-1500.0).contains(&top), "{top}");
+    h.get_by_label("1 of 2");
+    // Typing goes to the match and replaces nothing.
+    type_text(&mut h, "X");
+    assert!(h.state().session.text.contains("the XNéedle here"));
+    // Without a search the next note opens at the top, without the bar.
+    h.state_mut().sidebar.query.clear();
+    h.run();
+    open_note(&mut h, "SHORT");
+    assert!(!h.state().find.open);
+}
+
+#[test]
+fn search_result_in_the_open_note_and_in_the_preview() {
+    let tmp = tempfile::tempdir().unwrap();
+    long_note(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "LONG");
+    type_text(&mut h, "x");
+    search_for(&mut h, "again");
+    open_note(&mut h, "needle again");
+    assert_eq!(at_cursor(&h, 5), "again");
+    open_note(&mut h, "needle again");
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    open_note(&mut h, "needle again");
+    assert!(h.state().preview);
+    let shown = h.get_all_by_label("needle again").any(|n| n.rect().left() > 300.0 && (0.0..700.0).contains(&n.rect().top()));
+    assert!(shown);
+}
+
+#[test]
+fn find_bar_steps_through_matches() {
+    let tmp = tempfile::tempdir().unwrap();
+    long_note(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "LONG");
+    press(&mut h, Modifiers::COMMAND, Key::G);
+    type_text(&mut h, "needle");
+    h.get_by_label("1 of 2");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.get_by_label("2 of 2");
+    assert_eq!(at_cursor(&h, 12), "needle again");
+    press(&mut h, Modifiers::NONE, Key::F3);
+    h.get_by_label("1 of 2");
+    press(&mut h, Modifiers::SHIFT, Key::F3);
+    h.get_by_label("2 of 2");
+    press(&mut h, Modifiers::SHIFT, Key::Enter);
+    h.get_by_label("1 of 2");
+    type_text(&mut h, "s");
+    h.get_by_label("No matches");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(!h.state().find.open);
+    // The note was never changed by the keys above.
+    assert!(!h.state().session.is_dirty());
+    type_text(&mut h, "Z");
+    assert!(h.state().session.text.contains("Z"));
+}
+
+#[test]
+fn insert_timestamp_from_the_context_menu() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "é at ");
+    wait(&mut h);
+    let pos = h.get_by_role(Role::MultilineTextInput).rect().center();
+    right_click(&mut h, pos);
+    click_step(&mut h, "Insert timestamp");
+    h.run();
+    let text = h.state().session.text.clone();
+    let stamp = text.strip_prefix("é at ").unwrap();
+    assert!(chrono::NaiveDateTime::parse_from_str(stamp, "%Y%m%d %H:%M:%S").is_ok(), "{text}");
+    assert_eq!(stamp.len(), 17);
+    // The cursor is after the stamp, the note gets saved, and undo takes the stamp back.
+    type_text(&mut h, "!");
+    assert_eq!(h.state().session.text, format!("{text}!"));
+    wait(&mut h);
+    assert_eq!(read(tmp.path(), &names(tmp.path())[0]), format!("{text}!"));
+    press(&mut h, Modifiers::COMMAND, Key::Z);
+    assert_eq!(h.state().session.text, "é at ");
+}
+
+fn template(dir: &Path, name: &str, text: &str) {
+    fs::create_dir_all(dir.join(".template")).unwrap();
+    fs::write(dir.join(".template").join(name), text).unwrap();
+}
+
+#[test]
+fn template_fills_a_new_note_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    template(tmp.path(), "Problem.md", "# Incident\n");
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    h.get_by_label("Templates").click();
+    h.run();
+    h.get_by_label("Problem").click();
+    h.run();
+    assert_eq!(tabs(&h), (vec!["ALPHA".into(), "Incident".into()], 1));
+    // An untouched template is not a note yet, and picking again uses the same tab.
+    wait(&mut h);
+    h.get_by_label("Problem").click();
+    h.run();
+    assert_eq!(tabs(&h).0.len(), 2);
+    assert_eq!(names(tmp.path()).len(), 3);
+    type_text(&mut h, "db01");
+    wait(&mut h);
+    let new = names(tmp.path()).into_iter().find(|n| n.ends_with("-unknown.md")).unwrap();
+    assert_eq!(read(tmp.path(), &new), "# Incident\ndb01");
+    assert_eq!(read(tmp.path(), "20261203_090000-aaa.md"), "ALPHA");
+    assert_eq!(read(tmp.path(), ".template/Problem.md"), "# Incident\n");
+}
+
+#[test]
+fn templates_are_created_edited_and_trashed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label("Templates").click();
+    h.run();
+    h.get_by_label("New template").click();
+    h.run();
+    type_text(&mut h, "Change");
+    h.state_mut().template.as_mut().unwrap().text = "one".into();
+    h.run();
+    h.get_by_label("Save template").click();
+    h.run();
+    assert_eq!(read(tmp.path(), ".template/Change.md"), "one");
+    click_nth(&mut h, "✏", 0);
+    h.state_mut().template.as_mut().unwrap().name = "Change 2".into();
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert_eq!(names(&tmp.path().join(".template")), ["Change 2.md"]);
+    click_nth(&mut h, "🗑", 0);
+    h.get_by_label("Move to trash").click();
+    h.run();
+    assert!(names(&tmp.path().join(".template")).is_empty());
+    assert_eq!(names(&tmp.path().join(".trash")), ["Change 2.md"]);
+    h.get_by_label_contains("No templates");
+}
+
+#[test]
+fn closing_with_an_unsaved_template_waits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label("Templates").click();
+    h.run();
+    h.get_by_label("New template").click();
+    h.run();
+    type_text(&mut h, "Change");
+    let id = eframe::egui::ViewportId::ROOT;
+    h.input_mut().viewports.entry(id).or_default().events.push(eframe::egui::ViewportEvent::Close);
+    h.step();
+    h.run();
+    h.get_by_label_contains("before you close");
+    assert_eq!(h.state().template.as_ref().unwrap().name, "Change");
+}
+
+/// Opens an entry of the ☰ menu and fills in its path.
+fn files_dialog(h: &mut Harness<'_, SyspadApp>, entry: &str, path: &Path) {
+    h.get_by_label("☰").click();
+    h.run();
+    h.get_by_label(entry).click();
+    h.run();
+    h.state_mut().files.as_mut().unwrap().path = path.display().to_string();
+    h.run();
+}
+
+#[test]
+fn backup_saves_the_open_note_and_restores_it_elsewhere() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (a, b) = (tmp.path().join("a"), tmp.path().join("b"));
+    fs::create_dir_all(&a).unwrap();
+    two_notes(&a);
+    let mut h = harness(&a);
+    type_text(&mut h, "FRESH");
+    // The name gets its extension.
+    files_dialog(&mut h, "Back up…", &tmp.path().join("copy"));
+    h.get_by_label("Back up").click();
+    h.run();
+    assert!(h.state().files.is_none(), "{:?}", h.state().status);
+    assert!(h.state().status.as_ref().unwrap().contains("Backed up 3 files"));
+    let mut h = harness(&b);
+    files_dialog(&mut h, "Restore…", &tmp.path().join("copy.zip"));
+    h.get_by_label("Restore").click();
+    h.run();
+    assert_eq!(h.state().status.as_deref(), Some("Restored 3 files"));
+    open_note(&mut h, "FRESH");
+    assert_eq!(h.state().session.text, "FRESH");
+}
+
+#[test]
+fn backup_errors_stay_in_the_dialog() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    files_dialog(&mut h, "Back up…", Path::new("relative.zip"));
+    h.get_by_label("Back up").click();
+    h.run();
+    h.get_by_label("Give a full path");
+    h.get_by_label("Cancel").click();
+    h.run();
+    files_dialog(&mut h, "Restore…", &tmp.path().join("missing.zip"));
+    h.get_by_label("Restore").click();
+    h.run();
+    h.get_by_label_contains("Can't restore");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.state().files.is_none());
+}
+
+#[test]
+fn another_notes_folder_is_used_and_remembered() {
+    use crate::folder::FolderConfig;
+    let tmp = tempfile::tempdir().unwrap();
+    let (a, b) = (tmp.path().join("notes"), tmp.path().join("b"));
+    for d in [&a, &b] {
+        fs::create_dir_all(d).unwrap();
+    }
+    two_notes(&a);
+    fs::write(b.join("20261203_110000-ccc.md"), "CHARLIE").unwrap();
+    let folders = FolderConfig::new(tmp.path().to_path_buf(), None);
+    let mut h = harness(&a);
+    h.state_mut().folders = Some(folders.clone());
+    open_note(&mut h, "ALPHA");
+    open_note(&mut h, "BRAVO");
+    type_text(&mut h, "x");
+    files_dialog(&mut h, "Notes folder…", &b);
+    h.get_by_label("Use this folder").click();
+    h.run();
+    // The open note was saved where it belongs, and nothing of the old folder is left.
+    assert!(read(&a, "20261203_100000-bbb.md").contains('x'));
+    assert_eq!(tabs(&h), (vec!["New note".into()], 0));
+    assert_eq!(folders.load(), Some(b.clone()));
+    open_note(&mut h, "CHARLIE");
+    press(&mut h, Modifiers::COMMAND, Key::Z);
+    assert_eq!(h.state().session.text, "CHARLIE");
+    type_text(&mut h, "y");
+    wait(&mut h);
+    assert!(read(&b, "20261203_110000-ccc.md").contains('y'));
+    assert_eq!(names(&a).len(), 2);
+}
+
+#[test]
+fn missing_notes_folder_is_reported() {
+    use crate::folder::FolderConfig;
+    let tmp = tempfile::tempdir().unwrap();
+    let folders = FolderConfig::new(tmp.path().to_path_buf(), None);
+    let app = SyspadApp::with_folders(tmp.path().join("usb"), folders.clone());
+    assert!(app.status.unwrap().contains("does not exist yet"));
+    assert_eq!(SyspadApp::with_folders(folders.default_dir(), folders).status, None);
 }

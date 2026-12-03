@@ -1,0 +1,231 @@
+//! Dialogs for backup, restore and the notes folder.
+
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
+
+use eframe::egui;
+
+use super::SyspadApp;
+use crate::backup;
+use crate::session::Action;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Kind {
+    Backup,
+    Restore,
+    Folder,
+}
+
+pub(super) struct FilesDialog {
+    pub kind: Kind,
+    pub path: String,
+    /// The path the system dialog returned. It already asked about replacing the file.
+    picked: Option<String>,
+    error: Option<String>,
+    /// Answer of an open system dialog.
+    browse: Option<Receiver<Option<PathBuf>>>,
+}
+
+#[derive(Clone, Copy)]
+enum Browse {
+    SaveZip,
+    OpenZip,
+    Folder,
+}
+
+/// A typed path. `~` is the home folder.
+fn typed_path(text: &str) -> Result<PathBuf, String> {
+    let text = text.trim();
+    let home = || std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
+    let path = match text.strip_prefix('~') {
+        Some("") => home(),
+        Some(rest) if rest.starts_with(['/', '\\']) => home().map(|h| h.join(&rest[1..])),
+        _ => None,
+    };
+    let path = path.unwrap_or_else(|| PathBuf::from(text));
+    if path.is_absolute() { Ok(path) } else { Err("Give a full path".into()) }
+}
+
+/// Opens a system dialog in a thread, so the window stays alive.
+fn browse(what: Browse, start: &str, ctx: &egui::Context) -> Receiver<Option<PathBuf>> {
+    let (tx, rx) = channel();
+    let ctx = ctx.clone();
+    let start = typed_path(start).ok();
+    std::thread::spawn(move || {
+        let mut dialog = rfd::FileDialog::new();
+        let folder = start.as_ref().and_then(|p| p.ancestors().find(|a| a.is_dir()));
+        if let Some(folder) = folder {
+            dialog = dialog.set_directory(folder);
+        }
+        let zip = |d: rfd::FileDialog| d.add_filter("Zip file", &["zip"]);
+        let picked = match what {
+            Browse::Folder => dialog.pick_folder(),
+            Browse::OpenZip => zip(dialog).pick_file(),
+            Browse::SaveZip => {
+                let name = start.as_ref().and_then(|p| p.file_name()).unwrap_or_default().to_string_lossy();
+                zip(dialog).set_file_name(name).save_file()
+            }
+        };
+        let _ = tx.send(picked);
+        ctx.request_repaint();
+    });
+    rx
+}
+
+impl SyspadApp {
+    pub(super) fn open_files(&mut self, kind: Kind) {
+        let dir = self.store.dir();
+        let path = match kind {
+            Kind::Backup => dir.parent().unwrap_or(dir).join(backup::default_name(super::now())).display().to_string(),
+            Kind::Restore => String::new(),
+            Kind::Folder => dir.display().to_string(),
+        };
+        self.files = Some(FilesDialog { kind, path, picked: None, error: None, browse: None });
+    }
+
+    /// Does what the dialog is for. The error is shown in the dialog.
+    fn run_files(&mut self, kind: Kind, path: PathBuf, replace: bool, ctx: &egui::Context) -> Result<(), String> {
+        match kind {
+            Kind::Backup => {
+                // An emptied note can't be saved; its file still holds the last text.
+                if !self.session.text.trim().is_empty() && !self.save_before_leaving() {
+                    // An outside change is asked about in its own dialog.
+                    let why = self.status.clone().unwrap_or_default();
+                    return Err(format!("The open note is not saved yet. {why}"));
+                }
+                let is_zip = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+                let mut name = path.into_os_string();
+                if !is_zip {
+                    name.push(".zip");
+                }
+                let path = PathBuf::from(name);
+                let n = backup::backup(self.store.dir(), &path, replace && is_zip).map_err(|e| format!("Can't back up: {e}"))?;
+                let files = if n == 1 { "file" } else { "files" };
+                self.status = Some(format!("Backed up {n} {files} to {}", path.display()));
+            }
+            Kind::Restore => {
+                let result = backup::restore(self.store.dir(), &path);
+                self.rescan();
+                self.status = Some(result.map_err(|e| format!("Can't restore: {e}"))?.to_string());
+            }
+            Kind::Folder => {
+                std::fs::create_dir_all(&path)
+                    .and_then(|()| std::fs::read_dir(&path).map(|_| ()))
+                    .map_err(|e| format!("Can't use {}: {e}", path.display()))?;
+                self.request(Action::UseFolder(path), ctx);
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
+    // Questions about the open note come first.
+    if app.conflict || app.session.pending.is_some() {
+        return;
+    }
+    let default_dir = app.folders.as_ref().map(|f| f.default_dir());
+    let Some(d) = &mut app.files else { return };
+    match d.browse.as_ref().map(|b| b.try_recv()) {
+        Some(Ok(picked)) => {
+            d.browse = None;
+            if let Some(path) = picked {
+                d.path = path.display().to_string();
+                d.picked = Some(d.path.clone());
+                d.error = None;
+            }
+        }
+        Some(Err(TryRecvError::Disconnected)) => {
+            d.browse = None;
+            d.error = Some("The system file dialog is not available. Type the path".into());
+        }
+        _ => {}
+    }
+    let (title, text, button) = match d.kind {
+        Kind::Backup => ("Back up notes", "Saves all notes, templates and bookmarks to a zip file. The trash is not included.", "Back up"),
+        Kind::Restore => (
+            "Restore notes",
+            "Adds the notes of a backup to this notes folder. Nothing is deleted or overwritten: if a note differs, both versions are kept.",
+            "Restore",
+        ),
+        Kind::Folder => (
+            "Notes folder",
+            "syspad reads and saves notes here, now and in future sessions. Your notes are not moved.",
+            "Use this folder",
+        ),
+    };
+    let (mut go, mut cancel) = (false, false);
+    let modal = egui::Modal::new(egui::Id::unique("files")).show(ctx, |ui| {
+        ui.set_width(480.0);
+        ui.heading(title);
+        ui.label(text);
+        ui.add_space(6.0);
+        let hint = if d.kind == Kind::Restore { "A .zip backup or a folder" } else { "Full path" };
+        let resp = ui.add(egui::TextEdit::singleline(&mut d.path).hint_text(hint).desired_width(f32::INFINITY));
+        if resp.changed() {
+            d.error = None;
+        }
+        go = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        ui.horizontal(|ui| {
+            let choices: &[(&str, Browse)] = match d.kind {
+                Kind::Backup => &[("Browse…", Browse::SaveZip)],
+                Kind::Restore => &[("Choose zip…", Browse::OpenZip), ("Choose folder…", Browse::Folder)],
+                Kind::Folder => &[("Browse…", Browse::Folder)],
+            };
+            for (label, what) in choices {
+                if ui.add_enabled(d.browse.is_none(), egui::Button::new(*label)).clicked() {
+                    d.browse = Some(browse(*what, &d.path, ctx));
+                }
+            }
+            if let Some(dir) = default_dir.filter(|_| d.kind == Kind::Folder)
+                && ui.button("Default folder").on_hover_text("The notes folder next to the program").clicked()
+            {
+                d.path = dir.display().to_string();
+                d.error = None;
+            }
+        });
+        if let Some(e) = &d.error {
+            ui.colored_label(ui.visuals().error_fg_color, e);
+        }
+        ui.separator();
+        ui.horizontal(|ui| {
+            go |= ui.button(button).clicked();
+            cancel = ui.button("Cancel").clicked();
+        });
+    });
+    // Enter in the text box also counts as leaving it, so only Esc closes here.
+    if cancel || (modal.is_top_modal && ctx.input(|i| i.key_pressed(egui::Key::Escape))) {
+        app.files = None;
+        app.focus_editor = true;
+    } else if go {
+        let (kind, replace) = (d.kind, d.picked.as_ref() == Some(&d.path));
+        let result = typed_path(&d.path).and_then(|path| app.run_files(kind, path, replace, ctx));
+        match result {
+            Ok(()) => {
+                app.files = None;
+                app.focus_editor = true;
+            }
+            Err(e) => {
+                if let Some(d) = &mut app.files {
+                    d.error = Some(e);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typed_paths_are_full_paths() {
+        assert!(typed_path("notes").is_err());
+        assert!(typed_path("").is_err());
+        assert_eq!(typed_path(" /srv/notes "), Ok("/srv/notes".into()));
+        let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+        assert_eq!(typed_path("~/a/b"), Ok(home.join("a/b")));
+        assert_eq!(typed_path("~"), Ok(home));
+        assert!(typed_path("~bob/x").is_err());
+    }
+}

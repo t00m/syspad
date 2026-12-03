@@ -28,6 +28,18 @@ pub fn sanitize_project(raw: &str) -> String {
     }
 }
 
+/// Turns user input into a filename without extension that is safe on Windows. None if nothing is left.
+pub fn sanitize_file_stem(raw: &str) -> Option<String> {
+    let kept: String = raw.chars().filter(|c| !FORBIDDEN.contains(c) && !c.is_control()).collect();
+    let joined = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = joined.trim_matches(['.', ' ']);
+    // Windows takes these names for devices, with any extension.
+    let device = name.split('.').next().unwrap_or("").trim_end().to_uppercase();
+    let numbered = ["COM", "LPT"].iter().any(|d| device.strip_prefix(d).is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit()));
+    let reserved = numbered || ["CON", "PRN", "AUX", "NUL"].contains(&device.as_str());
+    (!name.is_empty() && !reserved).then(|| name.to_string())
+}
+
 pub fn note_filename(ts: NaiveDateTime, sep: char, project: &str) -> String {
     format!("{}{sep}{project}.md", format_timestamp(ts))
 }
@@ -110,5 +122,15 @@ mod tests {
         assert_eq!(sanitize_project("Ünïcode Tools"), "ünïcode-tools");
         assert_eq!(sanitize_project("///"), "unknown");
         assert_eq!(sanitize_project(""), "unknown");
+    }
+
+    #[test]
+    fn sanitizes_file_stems() {
+        assert_eq!(sanitize_file_stem("  Incident:  DB/01. "), Some("Incident DB01".into()));
+        assert_eq!(sanitize_file_stem("../../etc"), Some("etc".into()));
+        assert_eq!(sanitize_file_stem("compact"), Some("compact".into()));
+        for bad in ["", " . ", "///", "con", "Com1", "nul.x"] {
+            assert_eq!(sanitize_file_stem(bad), None, "{bad}");
+        }
     }
 }

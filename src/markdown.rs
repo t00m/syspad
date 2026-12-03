@@ -206,12 +206,19 @@ fn heading_level(level: HeadingLevel) -> u8 {
     }
 }
 
-pub fn blocks(markdown: &str) -> Vec<Block> {
+#[cfg(test)]
+fn blocks(markdown: &str) -> Vec<Block> {
     parse(markdown).into_iter().map(|(b, _)| b).collect()
 }
 
+/// Index of the block that shows this byte of the source: the last one that starts before it.
+pub fn block_at(blocks: &[(Block, Range<usize>)], byte: usize) -> Option<usize> {
+    let inside = blocks.iter().rposition(|(_, r)| r.contains(&byte));
+    inside.or_else(|| blocks.iter().rposition(|(_, r)| r.start <= byte)).or(if blocks.is_empty() { None } else { Some(0) })
+}
+
 /// Blocks with the source range each one comes from.
-fn parse(markdown: &str) -> Vec<(Block, Range<usize>)> {
+pub fn parse(markdown: &str) -> Vec<(Block, Range<usize>)> {
     let mut b = Builder::default();
     for (event, range) in Parser::new_ext(markdown, Options::ENABLE_TABLES).into_offset_iter() {
         b.pos = range;
@@ -445,5 +452,18 @@ mod tests {
     fn copy_of_a_list_step_and_its_code_gives_both() {
         let md = "1. Run this:\n\n   ```bash\n   df -h\n   ```\n2. Next";
         assert_eq!(copy_source(md, "1. Run this:\ndf -h"), "1. Run this:\n\n   ```bash\n   df -h\n   ```");
+    }
+
+    #[test]
+    fn block_at_finds_the_block_of_a_match() {
+        let text = "# Title\n\n- one\n- two\n  - deep\n\n```\ncode\n```\n";
+        let all = parse(text);
+        let shown_at = |word: &str| shown(&all[block_at(&all, text.find(word).unwrap()).unwrap()].0);
+        assert_eq!(shown_at("Title"), "Title");
+        assert_eq!(shown_at("one"), "•one");
+        assert_eq!(shown_at("two"), "•two");
+        assert_eq!(shown_at("deep"), "•deep");
+        assert_eq!(shown_at("code"), "code");
+        assert_eq!(block_at(&[], 3), None);
     }
 }
