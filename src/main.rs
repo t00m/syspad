@@ -61,9 +61,11 @@ fn attach_console() {
 fn window(notes: Option<PathBuf>) -> ExitCode {
     let folders = FolderConfig::of_program();
     let dir = notes_dir(notes, &folders);
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).unwrap_or_default();
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("syspad")
+            .with_icon(icon)
             .with_inner_size([1000.0, 700.0]),
         ..Default::default()
     };
