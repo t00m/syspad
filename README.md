@@ -9,9 +9,26 @@ syspad is one portable file. There is nothing to install on Windows or Linux.
 Download the binary for your system from the [Releases](https://github.com/t00m/syspad/releases) page.
 
 - Windows: copy `syspad-windows-x86_64.exe` to any folder and run it.
-- Linux: copy `syspad-linux-x86_64` to any folder, `chmod +x syspad-linux-x86_64`, and run it. It needs glibc 2.28 or newer.
+- Linux and Raspberry Pi: install a package, or copy the portable program `syspad-linux-*` to any folder, make it executable with `chmod +x` and run it.
 
-## Install on Linux
+| Computer | Debian, Ubuntu, Raspberry Pi OS | Fedora, RHEL, openSUSE | Any distro | Portable |
+|---|---|---|---|---|
+| PC, 64-bit | `amd64.deb` | `x86_64.rpm` | `x86_64.AppImage` | `syspad-linux-x86_64` |
+| Raspberry Pi and other ARM, 64-bit system | `arm64.deb` | `aarch64.rpm` | `aarch64.AppImage` | `syspad-linux-aarch64` |
+| Raspberry Pi 2 or newer, 32-bit system | `armhf.deb` | none | `armhf.AppImage` | `syspad-linux-armv7` |
+
+```bash
+sudo apt install ./syspad_*_arm64.deb      # Debian, Ubuntu, Raspberry Pi OS
+sudo dnf install ./syspad-*.x86_64.rpm     # Fedora, RHEL
+chmod +x syspad-*.AppImage && ./syspad-*.AppImage
+```
+
+- `uname -m` shows your system: `x86_64`, `aarch64` or `armv7l`. The Raspberry Pi 1 and the first Pi Zero are not supported.
+- PCs need glibc 2.28 or newer, ARM systems 2.31 or newer, such as Raspberry Pi OS 11.
+- The AppImage and the portable program use the graphics libraries of your desktop. In an X11 session they also need `libxkbcommon-x11`.
+- The packages and the AppImage keep notes in `~/.local/share/syspad/notes`. The portable program keeps them next to itself.
+
+## Install from the sources on Linux
 
 syspad runs without being installed. Install it to get a menu entry, its icon and the `syspad` command. You need a copy of this repository:
 
@@ -31,7 +48,7 @@ An installed syspad keeps the notes of each user in `~/.local/share/syspad/notes
 
 ## Where notes live
 
-Notes are saved in a `notes` folder next to the program, unless you installed syspad as described above. Copy the folder and you keep your notes. They are plain `.md` files, readable with any editor.
+Notes are saved in a `notes` folder next to the program, unless you installed syspad or use the AppImage. Copy the folder and you keep your notes. They are plain `.md` files, readable with any editor.
 
 To use another folder, choose **☰ > Notes folder…**. syspad remembers it for future sessions. Your notes are not moved: copy them yourself, or use a backup. The choice is kept in `syspad.conf` next to the program, or in your user config folder if the program folder is read-only (`~/.config/syspad` on Linux, `%APPDATA%\syspad` on Windows).
 
@@ -205,14 +222,15 @@ You need Rust (https://rustup.rs). For the Windows build from Linux you also nee
 ```bash
 scripts/run.sh   # builds and runs syspad, without installing it
 cargo test
-./build.sh       # writes dist/syspad and dist/syspad.exe
+./build.sh       # builds for Linux (x86_64, aarch64, armv7) and Windows into dist/
+packaging/package.sh aarch64   # makes the packages of one architecture
 ```
 
 `scripts/run.sh` keeps its notes in the `notes` folder of the repository, which git ignores. It passes its arguments to syspad. With a plain `cargo run`, notes go to `target/debug/notes`, and `cargo clean` deletes them.
 
 ## Releases
 
-Pushing a tag such as `v0.1.0` runs `.github/workflows/release.yml`. It tests, builds both binaries and attaches them to a new GitHub release.
+Pushing a tag such as `v0.1.0` runs `.github/workflows/release.yml`. It tests and builds everything, installs each package in containers, opens its window, and attaches the files to a new GitHub release. Pull requests run the same steps without the release.
 
 ## License
 

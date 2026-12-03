@@ -1,25 +1,60 @@
 #!/usr/bin/env bash
-# Builds release binaries for Linux and Windows into dist/.
-# Linux is built in a UBI 8 container (glibc 2.28) so it runs on older distros.
+# Builds release binaries into dist/. Without arguments it builds all of them.
+# Usage: ./build.sh [x86_64 | aarch64 | armv7 | windows]...
+# Linux is built in containers with an old glibc, so it runs on older distros too.
 set -euo pipefail
 cd "$(dirname "$0")"
+PATH=$PATH:${CARGO_HOME:-$HOME/.cargo}/bin
 
-IMAGE=registry.access.redhat.com/ubi8/ubi:latest
+# Runs a script in a container, with the Rust toolchain kept between builds.
+in_container() {
+    podman run --rm \
+        -v "$PWD":/src:Z -w /src \
+        -v syspad-cargo:/root/.cargo -v syspad-rustup:/root/.rustup \
+        "$1" bash -euc '
+            '"$2"'
+            if [ ! -x /root/.cargo/bin/cargo ]; then
+                curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal
+            fi
+            export PATH=$PATH:/root/.cargo/bin
+            '"$3"
+}
 
-podman run --rm \
-    -v "$PWD":/src:Z -w /src \
-    -v syspad-cargo:/root/.cargo -v syspad-rustup:/root/.rustup \
-    "$IMAGE" bash -euc '
-        dnf -y -q install gcc >/dev/null
-        if [ ! -x /root/.cargo/bin/cargo ]; then
-            curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal
-        fi
-        /root/.cargo/bin/cargo build --release --target-dir target/ubi8
-    '
+# Cross compiles for ARM. Needs glibc 2.31, as in Raspberry Pi OS 11.
+arm() {
+    local target=$1 gcc=$2 name=$3
+    local var=${target^^}
+    in_container docker.io/library/ubuntu:20.04 "
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get -qq update
+        apt-get -qq install -y --no-install-recommends ca-certificates curl gcc libc6-dev gcc-$gcc libc6-dev-$4-cross >/dev/null
+    " "
+        rustup -q target add $target
+        export CARGO_TARGET_${var//-/_}_LINKER=$gcc-gcc
+        cargo build --release --locked --target $target --target-dir target/ubuntu20
+    "
+    install -Dm755 "target/ubuntu20/$target/release/syspad" "dist/$name"
+}
 
-cargo build --release --target x86_64-pc-windows-gnu
-
-mkdir -p dist
-cp target/ubi8/release/syspad dist/syspad
-cp target/x86_64-pc-windows-gnu/release/syspad.exe dist/syspad.exe
+[ $# -gt 0 ] || set -- x86_64 aarch64 armv7 windows
+for what in "$@"; do
+    case $what in
+        x86_64)
+            # glibc 2.28
+            in_container registry.access.redhat.com/ubi8/ubi:latest "dnf -y -q install gcc >/dev/null" \
+                "cargo build --release --locked --target-dir target/ubi8"
+            install -Dm755 target/ubi8/release/syspad dist/syspad-linux-x86_64
+            ;;
+        aarch64) arm aarch64-unknown-linux-gnu aarch64-linux-gnu syspad-linux-aarch64 arm64 ;;
+        armv7) arm armv7-unknown-linux-gnueabihf arm-linux-gnueabihf syspad-linux-armv7 armhf ;;
+        windows)
+            cargo build --release --locked --target x86_64-pc-windows-gnu
+            install -Dm755 target/x86_64-pc-windows-gnu/release/syspad.exe dist/syspad-windows-x86_64.exe
+            ;;
+        *)
+            echo "build.sh: unknown target: $what" >&2
+            exit 2
+            ;;
+    esac
+done
 ls -lh dist/
