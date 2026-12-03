@@ -1,0 +1,356 @@
+//! Backs notes up to a zip file, and restores them from a zip file or a folder.
+
+use std::collections::BTreeSet;
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use chrono::{DateTime, Datelike, Duration, Local, NaiveDateTime, Timelike};
+use zip::write::SimpleFileOptions;
+use zip::{ZipArchive, ZipWriter};
+
+use crate::bookmarks::{self, Bookmarks};
+use crate::naming::{format_timestamp, note_filename, parse_filename};
+use crate::store::create_file;
+use crate::templates;
+
+pub fn default_name(now: NaiveDateTime) -> String {
+    format!("syspad-backup-{}.zip", format_timestamp(now))
+}
+
+/// What a restore did.
+#[derive(Debug, Default, PartialEq)]
+pub struct Restored {
+    pub added: usize,
+    /// Already in the notes folder, with the same content.
+    pub same: usize,
+    /// Added under another name, because a file with other content has the name.
+    pub kept_both: usize,
+}
+
+impl std::fmt::Display for Restored {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let new = self.added + self.kept_both;
+        write!(f, "Restored {new} {}", if new == 1 { "file" } else { "files" })?;
+        if self.kept_both > 0 {
+            write!(f, ", {} of them next to a different version", self.kept_both)?;
+        }
+        if self.same > 0 {
+            write!(f, ". {} already here", self.same)?;
+        }
+        Ok(())
+    }
+}
+
+fn context(e: impl std::fmt::Display, what: &Path) -> io::Error {
+    io::Error::other(format!("{}: {e}", what.display()))
+}
+
+fn is_md(name: &str) -> bool {
+    !name.starts_with('.') && name.len() > 3 && name.to_lowercase().ends_with(".md") && !name.contains(['/', '\\', '\0'])
+}
+
+/// True for names a backup may hold. Anything else in a zip is ignored, so it can't write elsewhere.
+fn is_known(name: &str) -> bool {
+    let template = name.strip_prefix(templates::DIR_NAME).and_then(|n| n.strip_prefix('/'));
+    name == bookmarks::FILE_NAME || is_md(template.unwrap_or(name))
+}
+
+/// Files of a notes folder that belong in a backup, with their name in the zip.
+fn files(dir: &Path) -> io::Result<Vec<(String, PathBuf)>> {
+    let mut found = Vec::new();
+    for (folder, prefix) in [(dir.to_path_buf(), ""), (dir.join(templates::DIR_NAME), ".template/")] {
+        let entries = match fs::read_dir(&folder) {
+            Ok(e) => e,
+            Err(e) if e.kind() == io::ErrorKind::NotFound && !prefix.is_empty() => continue,
+            Err(e) => return Err(context(e, &folder)),
+        };
+        for entry in entries {
+            let path = entry?.path();
+            let name = format!("{prefix}{}", path.file_name().unwrap_or_default().to_string_lossy());
+            if is_known(&name) && path.is_file() {
+                found.push((name, path));
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// Writes all notes, templates and bookmarks to a zip file. Returns how many notes and templates it holds.
+/// An existing file is replaced only if `replace` is set.
+pub fn backup(notes_dir: &Path, target: &Path, replace: bool) -> io::Result<usize> {
+    let files = files(notes_dir)?;
+    let count = files.iter().filter(|(n, _)| n != bookmarks::FILE_NAME).count();
+    if count == 0 {
+        return Err(io::Error::other("there are no notes to back up"));
+    }
+    let name = target.file_name().ok_or_else(|| io::Error::other("the backup needs a file name"))?;
+    if target.is_dir() || (target.exists() && !replace) {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{} already exists", target.display())));
+    }
+    let tmp = target.with_file_name(format!(".{}.tmp", name.to_string_lossy()));
+    write_zip(&tmp, &files).and_then(|()| fs::rename(&tmp, target)).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })?;
+    Ok(count)
+}
+
+fn write_zip(file: &Path, files: &[(String, PathBuf)]) -> io::Result<()> {
+    let mut open = File::options();
+    open.write(true).create(true).truncate(true);
+    // Notes can hold secrets, so only the owner may read the backup.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    let mut zip = ZipWriter::new(open.open(file)?);
+    for (name, path) in files {
+        let bytes = fs::read(path).map_err(|e| context(e, path))?;
+        let time = fs::metadata(path).and_then(|m| m.modified()).ok().and_then(zip_time).unwrap_or_default();
+        let large = bytes.len() as u64 >= u32::MAX as u64;
+        zip.start_file(name, SimpleFileOptions::default().last_modified_time(time).large_file(large))?;
+        zip.write_all(&bytes)?;
+    }
+    zip.finish()?.sync_all()
+}
+
+fn zip_time(t: SystemTime) -> Option<zip::DateTime> {
+    let t: DateTime<Local> = t.into();
+    let part = |n: u32| n as u8;
+    let year = u16::try_from(t.year()).ok()?;
+    zip::DateTime::from_date_and_time(year, part(t.month()), part(t.day()), part(t.hour()), part(t.minute()), part(t.second())).ok()
+}
+
+/// Reads everything first, so a damaged backup changes nothing.
+fn read_source(source: &Path) -> io::Result<Vec<(String, Vec<u8>)>> {
+    if source.is_dir() {
+        let read = |(name, path): (String, PathBuf)| Ok((name, fs::read(&path).map_err(|e| context(e, &path))?));
+        return files(source)?.into_iter().map(read).collect();
+    }
+    let file = File::open(source).map_err(|e| context(e, source))?;
+    let mut zip = ZipArchive::new(file).map_err(|e| context(e, source))?;
+    let mut out = Vec::new();
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).map_err(|e| context(e, source))?;
+        let name = entry.name().map_err(|e| context(e, source))?.into_owned();
+        if entry.is_file() && is_known(&name) {
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes).map_err(|e| context(e, source))?;
+            out.push((name, bytes));
+        }
+    }
+    Ok(out)
+}
+
+/// Adds the notes, templates and bookmarks of a backup. Never deletes or overwrites a file.
+pub fn restore(notes_dir: &Path, source: &Path) -> io::Result<Restored> {
+    let files = read_source(source)?;
+    if files.iter().all(|(n, _)| n == bookmarks::FILE_NAME) {
+        return Err(io::Error::other(format!("no notes found in {}", source.display())));
+    }
+    let mut done = Restored::default();
+    let mut marked = BTreeSet::new();
+    for (name, bytes) in &files {
+        if name == bookmarks::FILE_NAME {
+            marked = bookmarks::parse(&String::from_utf8_lossy(bytes));
+        }
+    }
+    let mut marks = Vec::new();
+    for (name, bytes) in files.iter().filter(|(n, _)| n != bookmarks::FILE_NAME) {
+        let (used, written) = place(notes_dir, name, bytes)?;
+        match (written, used == *name) {
+            (false, _) => done.same += 1,
+            (true, true) => done.added += 1,
+            (true, false) => done.kept_both += 1,
+        }
+        if marked.contains(name) {
+            marks.push(used);
+        }
+    }
+    Bookmarks::load(notes_dir).add(marks)?;
+    Ok(done)
+}
+
+/// Writes a file under its name, or the next one that is free or holds the same content.
+/// Returns the name, and whether a file was written.
+fn place(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<(String, bool)> {
+    let mut n = 0;
+    loop {
+        let candidate = numbered(name, n);
+        let path = dir.join(&candidate);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        match create_file(&path, bytes) {
+            Ok(()) => return Ok((candidate, true)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                if fs::read(&path).is_ok_and(|b| b == bytes) {
+                    return Ok((candidate, false));
+                }
+                n += 1;
+            }
+            Err(e) => return Err(context(e, &path)),
+        }
+    }
+}
+
+/// The name for the n-th try: notes move by a second, other files get ` (2)`, ` (3)` and so on.
+fn numbered(name: &str, n: u32) -> String {
+    match parse_filename(name) {
+        _ if n == 0 => name.to_string(),
+        Some((ts, sep, project)) => note_filename(ts + Duration::seconds(n.into()), sep, &project),
+        None => {
+            let (stem, ext) = name.split_at(name.len() - 3);
+            format!("{stem} ({}){ext}", n + 1)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const A: &str = "20261201_090000-infra.md";
+    const B: &str = "20261201_191608_ops.md";
+
+    fn put(dir: &Path, name: &str, text: &str) {
+        let path = dir.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn get(dir: &Path, name: &str) -> String {
+        fs::read_to_string(dir.join(name)).unwrap()
+    }
+
+    fn sample(dir: &Path) {
+        put(dir, A, "infra");
+        put(dir, B, "ops");
+        put(dir, "readme.md", "other tool");
+        put(dir, ".template/change.md", "# Change");
+        put(dir, ".bookmarks", &format!("{A}\n20200101_000000-gone.md\n"));
+        put(dir, ".trash/20261201_080000-old.md", "old");
+        put(dir, ".syspad.conf", "font_size = 20\n");
+    }
+
+    fn all(dir: &Path) -> Vec<String> {
+        files(dir).unwrap().into_iter().map(|(n, _)| n).collect()
+    }
+
+    #[test]
+    fn zip_round_trip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, dst, zip) = (tmp.path().join("a"), tmp.path().join("b"), tmp.path().join("x.zip"));
+        sample(&src);
+        assert_eq!(backup(&src, &zip, false).unwrap(), 4);
+        assert_eq!(restore(&dst, &zip).unwrap(), Restored { added: 4, same: 0, kept_both: 0 });
+        assert_eq!(all(&dst), [".bookmarks", ".template/change.md", A, B, "readme.md"]);
+        assert_eq!(get(&dst, ".template/change.md"), "# Change");
+        assert_eq!(get(&dst, ".bookmarks"), format!("{A}\n"));
+        assert!(!dst.join(".trash").exists() && !dst.join(".syspad.conf").exists());
+    }
+
+    #[test]
+    fn restores_from_a_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, dst) = (tmp.path().join("a"), tmp.path().join("b"));
+        sample(&src);
+        assert_eq!(restore(&dst, &src).unwrap().added, 4);
+        assert_eq!(get(&dst, B), "ops");
+    }
+
+    #[test]
+    fn restore_keeps_both_versions_and_repeats_safely() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, dst) = (tmp.path().join("a"), tmp.path().join("b"));
+        sample(&src);
+        put(&dst, A, "newer");
+        put(&dst, B, "ops");
+        put(&dst, ".template/change.md", "newer");
+        assert_eq!(restore(&dst, &src).unwrap(), Restored { added: 1, same: 1, kept_both: 2 });
+        assert_eq!(get(&dst, A), "newer");
+        assert_eq!(get(&dst, "20261201_090001-infra.md"), "infra");
+        assert_eq!(get(&dst, ".template/change (2).md"), "# Change");
+        // The bookmark follows the restored note.
+        assert_eq!(get(&dst, ".bookmarks"), "20261201_090001-infra.md\n");
+        assert_eq!(restore(&dst, &src).unwrap(), Restored { added: 0, same: 4, kept_both: 0 });
+    }
+
+    #[test]
+    fn zip_names_can_not_leave_the_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dst, zip) = (tmp.path().join("b/notes"), tmp.path().join("x.zip"));
+        let mut w = ZipWriter::new(File::create(&zip).unwrap());
+        for name in ["../evil.md", "/evil.md", "sub/evil.md", "..\\evil.md", ".template/../evil.md", "run.sh", A] {
+            w.start_file(name, SimpleFileOptions::default()).unwrap();
+            w.write_all(b"x").unwrap();
+        }
+        w.finish().unwrap();
+        assert_eq!(restore(&dst, &zip).unwrap().added, 1);
+        assert_eq!(all(&dst), [A]);
+        assert_eq!(fs::read_dir(tmp.path().join("b")).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn damaged_or_foreign_sources_change_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, dst, zip) = (tmp.path().join("a"), tmp.path().join("b"), tmp.path().join("x.zip"));
+        sample(&src);
+        backup(&src, &zip, false).unwrap();
+        let mut bytes = fs::read(&zip).unwrap();
+        // Inside the data of the last file.
+        let at = bytes.windows(9).rposition(|w| w == b"readme.md").unwrap();
+        let data = bytes[..at].windows(9).position(|w| w == b"readme.md").unwrap() + 11;
+        bytes[data] ^= 0xff;
+        fs::write(&zip, bytes).unwrap();
+        assert!(restore(&dst, &zip).is_err());
+        fs::write(&zip, "not a zip").unwrap();
+        assert!(restore(&dst, &zip).is_err());
+        assert!(restore(&dst, &tmp.path().join("missing")).is_err());
+        fs::create_dir(tmp.path().join("empty")).unwrap();
+        assert!(restore(&dst, &tmp.path().join("empty")).unwrap_err().to_string().contains("no notes"));
+        assert!(!dst.exists());
+    }
+
+    #[test]
+    fn backup_replaces_a_file_only_when_told() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, zip) = (tmp.path().join("a"), tmp.path().join("x.zip"));
+        fs::write(&zip, "keep me").unwrap();
+        sample(&src);
+        assert!(backup(&src, &zip, false).unwrap_err().to_string().contains("already exists"));
+        assert_eq!(get(tmp.path(), "x.zip"), "keep me");
+        backup(&src, &zip, true).unwrap();
+        assert_eq!(restore(&tmp.path().join("b"), &zip).unwrap().added, 4);
+        // No temp file stays behind.
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn empty_folder_gives_no_backup() {
+        let tmp = tempfile::tempdir().unwrap();
+        let zip = tmp.path().join("x.zip");
+        assert!(backup(tmp.path(), &zip, false).is_err());
+        assert!(!zip.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backup_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, zip) = (tmp.path().join("a"), tmp.path().join("x.zip"));
+        sample(&src);
+        backup(&src, &zip, false).unwrap();
+        assert_eq!(fs::metadata(&zip).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn summary_reads_well() {
+        assert_eq!(Restored { added: 1, same: 0, kept_both: 0 }.to_string(), "Restored 1 file");
+        assert_eq!(
+            Restored { added: 2, same: 3, kept_both: 1 }.to_string(),
+            "Restored 3 files, 1 of them next to a different version. 3 already here"
+        );
+    }
+}

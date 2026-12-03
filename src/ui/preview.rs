@@ -5,7 +5,7 @@ use std::sync::Arc;
 use eframe::egui;
 use egui_extras::syntax_highlighting::{code_view_ui, CodeTheme};
 
-use crate::markdown::{blocks, copy_source, Block, Span};
+use crate::markdown::{block_at, copy_source, parse, Block, Span};
 
 fn source_id() -> egui::Id {
     egui::Id::unique("preview-source")
@@ -69,7 +69,8 @@ impl egui::Plugin for MarkdownCopy {
 }
 
 /// Draws the note as Markdown. Returns the area it covers.
-pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64) -> egui::Rect {
+/// `mark` is the source byte of a match, and whether to scroll to it: its block gets a tint.
+pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64, mark: Option<(usize, bool)>) -> egui::Rect {
     let copying = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy | egui::Event::Cut)));
     if copying {
         ui.ctx().data_mut(|d| d.insert_temp(source_id(), Arc::new(text.to_string())));
@@ -78,7 +79,10 @@ pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64) -> egui::Rect {
     let body = ui.text_style_height(&egui::TextStyle::Body);
     egui::ScrollArea::vertical().id_salt(("preview", tab)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        for block in blocks(text) {
+        let blocks = parse(text);
+        let marked = mark.and_then(|(byte, _)| block_at(&blocks, byte));
+        for (i, (block, range)) in blocks.into_iter().enumerate() {
+            let top = ui.cursor().top();
             match block {
                 Block::Heading(level, spans) => {
                     // Relative to body text, so they follow the font size.
@@ -121,6 +125,18 @@ pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64) -> egui::Rect {
                 }
                 Block::Rule => {
                     ui.separator();
+                }
+            }
+            if marked == Some(i) {
+                let rect = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.min_rect().bottom());
+                ui.painter().rect_filled(rect, 2.0, super::find::mark_color(ui, false));
+                if let Some((byte, true)) = mark {
+                    // Long blocks, such as logs, need the line too. Wrapped lines make it approximate.
+                    let before = text[range.start.min(byte)..byte].matches('\n').count() as f32;
+                    let lines = text[range].trim_end().matches('\n').count() as f32 + 1.0;
+                    let y = egui::lerp(rect.y_range(), (before + 0.5) / lines);
+                    let line = egui::Rect::from_x_y_ranges(rect.x_range(), y..=y);
+                    ui.scroll_to_rect(line.expand2(egui::vec2(0.0, body / 2.0)), Some(egui::Align::Center));
                 }
             }
             ui.add_space(4.0);

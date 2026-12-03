@@ -15,6 +15,10 @@ Download the binary for your system from the [Releases](https://github.com/t00m/
 
 Notes are saved in a `notes` folder next to the program. Copy the folder and you keep your notes. They are plain `.md` files, readable with any editor.
 
+To use another folder, choose **☰ > Notes folder…**. syspad remembers it for future sessions. Your notes are not moved: copy them yourself, or use a backup. The choice is kept in `syspad.conf` next to the program, or in your user config folder if the program folder is read-only (`~/.config/syspad` on Linux, `%APPDATA%\syspad` on Windows).
+
+To use a folder for one run only, start syspad with `--notes DIR`. This choice is not remembered.
+
 Each note is named `{timestamp}-{project}.md`, for example `20261201_193400-infra-backup.md`. Files that use `_` after the timestamp, such as `20261201_191608_project_setup.md`, are notes too: the text after the separator is the project. syspad reads the project only from the filename, never from the file content.
 
 - The timestamp is set when you create the note and never changes.
@@ -35,20 +39,40 @@ Ctrl+S saves at once. An empty note is never saved: if you delete all the text o
 
 If another program changed the file of the open note, syspad does not overwrite it. It asks whether to keep both, keep your text or load the file. If a save fails, your text stays in the editor and syspad tries again every five seconds.
 
+## Command line
+
+```
+syspad [--notes DIR]                  open the window
+syspad [--notes DIR] [-p PROJECT] -   save standard input as a note
+```
+
+The `-` saves what comes from a pipe, prints the path of the new note and exits. No window opens, so it also works over ssh:
+
+```bash
+journalctl -u nginx | syspad -p infra -
+```
+
+- Without `-p`, the note goes under `unknown`.
+- The text is saved as it comes. Bytes that are not UTF-8 are replaced.
+- The exit code is 0 if the note was saved, 1 if it was not and 2 for wrong arguments.
+- If the window is open, press F5 there to see the new note.
+
 ## Browse
 
-The left panel has two views.
+The left panel has three views.
 
 **Notes** lists every note, newest first. Narrow it down with:
 
 - **Search**: words or a phrase. Ctrl+F jumps here and selects the old search.
   - Case and accents don't matter: `cafe` finds `Café`. Ligatures and full-width letters match their plain forms, `ss` finds `ß`, and Greek final `ς` matches `σ`.
   - Several words find notes that contain all of them, anywhere. Put a phrase in quotes to match it exactly: `"disk full"`.
-  - The note text, its project and its filename are searched. Each result shows the first line that matches.
-- **Project**: all, or one project. The list shows how many notes each project has.
+  - The note text, its project and its filename are searched. Each result shows the first line that matches. Click it to open the note at that line.
+- **Project**: All, or one project. The list shows how many notes each project has.
 - **Period**: All, Year, Month, Week (Monday to Sunday) or Day. Use `<` and `>` to step to the previous or next period. For Month, Week and Day a calendar shows; days with notes are underlined, and a click shows that day (or its week, in week view).
 
 **Bookmarks** lists the notes you bookmarked, newest first.
+
+**Templates** lists the texts a new note can start with. See below.
 
 Each row shows the time, the project in blue, then the title. Click a row to open the note in a tab. Change its project to rename the file.
 
@@ -58,6 +82,37 @@ Each row shows the time, the project in blue, then the title. Click a row to ope
 - 🗑 moves a note to `notes/.trash` after you confirm. Restore it with your file manager.
 
 The left panel takes at most a third of the window.
+
+## Templates
+
+A template is a `.md` file in the `.template` folder inside the notes folder. Its filename is its name.
+
+In the **Templates** view:
+
+- Click a template to start a new note with its text. Templates never change an existing note.
+- **New template** creates one. ✏ edits its name and text. 🗑 moves it to `.trash`.
+- Files you copy into `.template` show up after F5.
+
+A note from a template is saved once you change it or choose a project. Ctrl+S saves it as it is.
+
+## Find in a note
+
+Ctrl+G or 🔍 opens the find bar. It also opens when you click a search result.
+
+- All matches are marked. Enter and F3 go to the next one, Shift+Enter and Shift+F3 to the previous one. Esc closes the bar.
+- Case, accents and the number of spaces don't matter, as in the notes search.
+- The preview marks the paragraph, list item or code block that holds the match.
+
+## Backup and restore
+
+**☰ > Back up…** saves all notes, templates and bookmarks to a zip file. The trash, the font settings and files that are not `.md` are not included. On Linux, only you can read the file.
+
+**☰ > Restore…** adds the notes from a backup zip, or from a folder with notes. It never deletes or overwrites anything:
+
+- A note you already have with the same text is skipped.
+- If the text differs, both are kept. The restored note gets the next free second in its timestamp.
+
+You can type the paths. The buttons that open a system file dialog need a desktop portal or `zenity` on Linux.
 
 ## Tabs
 
@@ -74,13 +129,14 @@ Each note you open gets its own tab above the editor. A note is open only once: 
 - **Project**, **Save** and **Preview**.
 - **Copy** copies the selected text, or the whole note when nothing is selected. In the preview it copies the whole note as Markdown.
 - **Paste** pastes the clipboard at the cursor.
+- **🔍** finds text in the note.
 - **A-** and **A+** make the editor and preview text smaller or larger.
 - The font list picks any font installed on your computer for the editor and preview. **Default font** goes back to the built-in fonts.
 - **?** shows what syspad is, where to get it, who makes it and its license.
 
 Text size and font are saved in `notes/.syspad.conf` and used the next time syspad starts.
 
-Right click in the editor for Copy, Paste and Select all. Right click in the preview for Copy selection and Copy note.
+Right click in the editor for Copy, Paste, Insert timestamp and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
 
 ## Preview
 
@@ -101,6 +157,9 @@ Ctrl+P shows the note as Markdown. Text you copy from the preview goes to the cl
 | Ctrl+P | Toggle Markdown preview |
 | Ctrl+L | Go to the project picker |
 | Ctrl+F | Search notes, with the old query selected |
+| Ctrl+G | Find in this note |
+| F3, Shift+F3 | Next or previous match |
+| Esc | Close the find bar |
 | F5 | Rescan the notes folder |
 
 ## Build from source

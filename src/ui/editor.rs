@@ -7,6 +7,7 @@ use crate::markdown::copy_source;
 
 const PICKER_ID: &str = "project-picker";
 const EDITOR_ID: &str = "note-editor";
+const STAMP_FORMAT: &str = "%Y%m%d %H:%M:%S";
 /// The picker and its list keep this width whatever they hold.
 const PICKER_WIDTH: f32 = 130.0;
 
@@ -39,6 +40,9 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             if ui.add_enabled(!app.preview, paste_button).on_hover_text("Paste at the cursor").clicked() {
                 paste(app, &ctx);
             }
+            if ui.button("🔍").on_hover_text("Find in this note (Ctrl+G)").clicked() {
+                app.open_find();
+            }
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
             let start = ui.cursor().right();
@@ -57,12 +61,15 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         });
     });
     ui.separator();
+    super::find::show(app, ui);
     // Font size and family apply to this area only.
     if ui.ctx().cumulative_pass_nr() > app.fonts_pass && app.style_ready {
         crate::fonts::editor_style(ui.style_mut(), app.settings.font_size);
     }
     if app.preview {
-        let rect = super::preview::show(ui, &app.session.text, app.tabs[app.active].editor);
+        let scroll = std::mem::take(&mut app.find.scroll);
+        let mark = app.find.current.as_ref().map(|c| (byte_at(&app.session.text, c.start), scroll));
+        let rect = super::preview::show(ui, &app.session.text, app.tabs[app.active].editor, mark);
         preview_menu(app, ui, rect);
         return;
     }
@@ -86,7 +93,22 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         if right_press {
             app.kept_cursor = egui::TextEdit::load_state(ui.ctx(), editor_id);
         }
-        let resp = ui.add_sized(ui.available_size(), edit);
+        let mut output = None;
+        ui.add_sized(ui.available_size(), |ui: &mut egui::Ui| {
+            let out = edit.show(ui);
+            let resp = out.response.response.clone();
+            output = Some(out);
+            resp
+        });
+        let Some(out) = output else { return };
+        let resp = out.response.response.clone();
+        super::find::paint(&mut app.find, &app.session.text, ui, &out);
+        if std::mem::take(&mut app.find.scroll)
+            && let Some(m) = &app.find.current
+        {
+            let at = out.galley.pos_from_cursor(egui::text::CCursor::new(m.start));
+            ui.scroll_to_rect(at.translate(out.galley_pos.to_vec2()), Some(egui::Align::Center));
+        }
         if let Some(state) = app.kept_cursor.clone() {
             state.store(ui.ctx(), editor_id);
         }
@@ -105,6 +127,10 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             }
             if ui.button("Paste").clicked() {
                 paste(app, &ctx);
+                ui.close();
+            }
+            if ui.button("Insert timestamp").clicked() {
+                insert(app, &ctx, &super::now().format(STAMP_FORMAT).to_string());
                 ui.close();
             }
             if ui.button("Select all").clicked() {
@@ -129,6 +155,46 @@ fn text_box_id(editor: u64) -> egui::Id {
 /// Text box of the active tab.
 fn editor_id(app: &SyspadApp) -> egui::Id {
     text_box_id(app.tabs[app.active].editor)
+}
+
+fn byte_at(text: &str, char_index: usize) -> usize {
+    text.char_indices().nth(char_index).map_or(text.len(), |(i, _)| i)
+}
+
+/// Editor selection as char indexes, or the end of the text if there is no cursor yet.
+fn selected_range(app: &SyspadApp, ctx: &egui::Context) -> std::ops::Range<usize> {
+    let end = app.session.text.chars().count();
+    let range = egui::TextEdit::load_state(ctx, editor_id(app)).and_then(|s| s.cursor.char_range());
+    range.map_or(end..end, |r| {
+        let r = r.as_sorted_char_range();
+        r.start.0.min(end)..r.end.0.min(end)
+    })
+}
+
+/// Char index where the editor selection starts.
+pub(super) fn cursor(app: &SyspadApp, ctx: &egui::Context) -> usize {
+    selected_range(app, ctx).start
+}
+
+/// Puts the cursor at a char index, with nothing selected.
+pub(super) fn set_cursor(app: &SyspadApp, ctx: &egui::Context, index: usize) {
+    let id = editor_id(app);
+    let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
+    let at = egui::text::CCursor::new(index);
+    state.cursor.set_char_range(Some(egui::text::CCursorRange::one(at)));
+    state.store(ctx, id);
+}
+
+/// Types text at the cursor, in place of the selection.
+fn insert(app: &mut SyspadApp, ctx: &egui::Context, new: &str) {
+    let range = selected_range(app, ctx);
+    let text = &app.session.text;
+    let bytes = byte_at(text, range.start)..byte_at(text, range.end);
+    app.session.text.replace_range(bytes, new);
+    set_cursor(app, ctx, range.start + new.chars().count());
+    app.session.mark_typing(super::now());
+    app.last_edit = ctx.input(|i| i.time);
+    app.focus_editor = true;
 }
 
 /// Selected editor text, or an empty string.

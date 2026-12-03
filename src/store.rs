@@ -105,12 +105,14 @@ impl NoteStore {
         check_not_empty(text)?;
         fs::create_dir_all(&self.dir)?;
         let mut ts = ts;
-        while self.path_for(ts, NEW_SEP, project).exists() {
-            ts += Duration::seconds(1);
+        loop {
+            let path = self.path_for(ts, NEW_SEP, project);
+            match create_file(&path, text.as_bytes()) {
+                Ok(()) => return Ok(self.meta(path, ts, NEW_SEP, project, text)),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => ts += Duration::seconds(1),
+                Err(e) => return Err(e.into()),
+            }
         }
-        let path = self.path_for(ts, NEW_SEP, project);
-        write_atomic(&path, text)?;
-        Ok(self.meta(path, ts, NEW_SEP, project, text))
     }
 
     /// Saves an existing note. Renames the file if the project changed.
@@ -128,7 +130,7 @@ impl NoteStore {
         if moved {
             fs::rename(&meta.path, &path)?;
         }
-        write_like(&path, text, if moved { &path } else { &meta.path }).inspect_err(|_| {
+        write_like(&path, text.as_bytes(), if moved { &path } else { &meta.path }).inspect_err(|_| {
             if moved {
                 let _ = fs::rename(&path, &meta.path);
             }
@@ -140,11 +142,11 @@ impl NoteStore {
         Ok(self.meta(path, meta.timestamp, meta.sep, project, text))
     }
 
-    /// Moves a note into `.trash`, adding ` (2)`, ` (3)` and so on if the name is taken.
-    pub fn trash(&self, meta: &NoteMeta) -> io::Result<PathBuf> {
+    /// Moves a note or template into `.trash`, adding ` (2)`, ` (3)` and so on if the name is taken.
+    pub fn trash(&self, file: &Path) -> io::Result<PathBuf> {
         let trash = self.dir.join(".trash");
         fs::create_dir_all(&trash)?;
-        let name = meta.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let stem = name.strip_suffix(".md").unwrap_or(&name).to_string();
         let mut target = trash.join(&name);
         let mut n = 2;
@@ -152,7 +154,7 @@ impl NoteStore {
             target = trash.join(format!("{stem} ({n}).md"));
             n += 1;
         }
-        fs::rename(&meta.path, &target)?;
+        fs::rename(file, &target)?;
         Ok(target)
     }
 
@@ -172,7 +174,7 @@ pub fn sort_notes(notes: &mut [NoteMeta]) {
 }
 
 /// True when both paths name one file, as on case-insensitive file systems.
-fn same_file(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
     matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
 }
 
@@ -180,13 +182,21 @@ fn check_not_empty(text: &str) -> Result<(), SaveError> {
     if text.trim().is_empty() { Err(SaveError::Empty) } else { Ok(()) }
 }
 
+/// Writes a file that must not exist yet. Two programs can never both create it.
+pub(crate) fn create_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+    write_like(path, bytes, path).inspect_err(|_| {
+        let _ = fs::remove_file(path);
+    })
+}
+
 /// Writes to a temp file first, then renames it over the target. The file keeps its mode.
 pub(crate) fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
-    write_like(path, text, path)
+    write_like(path, text.as_bytes(), path)
 }
 
 /// Like `write_atomic`, with the mode of the file `like`, if it exists.
-fn write_like(path: &Path, text: &str, like: &Path) -> io::Result<()> {
+fn write_like(path: &Path, text: &[u8], like: &Path) -> io::Result<()> {
     // Write to the target of a symlink, so the link stays.
     let path = if path.is_symlink() { fs::canonicalize(path)? } else { path.to_path_buf() };
     let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -197,7 +207,7 @@ fn write_like(path: &Path, text: &str, like: &Path) -> io::Result<()> {
 }
 
 /// Writes a file and waits until it is on disk, so a power cut can't leave it empty.
-fn write_synced(file: &Path, text: &str, like: &Path) -> io::Result<()> {
+fn write_synced(file: &Path, text: &[u8], like: &Path) -> io::Result<()> {
     let mut f = fs::File::create(file)?;
     // Before the text goes in, so a private note is never readable by others.
     #[cfg(unix)]
@@ -206,7 +216,7 @@ fn write_synced(file: &Path, text: &str, like: &Path) -> io::Result<()> {
     }
     #[cfg(not(unix))]
     let _ = like;
-    f.write_all(text.as_bytes())?;
+    f.write_all(text)?;
     f.sync_all()
 }
 
@@ -401,7 +411,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let store = NoteStore::new(tmp.path().to_path_buf());
         let meta = store.save_new(dt(10, 0, 0), "a", "x").unwrap();
-        let moved = store.trash(&meta).unwrap();
+        let moved = store.trash(&meta.path).unwrap();
         assert_eq!(moved, tmp.path().join(".trash/20261201_100000-a.md"));
         assert!(!meta.path.exists());
         assert_eq!(fs::read_to_string(moved).unwrap(), "x");
@@ -412,9 +422,9 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let store = NoteStore::new(tmp.path().to_path_buf());
         let first = store.save_new(dt(10, 0, 0), "a", "one").unwrap();
-        store.trash(&first).unwrap();
+        store.trash(&first.path).unwrap();
         let second = store.save_new(dt(10, 0, 0), "a", "two").unwrap();
-        let moved = store.trash(&second).unwrap();
+        let moved = store.trash(&second.path).unwrap();
         assert_eq!(moved, tmp.path().join(".trash/20261201_100000-a (2).md"));
     }
 
@@ -423,7 +433,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let store = NoteStore::new(tmp.path().to_path_buf());
         let meta = store.save_new(dt(10, 0, 0), "a", "x").unwrap();
-        store.trash(&meta).unwrap();
+        store.trash(&meta.path).unwrap();
         assert_eq!(store.scan().unwrap(), vec![]);
     }
 
@@ -433,7 +443,7 @@ mod tests {
         let store = NoteStore::new(tmp.path().to_path_buf());
         let meta = store.save_new(dt(10, 0, 0), "a", "x").unwrap();
         fs::write(tmp.path().join(".trash"), "file").unwrap();
-        assert!(store.trash(&meta).is_err());
+        assert!(store.trash(&meta.path).is_err());
         assert!(meta.path.exists());
     }
 

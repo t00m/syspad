@@ -2,9 +2,12 @@
 
 mod dialog;
 mod editor;
+mod files;
+mod find;
 mod preview;
 mod sidebar;
 mod tabs;
+mod templates;
 
 use std::path::PathBuf;
 
@@ -14,6 +17,7 @@ use eframe::egui;
 use crate::picker::PickerState;
 use crate::query::{project_counts, ProjectCount};
 use crate::bookmarks::Bookmarks;
+use crate::folder::FolderConfig;
 use crate::fonts::{definitions, SystemFonts};
 use crate::search::SearchIndex;
 use crate::session::{Action, Session};
@@ -73,6 +77,16 @@ pub struct SyspadApp {
     last_edit: f64,
     dirty_since: Option<f64>,
     retry_at: f64,
+    find: find::Find,
+    /// Names of the templates.
+    templates: Vec<String>,
+    /// Template open in its dialog, and the one to confirm a delete for.
+    template: Option<templates::TemplateDialog>,
+    template_delete: Option<String>,
+    /// Open dialog for backup, restore or the notes folder.
+    files: Option<files::FilesDialog>,
+    /// Where the notes folder is remembered. None keeps the choice for this session only.
+    folders: Option<FolderConfig>,
 }
 
 /// Picker for a project. `unknown` shows as empty, so a name can be typed right away.
@@ -119,9 +133,50 @@ impl SyspadApp {
             last_edit: 0.0,
             dirty_since: None,
             retry_at: 0.0,
+            find: find::Find::default(),
+            templates: Vec::new(),
+            template: None,
+            template_delete: None,
+            files: None,
+            folders: None,
         };
         app.rescan();
         app
+    }
+
+    /// Like `new`, and remembers the notes folder the user chooses.
+    pub fn with_folders(notes_dir: PathBuf, folders: FolderConfig) -> Self {
+        let missing = notes_dir != folders.default_dir() && !notes_dir.exists();
+        let mut app = Self::new(notes_dir);
+        if missing {
+            // A typo or a drive that is not plugged in.
+            app.status = Some(format!("{} does not exist yet. The first save creates it", app.store.dir().display()));
+        }
+        app.folders = Some(folders);
+        app
+    }
+
+    /// Closes all tabs, shows another notes folder and remembers it.
+    fn use_folder(&mut self, dir: PathBuf) {
+        self.close_all_tabs();
+        self.status = Some(format!("Notes folder: {}", dir.display()));
+        if let Some(folders) = &self.folders
+            && let Err(e) = folders.save(&dir)
+        {
+            self.status = Some(format!("Using {}, but can't remember it: {e}", dir.display()));
+        }
+        self.bookmarks = Bookmarks::load(&dir);
+        self.store = NoteStore::new(dir);
+        self.sidebar = sidebar::SidebarState { tab: self.sidebar.tab, ..Default::default() };
+        // A folder without settings takes over the current ones.
+        let file = crate::settings::path(self.store.dir());
+        if file.exists() {
+            self.settings = Settings::load(&file);
+            self.style_ready = false;
+        } else if self.settings != Settings::default() {
+            self.save_settings();
+        }
+        self.rescan();
     }
 
     fn rescan(&mut self) {
@@ -130,6 +185,7 @@ impl SyspadApp {
             Err(e) => self.status = Some(format!("Can't read {}: {e}", self.store.dir().display())),
         }
         self.bookmarks.reload();
+        self.reload_templates();
         let store = &self.store;
         self.index.update(&self.notes, |p| store.load_lossy(p));
         self.lists_changed();
@@ -335,7 +391,7 @@ impl SyspadApp {
     /// Moves a note to the trash and closes its tab.
     fn delete(&mut self, meta: NoteMeta) {
         let name = meta.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        match self.store.trash(&meta) {
+        match self.store.trash(&meta.path) {
             Ok(_) => {
                 if let Err(e) = self.bookmarks.remove(&meta.path) {
                     self.status = Some(format!("Can't update bookmarks: {e}"));
@@ -354,9 +410,12 @@ impl SyspadApp {
     fn request(&mut self, action: Action, ctx: &egui::Context) {
         self.sync_project();
         // The save may rename the open note, so its own row only saves it.
-        if self.session.needs_save() && matches!(&action, Action::Open(m) if self.is_open(m)) {
+        if self.session.needs_save() && matches!(&action, Action::Open { meta, .. } if self.is_open(meta)) {
             self.save_before_leaving();
             self.focus_editor = true;
+            if let Action::Open { query, .. } = &action {
+                self.show_match(query, ctx);
+            }
             return;
         }
         // Closing another tab doesn't touch the active one.
@@ -371,13 +430,15 @@ impl SyspadApp {
     fn run(&mut self, action: Action, ctx: &egui::Context) {
         match action {
             Action::New => self.new_note(),
-            Action::Edit(meta) => {
+            Action::Open { meta, edit, query } => {
                 self.open_note(meta.clone());
                 if self.is_open(&meta) {
-                    self.preview = false;
+                    self.preview &= !edit;
+                    self.show_match(&query, ctx);
                 }
             }
-            Action::Open(meta) => self.open_note(meta),
+            Action::Template(name) => self.new_from_template(&name),
+            Action::UseFolder(dir) => self.use_folder(dir),
             Action::Switch(id) => {
                 if let Some(i) = self.tab_index(id) {
                     self.activate(i);
@@ -424,6 +485,23 @@ impl SyspadApp {
                 i.consume_key(cmd, egui::Key::F),
             )
         });
+        let (in_note, back, next, escape) = ctx.input_mut(|i| {
+            (
+                i.consume_key(cmd, egui::Key::G),
+                i.consume_key(egui::Modifiers::SHIFT, egui::Key::F3),
+                i.consume_key(egui::Modifiers::NONE, egui::Key::F3),
+                self.find.open && i.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
+            )
+        });
+        if in_note || ((back || next) && !self.find.open) {
+            self.open_find();
+        }
+        if back || next {
+            self.step_match(next, ctx);
+        }
+        if escape {
+            self.close_find();
+        }
         if find {
             self.sidebar.tab = sidebar::Tab::Notes;
             self.sidebar.focus_search = true;
@@ -448,7 +526,9 @@ impl SyspadApp {
     fn handle_close(&mut self, ctx: &egui::Context) {
         let asked = ctx.input(|i| i.viewport().close_requested());
         self.sync_project();
-        if asked && !self.allow_close && !self.save_before_leaving() {
+        if asked && !self.allow_close && self.template_blocks_close() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        } else if asked && !self.allow_close && !self.save_before_leaving() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.session.pending = Some(Action::Close);
         }
@@ -462,7 +542,9 @@ impl eframe::App for SyspadApp {
         ctx.add_plugin(preview::MarkdownCopy);
         self.setup_style(&ctx);
         self.handle_close(&ctx);
-        if self.session.pending.is_none() && !self.conflict && self.pending_delete.is_none() && !self.show_help {
+        let asking = self.session.pending.is_some() || self.conflict || self.pending_delete.is_some();
+        let dialog = self.show_help || self.files.is_some() || self.template.is_some() || self.template_delete.is_some();
+        if !asking && !dialog {
             self.shortcuts(&ctx);
         }
         egui::Panel::bottom("status").show(ui, |ui| {
@@ -482,12 +564,14 @@ impl eframe::App for SyspadApp {
         dialog::show_conflict(self, &ctx);
         dialog::show_delete(self, &ctx);
         dialog::show_help(self, &ctx);
+        files::show(self, &ctx);
+        templates::show(self, &ctx);
         self.autosave(&ctx);
     }
 }
 
 /// Current local time without fractions of a second.
-fn now() -> NaiveDateTime {
+pub fn now() -> NaiveDateTime {
     let t = Local::now().naive_local();
     t.with_nanosecond(0).unwrap_or(t)
 }

@@ -1,24 +1,75 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+use std::io::Write;
 use std::path::PathBuf;
+use std::process::ExitCode;
 
-use syspad::ui::SyspadApp;
+use syspad::cli::{self, Command};
+use syspad::folder::FolderConfig;
+use syspad::store::NoteStore;
+use syspad::ui::{now, SyspadApp};
 
-/// The `notes` folder next to the executable.
-pub fn notes_dir() -> PathBuf {
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|p| p.join("notes")))
-        .unwrap_or_else(|| PathBuf::from("notes"))
+fn main() -> ExitCode {
+    match cli::parse(std::env::args_os().skip(1)) {
+        Ok(Command::Help) => say(cli::USAGE, 0),
+        Ok(Command::Version) => say(&format!("syspad {}\n", env!("CARGO_PKG_VERSION")), 0),
+        Ok(Command::Window { notes }) => window(notes),
+        Ok(Command::Capture { notes, project }) => {
+            let store = NoteStore::new(notes_dir(notes, &FolderConfig::of_program()));
+            match cli::capture(&store, now(), &project, std::io::stdin().lock()) {
+                Ok(meta) => say(&format!("{}\n", meta.path.display()), 0),
+                Err(e) => say(&format!("syspad: can't save to {}: {e}\n", store.dir().display()), 1),
+            }
+        }
+        Err(e) => say(&format!("syspad: {e}\nTry: syspad --help\n"), 2),
+    }
 }
 
-fn main() -> eframe::Result {
+/// The folder given on the command line, or the remembered one, or `notes` next to the program.
+fn notes_dir(given: Option<PathBuf>, folders: &FolderConfig) -> PathBuf {
+    match given {
+        Some(dir) => std::path::absolute(&dir).unwrap_or(dir),
+        None => folders.load().unwrap_or_else(|| folders.default_dir()),
+    }
+}
+
+/// Prints to standard output, or to standard error if the exit code is not 0.
+fn say(text: &str, code: u8) -> ExitCode {
+    #[cfg(windows)]
+    attach_console();
+    // A closed pipe is no reason to fail.
+    let _ = if code == 0 { std::io::stdout().write_all(text.as_bytes()) } else { std::io::stderr().write_all(text.as_bytes()) };
+    ExitCode::from(code)
+}
+
+/// A Windows program without a console can still print to the one it was started from.
+#[cfg(windows)]
+fn attach_console() {
+    use std::os::windows::io::AsRawHandle;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn AttachConsole(process: u32) -> i32;
+    }
+    const PARENT: u32 = u32::MAX;
+    // With a redirected output there is already a place to print to.
+    if std::io::stdout().as_raw_handle().is_null() {
+        // SAFETY: takes no pointers; on failure it only returns 0.
+        unsafe { AttachConsole(PARENT) };
+    }
+}
+
+fn window(notes: Option<PathBuf>) -> ExitCode {
+    let folders = FolderConfig::of_program();
+    let dir = notes_dir(notes, &folders);
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("syspad")
             .with_inner_size([1000.0, 700.0]),
         ..Default::default()
     };
-    let dir = notes_dir();
-    eframe::run_native("syspad", options, Box::new(|_cc| Ok(Box::new(SyspadApp::new(dir)))))
+    let app = move |_cc: &eframe::CreationContext| Ok(Box::new(SyspadApp::with_folders(dir, folders)) as Box<dyn eframe::App>);
+    match eframe::run_native("syspad", options, Box::new(app)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => say(&format!("syspad: can't open the window: {e}\n"), 1),
+    }
 }

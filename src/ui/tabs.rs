@@ -35,10 +35,6 @@ impl Tab {
     }
 }
 
-fn is_blank(s: &Session) -> bool {
-    s.meta.is_none() && s.text.trim().is_empty()
-}
-
 fn holds(s: &Session, path: &Path) -> bool {
     s.meta.as_ref().is_some_and(|m| m.path == path)
 }
@@ -77,6 +73,7 @@ impl SyspadApp {
         self.kept_cursor = None;
         self.press_selection = None;
         self.right_press_selection.clear();
+        self.find.new_text();
         self.focus_editor = true;
         self.show_active_tab = true;
     }
@@ -137,8 +134,8 @@ impl SyspadApp {
 
     /// Shows an empty note, in a tab that is still empty if there is one.
     pub(super) fn new_note(&mut self) {
-        if !is_blank(&self.session) {
-            match (0..self.tabs.len()).find(|&i| is_blank(self.tab_session(i))) {
+        if !self.session.is_blank() {
+            match (0..self.tabs.len()).find(|&i| self.tab_session(i).is_blank()) {
                 Some(i) => self.activate(i),
                 None => self.add_tab(),
             }
@@ -154,7 +151,7 @@ impl SyspadApp {
         }
         match self.store.load(&meta.path) {
             Ok(text) => {
-                if !is_blank(&self.session) {
+                if !self.session.is_blank() {
                     // A new tab keeps showing the preview if that is how notes are being read.
                     let preview = self.preview;
                     self.add_tab();
@@ -182,6 +179,13 @@ impl SyspadApp {
         } else if i < self.active {
             self.active -= 1;
         }
+    }
+
+    /// Closes all tabs and leaves one empty note.
+    pub(super) fn close_all_tabs(&mut self) {
+        self.activate(0);
+        self.dead_editors.extend(self.tabs.drain(1..).map(|t| t.editor));
+        self.clear_active();
     }
 
     #[cfg(test)]

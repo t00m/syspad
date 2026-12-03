@@ -3,7 +3,7 @@
 use chrono::{Datelike, Local, NaiveDate};
 use eframe::egui;
 
-use super::SyspadApp;
+use super::{files, templates, SyspadApp};
 use crate::query::{month_grid, Period};
 use crate::search::SearchCache;
 use crate::session::Action;
@@ -13,6 +13,7 @@ use crate::store::NoteMeta;
 pub(super) enum Tab {
     Notes,
     Bookmarks,
+    Templates,
 }
 
 pub(super) struct SidebarState {
@@ -51,21 +52,46 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     // Wraps so a narrow panel never grows past its maximum width.
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
         if ui.button("➕").on_hover_text("New note").clicked() {
             app.request(Action::New, &ctx);
         }
         ui.selectable_value(&mut app.sidebar.tab, Tab::Notes, "Notes");
         ui.selectable_value(&mut app.sidebar.tab, Tab::Bookmarks, "Bookmarks");
+        if ui.selectable_value(&mut app.sidebar.tab, Tab::Templates, "Templates").clicked() {
+            app.reload_templates();
+        }
+        ui.menu_button("☰", |ui| {
+            for (label, kind) in
+                [("Back up…", files::Kind::Backup), ("Restore…", files::Kind::Restore), ("Notes folder…", files::Kind::Folder)]
+            {
+                if ui.button(label).clicked() {
+                    app.open_files(kind);
+                    ui.close();
+                }
+            }
+        })
+        .response
+        .on_hover_text("Backup, restore and notes folder");
     });
     ui.separator();
     let action = match app.sidebar.tab {
         Tab::Notes => notes(app, ui),
         Tab::Bookmarks => bookmarks(app, ui),
+        Tab::Templates => {
+            templates::list(app, ui);
+            None
+        }
     };
+    // Only the Notes view has a search; its results open at the match.
+    let query = if app.sidebar.tab == Tab::Notes { app.sidebar.query.clone() } else { String::new() };
     match action {
-        Some(RowAction::Open(meta)) => app.request(Action::Open(meta), &ctx),
-        Some(RowAction::Edit(meta)) if app.is_open(&meta) => app.preview = false,
-        Some(RowAction::Edit(meta)) => app.request(Action::Edit(meta), &ctx),
+        Some(RowAction::Open(meta)) => app.request(Action::Open { meta, edit: false, query }, &ctx),
+        Some(RowAction::Edit(meta)) if app.is_open(&meta) => {
+            app.preview = false;
+            app.show_match(&query, &ctx);
+        }
+        Some(RowAction::Edit(meta)) => app.request(Action::Open { meta, edit: true, query }, &ctx),
         Some(RowAction::Delete(meta)) => app.pending_delete = Some(meta),
         Some(RowAction::Bookmark(meta)) => app.toggle_bookmark(&meta),
         None => {}
@@ -86,12 +112,12 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     // Labels on the left, widgets on the right.
     egui::Grid::new("filters").num_columns(2).show(ui, |ui| {
         let label = ui.label("Project:");
-        let current = s.project.clone().unwrap_or_else(|| "all".into());
+        let current = s.project.clone().unwrap_or_else(|| "All".into());
         egui::ComboBox::from_id_salt("project-filter")
             .selected_text(current)
             .truncate()
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut s.project, None, "all");
+                ui.selectable_value(&mut s.project, None, "All");
                 for p in &app.projects {
                     ui.selectable_value(&mut s.project, Some(p.name.clone()), format!("{} ({})", p.name, p.count));
                 }
@@ -234,7 +260,7 @@ fn row_text(ui: &egui::Ui, meta: &NoteMeta, text: &str) -> egui::text::LayoutJob
 }
 
 /// A small frameless icon button, to leave room for the row text.
-fn icon(ui: &mut egui::Ui, glyph: &str) -> egui::Response {
+pub(super) fn icon(ui: &mut egui::Ui, glyph: &str) -> egui::Response {
     ui.add(egui::Button::new(glyph).small().frame(false))
 }
 
