@@ -9,11 +9,46 @@ syspad is one portable file. There is nothing to install on Windows or Linux.
 Download the binary for your system from the [Releases](https://github.com/t00m/syspad/releases) page.
 
 - Windows: copy `syspad-windows-x86_64.exe` to any folder and run it.
-- Linux: copy `syspad-linux-x86_64` to any folder, `chmod +x syspad-linux-x86_64`, and run it. It needs glibc 2.28 or newer.
+- Linux and Raspberry Pi: install a package, or copy the portable program `syspad-linux-*` to any folder, make it executable with `chmod +x` and run it.
+
+| Computer | Debian, Ubuntu, Raspberry Pi OS | Fedora, RHEL, openSUSE | Any distro | Portable |
+|---|---|---|---|---|
+| PC, 64-bit | `amd64.deb` | `x86_64.rpm` | `x86_64.AppImage` | `syspad-linux-x86_64` |
+| Raspberry Pi and other ARM, 64-bit system | `arm64.deb` | `aarch64.rpm` | `aarch64.AppImage` | `syspad-linux-aarch64` |
+| Raspberry Pi 2 or newer, 32-bit system | `armhf.deb` | none | `armhf.AppImage` | `syspad-linux-armv7` |
+
+```bash
+sudo apt install ./syspad_*_arm64.deb      # Debian, Ubuntu, Raspberry Pi OS
+sudo dnf install ./syspad-*.x86_64.rpm     # Fedora, RHEL
+chmod +x syspad-*.AppImage && ./syspad-*.AppImage
+```
+
+- `uname -m` shows your system: `x86_64`, `aarch64` or `armv7l`. The Raspberry Pi 1 and the first Pi Zero are not supported.
+- PCs need glibc 2.28 or newer, ARM systems 2.31 or newer, such as Raspberry Pi OS 11.
+- The AppImage and the portable program use the graphics libraries of your desktop. In an X11 session they also need `libxkbcommon-x11`.
+- The packages and the AppImage keep notes in `~/.local/share/syspad/notes`. The portable program keeps them next to itself.
+
+## Install from the sources on Linux
+
+syspad runs without being installed. Install it to get a menu entry, its icon and the `syspad` command. You need a copy of this repository:
+
+```bash
+scripts/install.sh            # for you, in ~/.local
+scripts/install.sh --system   # for all users, in /usr/local
+```
+
+- The script builds syspad, which needs Rust. To install a downloaded release instead, add `--binary syspad-linux-x86_64`.
+- Run it without `sudo`. A system install asks for your password when it needs it.
+- Run it again to update.
+- It works with any desktop that follows the freedesktop.org standards, such as GNOME, KDE Plasma, Xfce, Cinnamon, MATE or LXQt.
+
+An installed syspad keeps the notes of each user in `~/.local/share/syspad/notes`, and the choice of another folder in `~/.config/syspad/syspad.conf`. Notes of a portable copy are not moved: choose their folder with **☰ > Notes folder…**.
+
+`scripts/uninstall.sh` removes your copy, and `scripts/uninstall.sh --system` the one for all users. Notes and settings are kept.
 
 ## Where notes live
 
-Notes are saved in a `notes` folder next to the program. Copy the folder and you keep your notes. They are plain `.md` files, readable with any editor.
+Notes are saved in a `notes` folder next to the program, unless you installed syspad or use the AppImage. Copy the folder and you keep your notes. They are plain `.md` files, readable with any editor.
 
 To use another folder, choose **☰ > Notes folder…**. syspad remembers it for future sessions. Your notes are not moved: copy them yourself, or use a backup. The choice is kept in `syspad.conf` next to the program, or in your user config folder if the program folder is read-only (`~/.config/syspad` on Linux, `%APPDATA%\syspad` on Windows).
 
@@ -70,18 +105,35 @@ The left panel has three views.
 - **Project**: All, or one project. The list shows how many notes each project has.
 - **Period**: All, Year, Month, Week (Monday to Sunday) or Day. Use `<` and `>` to step to the previous or next period. For Month, Week and Day a calendar shows; days with notes are underlined, and a click shows that day (or its week, in week view).
 
-**Bookmarks** lists the notes you bookmarked, newest first.
+**Bookmarks** lists the notes you bookmarked, newest first. They have a ★ in every list.
 
 **Templates** lists the texts a new note can start with. See below.
 
 Each row shows the time, the project in blue, then the title. Click a row to open the note in a tab. Change its project to rename the file.
 
 - ➕ starts a new note.
-- ☆ bookmarks a note; ★ removes the bookmark. Bookmarks are kept in `notes/.bookmarks`.
-- ✏ opens a note for editing and leaves the preview.
-- 🗑 moves a note to `notes/.trash` after you confirm. Restore it with your file manager.
 
 The left panel takes at most a third of the window.
+
+### Actions on a note
+
+Click a note to open it. The ••• button, or a right click on the note, opens a menu with all actions: **Open**, **Edit**, **Bookmark**, **Export…** and **Move to trash**.
+
+- **Edit** opens the note and leaves the preview.
+- **Bookmark** marks the note; **Remove bookmark** takes the mark away. Bookmarks are kept in `notes/.bookmarks`.
+- **Move to trash** moves the note to `notes/.trash` after you confirm. Restore it with your file manager.
+
+### Select several notes
+
+- Ctrl+click adds a note to the selection or takes it out.
+- Shift+click selects all notes from the last one you clicked. Ctrl+Shift+click adds them to the selection.
+- **Clear**, Esc or a click on a note ends the selection.
+
+The buttons below the list act on all selected notes: **Export…**, **Bookmark** and **Move to trash**. The ••• menu always acts on its own note only. Notes that a search or filter hides leave the selection.
+
+### Export
+
+One note is saved as a `.md` file, several notes as a zip file. **☰ > Restore…** can read that zip. An existing file is replaced only if you chose it in the system file dialog. On Linux, only you can read the exported file.
 
 ## Templates
 
@@ -159,7 +211,8 @@ Ctrl+P shows the note as Markdown. Text you copy from the preview goes to the cl
 | Ctrl+F | Search notes, with the old query selected |
 | Ctrl+G | Find in this note |
 | F3, Shift+F3 | Next or previous match |
-| Esc | Close the find bar |
+| Ctrl+click, Shift+click | Select notes in the list |
+| Esc | Close the find bar, or clear the selection |
 | F5 | Rescan the notes folder |
 
 ## Build from source
@@ -167,13 +220,17 @@ Ctrl+P shows the note as Markdown. Text you copy from the preview goes to the cl
 You need Rust (https://rustup.rs). For the Windows build from Linux you also need the MinGW cross compiler (`mingw64-gcc` on Fedora) and the target `rustup target add x86_64-pc-windows-gnu`.
 
 ```bash
+scripts/run.sh   # builds and runs syspad, without installing it
 cargo test
-./build.sh   # writes dist/syspad and dist/syspad.exe
+./build.sh       # builds for Linux (x86_64, aarch64, armv7) and Windows into dist/
+packaging/package.sh aarch64   # makes the packages of one architecture
 ```
+
+`scripts/run.sh` keeps its notes in the `notes` folder of the repository, which git ignores. It passes its arguments to syspad. With a plain `cargo run`, notes go to `target/debug/notes`, and `cargo clean` deletes them.
 
 ## Releases
 
-Pushing a tag such as `v0.1.0` runs `.github/workflows/release.yml`. It tests, builds both binaries and attaches them to a new GitHub release.
+Pushing a tag such as `v0.1.0` runs `.github/workflows/release.yml`. It tests and builds everything, installs each package in containers, opens its window, and attaches the files to a new GitHub release. Pull requests run the same steps without the release.
 
 ## License
 

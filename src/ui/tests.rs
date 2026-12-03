@@ -261,6 +261,13 @@ fn click_nth(h: &mut Harness<'_, SyspadApp>, label: &str, n: usize) {
     h.run();
 }
 
+/// Opens the menu of a note row and clicks one of its actions.
+fn row_menu(h: &mut Harness<'_, SyspadApp>, n: usize, action: &str) {
+    click_nth(h, "•••", n);
+    h.get_by_label(action).click();
+    h.run();
+}
+
 #[test]
 fn new_icon_starts_new_note() {
     let tmp = tempfile::tempdir().unwrap();
@@ -276,24 +283,24 @@ fn new_icon_starts_new_note() {
 }
 
 #[test]
-fn edit_icon_opens_note_and_leaves_preview() {
+fn edit_action_opens_note_and_leaves_preview() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
     let mut h = harness(tmp.path());
     h.state_mut().preview = true;
     at_dec_2026(&mut h);
-    click_nth(&mut h, "✏", 0);
+    row_menu(&mut h, 0, "Edit");
     assert_eq!(h.state().session.text, "Rotate logs");
     assert!(!h.state().preview);
 }
 
 #[test]
-fn delete_icon_moves_to_trash_after_confirm() {
+fn delete_action_moves_to_trash_after_confirm() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
     let mut h = harness(tmp.path());
     at_dec_2026(&mut h);
-    click_nth(&mut h, "🗑", 0);
+    row_menu(&mut h, 0, "Move to trash");
     h.get_by_label_contains("20261201_100000-ops.md to the trash?");
     assert!(tmp.path().join("20261201_100000-ops.md").exists());
     h.get_by_label("Move to trash").click();
@@ -310,7 +317,7 @@ fn delete_cancel_keeps_file() {
     seed(tmp.path());
     let mut h = harness(tmp.path());
     at_dec_2026(&mut h);
-    click_nth(&mut h, "🗑", 0);
+    row_menu(&mut h, 0, "Move to trash");
     h.get_by_label("Cancel").click();
     h.run();
     assert!(tmp.path().join("20261201_100000-ops.md").exists());
@@ -327,7 +334,7 @@ fn deleting_open_dirty_note_resets_editor_after_confirm() {
     h.run();
     h.state_mut().session.text.push_str(" changed");
     h.run();
-    click_nth(&mut h, "🗑", 0);
+    row_menu(&mut h, 0, "Move to trash");
     h.get_by_label_contains("Unsaved changes to this note will be lost.");
     assert_eq!(h.state().session.text, "Rotate logs changed");
     h.get_by_label("Move to trash").click();
@@ -343,7 +350,7 @@ fn delete_of_missing_file_shows_error() {
     let mut h = harness(tmp.path());
     at_dec_2026(&mut h);
     fs::remove_file(tmp.path().join("20261201_100000-ops.md")).unwrap();
-    click_nth(&mut h, "🗑", 0);
+    row_menu(&mut h, 0, "Move to trash");
     h.get_by_label("Move to trash").click();
     h.run();
     let status = h.state().status.clone().unwrap_or_default();
@@ -356,13 +363,13 @@ fn icon_glyphs_are_in_fonts() {
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
     let font = eframe::egui::FontId::proportional(14.0);
-    for icon in ["➕", "✏", "🗑", "☆", "★", "×"] {
+    for icon in ["➕", "✏", "🗑", "★", "•", "×"] {
         assert!(h.ctx.fonts_mut(|f| f.has_glyphs(&font, icon)), "missing glyph {icon}");
     }
 }
 
 #[test]
-fn edit_icon_cancel_keeps_preview() {
+fn edit_action_cancel_keeps_preview() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
     let mut h = harness(tmp.path());
@@ -373,7 +380,7 @@ fn edit_icon_cancel_keeps_preview() {
     h.state_mut().session.text.clear();
     h.state_mut().preview = true;
     h.run();
-    click_nth(&mut h, "✏", 0);
+    row_menu(&mut h, 0, "Edit");
     h.get_by_label("Cancel").click();
     h.run();
     assert!(h.state().preview);
@@ -381,7 +388,7 @@ fn edit_icon_cancel_keeps_preview() {
 }
 
 #[test]
-fn edit_icon_on_open_dirty_note_just_leaves_preview() {
+fn edit_action_on_open_dirty_note_just_leaves_preview() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
     let mut h = harness(tmp.path());
@@ -391,7 +398,7 @@ fn edit_icon_on_open_dirty_note_just_leaves_preview() {
     h.state_mut().session.text.push_str(" changed");
     h.state_mut().preview = true;
     h.run();
-    click_nth(&mut h, "✏", 0);
+    row_menu(&mut h, 0, "Edit");
     assert!(h.query_by_label("Unsaved changes").is_none());
     assert!(!h.state().preview);
     assert_eq!(h.state().session.text, "Rotate logs changed");
@@ -437,7 +444,7 @@ fn project_without_notes_is_unselected() {
     let mut h = harness(tmp.path());
     h.state_mut().sidebar.project = Some("ops".into());
     h.run();
-    click_nth(&mut h, "🗑", 0);
+    row_menu(&mut h, 0, "Move to trash");
     h.get_by_label("Move to trash").click();
     h.run();
     assert_eq!(h.state().sidebar.project, None);
@@ -502,7 +509,7 @@ fn stale_search_project_is_cleared() {
     search_for(&mut h, "rotate");
     h.state_mut().sidebar.project = Some("ops".into());
     h.run();
-    click_nth(&mut h, "🗑", 0);
+    row_menu(&mut h, 0, "Move to trash");
     h.get_by_label("Move to trash").click();
     h.run();
     assert_eq!(h.state().sidebar.project, None);
@@ -894,13 +901,13 @@ fn picker_list_rows_share_one_width() {
 }
 
 #[test]
-fn bookmark_icon_adds_note_to_bookmarks_view() {
+fn bookmark_action_adds_note_to_bookmarks_view() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
     let mut h = harness(tmp.path());
     at_dec_2026(&mut h);
-    click_nth(&mut h, "☆", 0);
-    assert_eq!(h.get_all_by_label("★").count(), 1);
+    row_menu(&mut h, 0, "Bookmark");
+    assert_eq!(h.get_all_by_label_contains("★").count(), 1);
     h.get_by_label("Bookmarks").click();
     h.run();
     h.get_by_label_contains("Rotate logs");
@@ -910,7 +917,7 @@ fn bookmark_icon_adds_note_to_bookmarks_view() {
     h2.get_by_label("Bookmarks").click();
     h2.run();
     h2.get_by_label_contains("Rotate logs");
-    click_nth(&mut h2, "★", 0);
+    row_menu(&mut h2, 0, "Remove bookmark");
     h2.get_by_label("No notes");
 }
 
@@ -920,7 +927,7 @@ fn bookmark_follows_rename_and_is_dropped_on_delete() {
     seed(tmp.path());
     let mut h = harness(tmp.path());
     at_dec_2026(&mut h);
-    click_nth(&mut h, "☆", 0);
+    row_menu(&mut h, 0, "Bookmark");
     h.get_by_label_contains("Rotate logs").click();
     h.run();
     h.state_mut().picker.input = "infra".into();
@@ -928,7 +935,7 @@ fn bookmark_follows_rename_and_is_dropped_on_delete() {
     h.get_by_label("Bookmarks").click();
     h.run();
     h.get_all_by_label_contains("Rotate logs").next().unwrap();
-    click_nth(&mut h, "🗑", 0);
+    row_menu(&mut h, 0, "Move to trash");
     h.get_by_label("Move to trash").click();
     h.run();
     h.get_by_label("No notes");
@@ -988,7 +995,7 @@ fn long_lists_draw_only_visible_rows() {
     }
     let h = harness(tmp.path());
     h.get_by_label("2000 notes");
-    let drawn = h.get_all_by_label("✏").count();
+    let drawn = h.get_all_by_label("•••").count();
     assert!(drawn < 100, "{drawn} rows drawn");
 }
 
@@ -1336,12 +1343,12 @@ fn trashing_a_note_closes_its_tab() {
     open_note(&mut h, "ALPHA");
     open_note(&mut h, "BRAVO");
     // Rows are newest first, so the second one is ALPHA, in the inactive tab.
-    click_nth(&mut h, "🗑", 1);
+    row_menu(&mut h, 1, "Move to trash");
     h.get_by_label("Move to trash").click();
     h.run();
     assert_eq!(tabs(&h), (vec!["BRAVO".into()], 0));
     assert_eq!(h.state().session.text, "BRAVO");
-    click_nth(&mut h, "🗑", 0);
+    row_menu(&mut h, 0, "Move to trash");
     h.get_by_label("Move to trash").click();
     h.run();
     assert_eq!(tabs(&h), (vec!["New note".into()], 0));
@@ -1617,7 +1624,7 @@ fn another_notes_folder_is_used_and_remembered() {
     }
     two_notes(&a);
     fs::write(b.join("20261203_110000-ccc.md"), "CHARLIE").unwrap();
-    let folders = FolderConfig::new(tmp.path().to_path_buf(), None);
+    let folders = FolderConfig::portable(tmp.path().to_path_buf(), None);
     let mut h = harness(&a);
     h.state_mut().folders = Some(folders.clone());
     open_note(&mut h, "ALPHA");
@@ -1643,8 +1650,212 @@ fn another_notes_folder_is_used_and_remembered() {
 fn missing_notes_folder_is_reported() {
     use crate::folder::FolderConfig;
     let tmp = tempfile::tempdir().unwrap();
-    let folders = FolderConfig::new(tmp.path().to_path_buf(), None);
+    let folders = FolderConfig::portable(tmp.path().to_path_buf(), None);
     let app = SyspadApp::with_folders(tmp.path().join("usb"), folders.clone());
     assert!(app.status.unwrap().contains("does not exist yet"));
     assert_eq!(SyspadApp::with_folders(folders.default_dir(), folders).status, None);
+}
+
+/// Clicks the row of a note with modifier keys held.
+fn click_row(h: &mut Harness<'_, SyspadApp>, title: &str, modifiers: Modifiers) {
+    h.get_all_by_label_contains(title).next().unwrap().click_modifiers(modifiers);
+    h.run();
+}
+
+/// File names of the selected notes.
+fn selected(h: &Harness<'_, SyspadApp>) -> Vec<String> {
+    h.state().sidebar.selection.paths.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect()
+}
+
+const DISK: &str = "20261201_090000-infra.md";
+const LOGS: &str = "20261201_100000-ops.md";
+const KERNEL: &str = "20261204_080000-infra.md";
+
+#[test]
+fn row_menu_holds_all_actions() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    let actions = ["Open", "Edit", "Bookmark", "Export…", "Move to trash"];
+    for a in actions {
+        assert!(h.query_by_label(a).is_none(), "{a} is outside the menu");
+    }
+    click_nth(&mut h, "•••", 1);
+    for a in actions {
+        h.get_by_label(a);
+    }
+    h.get_by_label("Open").click();
+    h.run();
+    assert_eq!(h.state().session.text, "Rotate logs");
+    assert!(h.query_by_label("Export…").is_none());
+    // A right click on the row opens the same menu.
+    let pos = h.get_all_by_label_contains("Kernel update").next().unwrap().rect().center();
+    right_click(&mut h, pos);
+    for a in actions {
+        h.get_by_label(a);
+    }
+    click_step(&mut h, "Bookmark");
+    h.run();
+    assert_eq!(read(tmp.path(), ".bookmarks"), format!("{KERNEL}\n"));
+}
+
+#[test]
+fn open_menu_stays_with_its_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    click_nth(&mut h, "•••", 1);
+    // A newer note moves all rows down while the menu is open.
+    fs::write(tmp.path().join("20261205_080000-new.md"), "Newest").unwrap();
+    h.state_mut().rescan();
+    h.run();
+    h.get_by_label("Move to trash").click();
+    h.run();
+    h.get_by_label_contains(&format!("{LOGS} to the trash?"));
+}
+
+#[test]
+fn ctrl_and_shift_click_select_rows() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    click_row(&mut h, "Kernel update", Modifiers::COMMAND);
+    click_row(&mut h, "Disk full", Modifiers::COMMAND);
+    assert_eq!(selected(&h), [DISK, KERNEL]);
+    h.get_by_label("2 selected");
+    // Selecting opens nothing.
+    assert_eq!(h.state().session.meta, None);
+    click_row(&mut h, "Disk full", Modifiers::COMMAND);
+    assert_eq!(selected(&h), [KERNEL]);
+    click_row(&mut h, "Kernel update", Modifiers::NONE);
+    assert!(selected(&h).is_empty());
+    assert_eq!(h.state().session.text, "Kernel update");
+    // The range starts at the last row clicked.
+    click_row(&mut h, "Disk full", Modifiers::SHIFT);
+    assert_eq!(selected(&h), [DISK, LOGS, KERNEL]);
+    click_row(&mut h, "Rotate logs", Modifiers::SHIFT);
+    assert_eq!(selected(&h), [LOGS, KERNEL]);
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(selected(&h).is_empty());
+    assert!(h.query_by_label_contains(" selected").is_none());
+}
+
+#[test]
+fn hidden_notes_leave_the_selection() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    for t in ["Kernel update", "Rotate logs"] {
+        click_row(&mut h, t, Modifiers::COMMAND);
+    }
+    h.state_mut().sidebar.project = Some("ops".into());
+    h.run();
+    assert_eq!(selected(&h), [LOGS]);
+    h.get_by_label("Templates").click();
+    h.run();
+    assert!(selected(&h).is_empty());
+}
+
+#[test]
+fn selection_is_bookmarked_and_trashed_together() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    row_menu(&mut h, 0, "Bookmark");
+    open_note(&mut h, "Rotate logs");
+    h.state_mut().sidebar.selection.paths.clear();
+    for t in ["Kernel update", "Rotate logs"] {
+        click_row(&mut h, t, Modifiers::COMMAND);
+    }
+    // One is marked already: the button marks the rest.
+    h.get_by_label("Bookmark").click();
+    h.run();
+    assert_eq!(read(tmp.path(), ".bookmarks"), format!("{LOGS}\n{KERNEL}\n"));
+    h.get_by_label("Remove bookmark").click();
+    h.run();
+    assert!(read(tmp.path(), ".bookmarks").trim().is_empty());
+    h.get_by_label("Move to trash").click();
+    h.run();
+    h.get_by_label_contains("Move 2 notes to the trash?");
+    h.get_by_label(LOGS);
+    h.get_by_label(KERNEL);
+    h.get_all_by_label("Move to trash").last().unwrap().click();
+    h.run();
+    assert_eq!(names(&tmp.path().join(".trash")), [LOGS, KERNEL]);
+    assert!(tmp.path().join(DISK).exists());
+    assert_eq!(h.state().status.as_deref(), Some("Moved 2 notes to the trash"));
+    assert_eq!(tabs(&h), (vec!["New note".into()], 0));
+    assert!(selected(&h).is_empty());
+}
+
+#[test]
+fn trash_goes_on_after_a_missing_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    for t in ["Kernel update", "Rotate logs"] {
+        click_row(&mut h, t, Modifiers::COMMAND);
+    }
+    fs::remove_file(tmp.path().join(LOGS)).unwrap();
+    h.get_by_label("Move to trash").click();
+    h.run();
+    h.get_all_by_label("Move to trash").last().unwrap().click();
+    h.run();
+    assert_eq!(names(&tmp.path().join(".trash")), [KERNEL]);
+    let status = h.state().status.clone().unwrap_or_default();
+    assert!(status.starts_with(&format!("Moved 1 note to the trash. Can't move {LOGS}")), "{status}");
+}
+
+fn export_to(h: &mut Harness<'_, SyspadApp>, path: &Path) {
+    h.state_mut().files.as_mut().unwrap().path = path.display().to_string();
+    h.run();
+    h.get_by_label("Export").click();
+    h.run();
+}
+
+#[test]
+fn one_note_is_exported_as_markdown() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, out) = (tmp.path().join("notes"), tmp.path().join("copy"));
+    fs::create_dir(&dir).unwrap();
+    seed(&dir);
+    let mut h = harness(&dir);
+    row_menu(&mut h, 1, "Export…");
+    assert_eq!(h.state().files.as_ref().unwrap().path, tmp.path().join(LOGS).display().to_string());
+    export_to(&mut h, &out);
+    assert!(h.state().files.is_none());
+    assert_eq!(read(tmp.path(), "copy.md"), "Rotate logs");
+    // A file that exists is not replaced.
+    fs::write(tmp.path().join("copy.md"), "mine").unwrap();
+    row_menu(&mut h, 1, "Export…");
+    export_to(&mut h, &out);
+    h.get_by_label_contains("already exists");
+    assert_eq!(read(tmp.path(), "copy.md"), "mine");
+}
+
+#[test]
+fn selection_is_exported_with_unsaved_text_and_new_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, zip) = (tmp.path().join("notes"), tmp.path().join("out.zip"));
+    fs::create_dir(&dir).unwrap();
+    seed(&dir);
+    let mut h = harness(&dir);
+    open_note(&mut h, "Rotate logs");
+    for t in ["Rotate logs", "Kernel update"] {
+        click_row(&mut h, t, Modifiers::COMMAND);
+    }
+    h.get_by_label("Export…").click();
+    h.run();
+    // Saving the open note renames its file.
+    h.state_mut().session.text.push_str(" now");
+    h.state_mut().picker.input = "web".into();
+    export_to(&mut h, &zip);
+    assert_eq!(h.state().status.as_deref(), Some(format!("Exported 2 notes to {}", zip.display()).as_str()));
+    let renamed = "20261201_100000-web.md";
+    assert_eq!(selected(&h), [renamed, KERNEL]);
+    let back = tmp.path().join("back");
+    fs::create_dir(&back).unwrap();
+    crate::backup::restore(&back, &zip).unwrap();
+    assert_eq!(names(&back), [renamed, KERNEL]);
+    assert_eq!(read(&back, renamed), "Rotate logs now");
 }

@@ -7,3 +7,6 @@ internal/
 # Build output
 /target
 /dist
+
+# Notes of scripts/run.sh
+/notes/

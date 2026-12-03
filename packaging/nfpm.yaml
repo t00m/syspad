@@ -1,0 +1,72 @@
+# Contents of the .deb and .rpm packages. packaging/package.sh sets the variables.
+name: syspad
+version: ${VERSION}
+release: "1"
+arch: ${NFPM_ARCH}
+platform: linux
+section: utils
+priority: optional
+maintainer: Tomás Vírseda <t00m@users.noreply.github.com>
+homepage: https://github.com/t00m/syspad
+license: GPL-3.0-only
+description: |
+  Markdown notepad for system administrators
+  Take notes fast: numbers, commands, long texts and source code.
+  Each note is a plain Markdown file, named after its time and project.
+
+contents:
+  - src: ${STAGE}/usr/
+    dst: /usr
+    type: tree
+  - src: LICENSE
+    dst: /usr/share/doc/syspad/copyright
+    packager: deb
+  - src: LICENSE
+    dst: /usr/share/licenses/syspad/LICENSE
+    type: license
+    packager: rpm
+
+# syspad loads most libraries at run time, so no tool can find these by itself.
+overrides:
+  deb:
+    depends:
+      - libc6 (>= ${GLIBC})
+      - libgcc-s1 | libgcc1
+      - libegl1
+      - libgl1
+      - libfontconfig1
+      - libwayland-client0
+      - libwayland-egl1
+      - libx11-6
+      - libx11-xcb1
+      - libxcursor1
+      - libxi6
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - hicolor-icon-theme
+    recommends:
+      - mesa-vulkan-drivers
+      - xdg-desktop-portal
+      - xdg-utils
+  rpm:
+    # Library names instead of package names, which differ between Fedora, RHEL and openSUSE.
+    depends:
+      - libc.so.6(GLIBC_${GLIBC})(64bit)
+      - libgcc_s.so.1()(64bit)
+      - libEGL.so.1()(64bit)
+      - libGL.so.1()(64bit)
+      - libfontconfig.so.1()(64bit)
+      - libwayland-client.so.0()(64bit)
+      - libwayland-egl.so.1()(64bit)
+      - libX11.so.6()(64bit)
+      - libX11-xcb.so.1()(64bit)
+      - libXcursor.so.1()(64bit)
+      - libXi.so.6()(64bit)
+      - libxkbcommon.so.0()(64bit)
+      - libxkbcommon-x11.so.0()(64bit)
+      - hicolor-icon-theme
+    recommends:
+      - mesa-dri-drivers
+      - mesa-vulkan-drivers
+      - xdg-desktop-portal
+      - xdg-utils

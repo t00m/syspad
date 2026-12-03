@@ -59,6 +59,17 @@ impl Bookmarks {
         })
     }
 
+    /// Adds or removes the bookmarks of several notes, then saves once.
+    pub fn set<'a>(&mut self, notes: impl IntoIterator<Item = &'a Path>, on: bool) -> std::io::Result<()> {
+        self.change(|names| {
+            let before = names.len();
+            for name in notes.into_iter().map(name_of) {
+                if on { names.insert(name) } else { names.remove(&name) };
+            }
+            names.len() != before
+        })
+    }
+
     /// Moves a bookmark to the note's new filename.
     pub fn rename(&mut self, old: &Path, new: &Path) -> std::io::Result<()> {
         self.change(|names| names.remove(&name_of(old)) && names.insert(name_of(new)))
@@ -71,10 +82,6 @@ impl Bookmarks {
             names.extend(new);
             names.len() > before
         })
-    }
-
-    pub fn remove(&mut self, note: &Path) -> std::io::Result<()> {
-        self.change(|names| names.remove(&name_of(note)))
     }
 
     /// Applies an edit to the file's current content, so other instances' bookmarks survive.
@@ -124,7 +131,7 @@ mod tests {
         b.toggle(&old).unwrap();
         b.rename(&old, &new).unwrap();
         assert!(b.contains(&new) && !b.contains(&old));
-        b.remove(&new).unwrap();
+        b.set([new.as_path()], false).unwrap();
         assert!(!Bookmarks::load(tmp.path()).contains(&new));
     }
 
