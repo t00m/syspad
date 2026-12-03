@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=syspad
+GenericName=Notepad
+Comment=Markdown notepad for system administrators
+TryExec=@BIN@
+Exec="@BIN@"
+Icon=syspad
+Terminal=false
+StartupNotify=false
+StartupWMClass=syspad
+Categories=Utility;TextEditor;
+Keywords=note;notes;markdown;editor;sysadmin;

@@ -11,9 +11,27 @@ Download the binary for your system from the [Releases](https://github.com/t00m/
 - Windows: copy `syspad-windows-x86_64.exe` to any folder and run it.
 - Linux: copy `syspad-linux-x86_64` to any folder, `chmod +x syspad-linux-x86_64`, and run it. It needs glibc 2.28 or newer.
 
+## Install on Linux
+
+syspad runs without being installed. Install it to get a menu entry, its icon and the `syspad` command. You need a copy of this repository:
+
+```bash
+scripts/install.sh            # for you, in ~/.local
+scripts/install.sh --system   # for all users, in /usr/local
+```
+
+- The script builds syspad, which needs Rust. To install a downloaded release instead, add `--binary syspad-linux-x86_64`.
+- Run it without `sudo`. A system install asks for your password when it needs it.
+- Run it again to update.
+- It works with any desktop that follows the freedesktop.org standards, such as GNOME, KDE Plasma, Xfce, Cinnamon, MATE or LXQt.
+
+An installed syspad keeps the notes of each user in `~/.local/share/syspad/notes`, and the choice of another folder in `~/.config/syspad/syspad.conf`. Notes of a portable copy are not moved: choose their folder with **☰ > Notes folder…**.
+
+`scripts/uninstall.sh` removes your copy, and `scripts/uninstall.sh --system` the one for all users. Notes and settings are kept.
+
 ## Where notes live
 
-Notes are saved in a `notes` folder next to the program. Copy the folder and you keep your notes. They are plain `.md` files, readable with any editor.
+Notes are saved in a `notes` folder next to the program, unless you installed syspad as described above. Copy the folder and you keep your notes. They are plain `.md` files, readable with any editor.
 
 To use another folder, choose **☰ > Notes folder…**. syspad remembers it for future sessions. Your notes are not moved: copy them yourself, or use a backup. The choice is kept in `syspad.conf` next to the program, or in your user config folder if the program folder is read-only (`~/.config/syspad` on Linux, `%APPDATA%\syspad` on Windows).
 
@@ -185,9 +203,12 @@ Ctrl+P shows the note as Markdown. Text you copy from the preview goes to the cl
 You need Rust (https://rustup.rs). For the Windows build from Linux you also need the MinGW cross compiler (`mingw64-gcc` on Fedora) and the target `rustup target add x86_64-pc-windows-gnu`.
 
 ```bash
+scripts/run.sh   # builds and runs syspad, without installing it
 cargo test
-./build.sh   # writes dist/syspad and dist/syspad.exe
+./build.sh       # writes dist/syspad and dist/syspad.exe
 ```
+
+`scripts/run.sh` keeps its notes in the `notes` folder of the repository, which git ignores. It passes its arguments to syspad. With a plain `cargo run`, notes go to `target/debug/notes`, and `cargo clean` deletes them.
 
 ## Releases
 

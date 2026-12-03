@@ -25,7 +25,7 @@ fn main() -> ExitCode {
     }
 }
 
-/// The folder given on the command line, or the remembered one, or `notes` next to the program.
+/// The folder given on the command line, or the remembered one, or the default one.
 fn notes_dir(given: Option<PathBuf>, folders: &FolderConfig) -> PathBuf {
     match given {
         Some(dir) => std::path::absolute(&dir).unwrap_or(dir),
@@ -65,6 +65,8 @@ fn window(notes: Option<PathBuf>) -> ExitCode {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("syspad")
+            // Desktops use it to find syspad.desktop and its icon.
+            .with_app_id("syspad")
             .with_icon(icon)
             .with_inner_size([1000.0, 700.0]),
         ..Default::default()

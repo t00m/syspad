@@ -1624,7 +1624,7 @@ fn another_notes_folder_is_used_and_remembered() {
     }
     two_notes(&a);
     fs::write(b.join("20261203_110000-ccc.md"), "CHARLIE").unwrap();
-    let folders = FolderConfig::new(tmp.path().to_path_buf(), None);
+    let folders = FolderConfig::portable(tmp.path().to_path_buf(), None);
     let mut h = harness(&a);
     h.state_mut().folders = Some(folders.clone());
     open_note(&mut h, "ALPHA");
@@ -1650,7 +1650,7 @@ fn another_notes_folder_is_used_and_remembered() {
 fn missing_notes_folder_is_reported() {
     use crate::folder::FolderConfig;
     let tmp = tempfile::tempdir().unwrap();
-    let folders = FolderConfig::new(tmp.path().to_path_buf(), None);
+    let folders = FolderConfig::portable(tmp.path().to_path_buf(), None);
     let app = SyspadApp::with_folders(tmp.path().join("usb"), folders.clone());
     assert!(app.status.unwrap().contains("does not exist yet"));
     assert_eq!(SyspadApp::with_folders(folders.default_dir(), folders).status, None);

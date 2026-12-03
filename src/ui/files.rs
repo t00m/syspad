@@ -222,7 +222,7 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
                 }
             }
             if let Some(dir) = default_dir.filter(|_| d.kind == Kind::Folder)
-                && ui.button("Default folder").on_hover_text("The notes folder next to the program").clicked()
+                && ui.button("Default folder").on_hover_text("Where syspad keeps notes if you choose nothing").clicked()
             {
                 d.path = dir.display().to_string();
                 d.error = None;
