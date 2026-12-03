@@ -44,7 +44,8 @@ pub struct SyspadApp {
     focus_picker: bool,
     allow_close: bool,
     sidebar: sidebar::SidebarState,
-    pending_delete: Option<NoteMeta>,
+    /// Notes to confirm a move to the trash for.
+    pending_delete: Vec<NoteMeta>,
     index: SearchIndex,
     index_gen: u64,
     show_help: bool,
@@ -111,7 +112,7 @@ impl SyspadApp {
             focus_picker: false,
             allow_close: false,
             sidebar: sidebar::SidebarState::default(),
-            pending_delete: None,
+            pending_delete: Vec::new(),
             index: SearchIndex::default(),
             index_gen: 0,
             show_help: false,
@@ -321,7 +322,7 @@ impl SyspadApp {
 
     /// Saves after a pause in typing, or as soon as another project is chosen.
     fn autosave(&mut self, ctx: &egui::Context) {
-        if self.allow_close || self.conflict || self.session.pending.is_some() || self.pending_delete.is_some() {
+        if self.allow_close || self.conflict || self.session.pending.is_some() || !self.pending_delete.is_empty() {
             return;
         }
         self.sync_project();
@@ -364,6 +365,12 @@ impl SyspadApp {
         self.picker = picker_for(&self.session.project);
         let new = self.session.meta.as_ref().map(|m| m.path.clone());
         self.list_saved_note(old.as_ref());
+        if let (Some(old), Some(new)) = (&old, &new) {
+            self.sidebar.selection.renamed(old, new);
+            if let Some(path) = self.files.iter_mut().flat_map(|f| &mut f.notes).find(|p| *p == old) {
+                path.clone_from(new);
+            }
+        }
         let name = new.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
         self.status = name.map(|n| format!("Saved {n}"));
         if let (Some(old), Some(new)) = (&old, &new)
@@ -388,21 +395,38 @@ impl SyspadApp {
         self.session.meta.as_ref().is_some_and(|m| m.path == meta.path)
     }
 
-    /// Moves a note to the trash and closes its tab.
-    fn delete(&mut self, meta: NoteMeta) {
-        let name = meta.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        match self.store.trash(&meta.path) {
-            Ok(_) => {
-                if let Err(e) = self.bookmarks.remove(&meta.path) {
-                    self.status = Some(format!("Can't update bookmarks: {e}"));
-                }
-                if let Some(i) = self.tab_of(&meta.path) {
-                    self.close_tab(i);
-                }
-                self.status = Some(format!("Moved {name} to the trash"));
-            }
-            Err(e) => self.status = Some(format!("Can't move {name} to the trash: {e}")),
+    /// Marks all these notes, or none of them if all are marked.
+    fn bookmark_all(&mut self, notes: &[NoteMeta]) {
+        let on = !notes.iter().all(|n| self.bookmarks.contains(&n.path));
+        if let Err(e) = self.bookmarks.set(notes.iter().map(|n| n.path.as_path()), on) {
+            self.status = Some(format!("Can't save bookmarks: {e}"));
         }
+    }
+
+    /// Moves notes to the trash and closes their tabs. A note that fails doesn't stop the others.
+    fn delete(&mut self, notes: Vec<NoteMeta>) {
+        let (mut moved, mut errors) = (Vec::new(), Vec::new());
+        for meta in notes {
+            let name = meta.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            match self.store.trash(&meta.path) {
+                Ok(_) => {
+                    if let Some(i) = self.tab_of(&meta.path) {
+                        self.close_tab(i);
+                    }
+                    moved.push((name, meta.path));
+                }
+                Err(e) => errors.push(format!("Can't move {name} to the trash: {e}")),
+            }
+        }
+        if let Err(e) = self.bookmarks.set(moved.iter().map(|(_, p)| p.as_path()), false) {
+            errors.push(format!("Can't update bookmarks: {e}"));
+        }
+        let done = match moved.as_slice() {
+            [] => None,
+            [(name, _)] if errors.is_empty() => Some(format!("Moved {name} to the trash")),
+            _ => Some(format!("Moved {} to the trash", count_notes(moved.len()))),
+        };
+        self.status = Some(done.into_iter().chain(errors).collect::<Vec<_>>().join(". "));
         self.rescan();
     }
 
@@ -501,6 +525,11 @@ impl SyspadApp {
         }
         if escape {
             self.close_find();
+        } else if !self.sidebar.selection.paths.is_empty()
+            && !egui::Popup::is_any_open(ctx)
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.sidebar.selection.paths.clear();
         }
         if find {
             self.sidebar.tab = sidebar::Tab::Notes;
@@ -542,7 +571,7 @@ impl eframe::App for SyspadApp {
         ctx.add_plugin(preview::MarkdownCopy);
         self.setup_style(&ctx);
         self.handle_close(&ctx);
-        let asking = self.session.pending.is_some() || self.conflict || self.pending_delete.is_some();
+        let asking = self.session.pending.is_some() || self.conflict || !self.pending_delete.is_empty();
         let dialog = self.show_help || self.files.is_some() || self.template.is_some() || self.template_delete.is_some();
         if !asking && !dialog {
             self.shortcuts(&ctx);
@@ -568,6 +597,10 @@ impl eframe::App for SyspadApp {
         templates::show(self, &ctx);
         self.autosave(&ctx);
     }
+}
+
+fn count_notes(n: usize) -> String {
+    if n == 1 { "1 note".into() } else { format!("{n} notes") }
 }
 
 /// Current local time without fractions of a second.

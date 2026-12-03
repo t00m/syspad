@@ -1,4 +1,4 @@
-//! Dialogs for backup, restore and the notes folder.
+//! Dialogs for backup, restore, export and the notes folder.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
@@ -14,11 +14,14 @@ pub(super) enum Kind {
     Backup,
     Restore,
     Folder,
+    Export,
 }
 
 pub(super) struct FilesDialog {
     pub kind: Kind,
     pub path: String,
+    /// Notes to export.
+    pub notes: Vec<PathBuf>,
     /// The path the system dialog returned. It already asked about replacing the file.
     picked: Option<String>,
     error: Option<String>,
@@ -29,6 +32,7 @@ pub(super) struct FilesDialog {
 #[derive(Clone, Copy)]
 enum Browse {
     SaveZip,
+    SaveNote,
     OpenZip,
     Folder,
 }
@@ -61,15 +65,27 @@ fn browse(what: Browse, start: &str, ctx: &egui::Context) -> Receiver<Option<Pat
         let picked = match what {
             Browse::Folder => dialog.pick_folder(),
             Browse::OpenZip => zip(dialog).pick_file(),
-            Browse::SaveZip => {
+            Browse::SaveZip | Browse::SaveNote => {
                 let name = start.as_ref().and_then(|p| p.file_name()).unwrap_or_default().to_string_lossy();
-                zip(dialog).set_file_name(name).save_file()
+                let dialog = if let Browse::SaveZip = what { zip(dialog) } else { dialog.add_filter("Markdown file", &["md"]) };
+                dialog.set_file_name(name).save_file()
             }
         };
         let _ = tx.send(picked);
         ctx.request_repaint();
     });
     rx
+}
+
+/// Adds the extension if it is missing. True if the path is as it was.
+fn with_extension(path: PathBuf, ext: &str) -> (PathBuf, bool) {
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)) {
+        return (path, true);
+    }
+    let mut name = path.into_os_string();
+    name.push(".");
+    name.push(ext);
+    (PathBuf::from(name), false)
 }
 
 impl SyspadApp {
@@ -79,29 +95,53 @@ impl SyspadApp {
             Kind::Backup => dir.parent().unwrap_or(dir).join(backup::default_name(super::now())).display().to_string(),
             Kind::Restore => String::new(),
             Kind::Folder => dir.display().to_string(),
+            Kind::Export => String::new(),
         };
-        self.files = Some(FilesDialog { kind, path, picked: None, error: None, browse: None });
+        self.files = Some(FilesDialog { kind, path, notes: Vec::new(), picked: None, error: None, browse: None });
+    }
+
+    /// Asks where to export notes to.
+    pub(super) fn open_export(&mut self, notes: Vec<PathBuf>) {
+        let name = match notes.as_slice() {
+            [note] => note.file_name().unwrap_or_default().into(),
+            _ => PathBuf::from(backup::export_name(super::now())),
+        };
+        let dir = self.store.dir();
+        let path = dir.parent().unwrap_or(dir).join(name).display().to_string();
+        self.files = Some(FilesDialog { kind: Kind::Export, path, notes, picked: None, error: None, browse: None });
+    }
+
+    /// Saves the open note before its file is copied.
+    fn save_before_copy(&mut self) -> Result<(), String> {
+        // An emptied note can't be saved; its file still holds the last text.
+        if !self.session.text.trim().is_empty() && !self.save_before_leaving() {
+            // An outside change is asked about in its own dialog.
+            let why = self.status.clone().unwrap_or_default();
+            return Err(format!("The open note is not saved yet. {why}"));
+        }
+        Ok(())
     }
 
     /// Does what the dialog is for. The error is shown in the dialog.
     fn run_files(&mut self, kind: Kind, path: PathBuf, replace: bool, ctx: &egui::Context) -> Result<(), String> {
         match kind {
             Kind::Backup => {
-                // An emptied note can't be saved; its file still holds the last text.
-                if !self.session.text.trim().is_empty() && !self.save_before_leaving() {
-                    // An outside change is asked about in its own dialog.
-                    let why = self.status.clone().unwrap_or_default();
-                    return Err(format!("The open note is not saved yet. {why}"));
-                }
-                let is_zip = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
-                let mut name = path.into_os_string();
-                if !is_zip {
-                    name.push(".zip");
-                }
-                let path = PathBuf::from(name);
-                let n = backup::backup(self.store.dir(), &path, replace && is_zip).map_err(|e| format!("Can't back up: {e}"))?;
+                self.save_before_copy()?;
+                let (path, same) = with_extension(path, "zip");
+                let n = backup::backup(self.store.dir(), &path, replace && same).map_err(|e| format!("Can't back up: {e}"))?;
                 let files = if n == 1 { "file" } else { "files" };
                 self.status = Some(format!("Backed up {n} {files} to {}", path.display()));
+            }
+            Kind::Export => {
+                let notes = |app: &Self| app.files.as_ref().map(|f| f.notes.clone()).unwrap_or_default();
+                if self.session.meta.as_ref().is_some_and(|m| notes(self).contains(&m.path)) {
+                    self.save_before_copy()?;
+                }
+                // Read again: the save may have renamed a note.
+                let notes = notes(self);
+                let (path, same) = with_extension(path, if notes.len() == 1 { "md" } else { "zip" });
+                backup::export(&notes, &path, replace && same).map_err(|e| format!("Can't export: {e}"))?;
+                self.status = Some(format!("Exported {} to {}", super::count_notes(notes.len()), path.display()));
             }
             Kind::Restore => {
                 let result = backup::restore(self.store.dir(), &path);
@@ -153,6 +193,8 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
             "syspad reads and saves notes here, now and in future sessions. Your notes are not moved.",
             "Use this folder",
         ),
+        Kind::Export if d.notes.len() == 1 => ("Export note", "Saves a copy of the note as a Markdown file.", "Export"),
+        Kind::Export => ("Export notes", "Saves a copy of the selected notes to a zip file.", "Export"),
     };
     let (mut go, mut cancel) = (false, false);
     let modal = egui::Modal::new(egui::Id::unique("files")).show(ctx, |ui| {
@@ -171,6 +213,8 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
                 Kind::Backup => &[("Browse…", Browse::SaveZip)],
                 Kind::Restore => &[("Choose zip…", Browse::OpenZip), ("Choose folder…", Browse::Folder)],
                 Kind::Folder => &[("Browse…", Browse::Folder)],
+                Kind::Export if d.notes.len() == 1 => &[("Browse…", Browse::SaveNote)],
+                Kind::Export => &[("Browse…", Browse::SaveZip)],
             };
             for (label, what) in choices {
                 if ui.add_enabled(d.browse.is_none(), egui::Button::new(*label)).clicked() {

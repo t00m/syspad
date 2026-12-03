@@ -70,18 +70,35 @@ The left panel has three views.
 - **Project**: All, or one project. The list shows how many notes each project has.
 - **Period**: All, Year, Month, Week (Monday to Sunday) or Day. Use `<` and `>` to step to the previous or next period. For Month, Week and Day a calendar shows; days with notes are underlined, and a click shows that day (or its week, in week view).
 
-**Bookmarks** lists the notes you bookmarked, newest first.
+**Bookmarks** lists the notes you bookmarked, newest first. They have a ★ in every list.
 
 **Templates** lists the texts a new note can start with. See below.
 
 Each row shows the time, the project in blue, then the title. Click a row to open the note in a tab. Change its project to rename the file.
 
 - ➕ starts a new note.
-- ☆ bookmarks a note; ★ removes the bookmark. Bookmarks are kept in `notes/.bookmarks`.
-- ✏ opens a note for editing and leaves the preview.
-- 🗑 moves a note to `notes/.trash` after you confirm. Restore it with your file manager.
 
 The left panel takes at most a third of the window.
+
+### Actions on a note
+
+Click a note to open it. The ••• button, or a right click on the note, opens a menu with all actions: **Open**, **Edit**, **Bookmark**, **Export…** and **Move to trash**.
+
+- **Edit** opens the note and leaves the preview.
+- **Bookmark** marks the note; **Remove bookmark** takes the mark away. Bookmarks are kept in `notes/.bookmarks`.
+- **Move to trash** moves the note to `notes/.trash` after you confirm. Restore it with your file manager.
+
+### Select several notes
+
+- Ctrl+click adds a note to the selection or takes it out.
+- Shift+click selects all notes from the last one you clicked. Ctrl+Shift+click adds them to the selection.
+- **Clear**, Esc or a click on a note ends the selection.
+
+The buttons below the list act on all selected notes: **Export…**, **Bookmark** and **Move to trash**. The ••• menu always acts on its own note only. Notes that a search or filter hides leave the selection.
+
+### Export
+
+One note is saved as a `.md` file, several notes as a zip file. **☰ > Restore…** can read that zip. An existing file is replaced only if you chose it in the system file dialog. On Linux, only you can read the exported file.
 
 ## Templates
 
@@ -159,7 +176,8 @@ Ctrl+P shows the note as Markdown. Text you copy from the preview goes to the cl
 | Ctrl+F | Search notes, with the old query selected |
 | Ctrl+G | Find in this note |
 | F3, Shift+F3 | Next or previous match |
-| Esc | Close the find bar |
+| Ctrl+click, Shift+click | Select notes in the list |
+| Esc | Close the find bar, or clear the selection |
 | F5 | Rescan the notes folder |
 
 ## Build from source

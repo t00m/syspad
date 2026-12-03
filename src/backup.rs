@@ -19,6 +19,10 @@ pub fn default_name(now: NaiveDateTime) -> String {
     format!("syspad-backup-{}.zip", format_timestamp(now))
 }
 
+pub fn export_name(now: NaiveDateTime) -> String {
+    format!("syspad-export-{}.zip", format_timestamp(now))
+}
+
 /// What a restore did.
 #[derive(Debug, Default, PartialEq)]
 pub struct Restored {
@@ -78,6 +82,45 @@ fn files(dir: &Path) -> io::Result<Vec<(String, PathBuf)>> {
     Ok(found)
 }
 
+/// Opens a new file that only the owner may read, because notes can hold secrets.
+fn private_file(path: &Path) -> io::Result<File> {
+    let mut open = File::options();
+    open.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    open.open(path)
+}
+
+/// Writes to a temporary file first, so a failure never leaves half a file.
+/// An existing file is replaced only if `replace` is set.
+fn write_target(target: &Path, replace: bool, write: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+    let name = target.file_name().ok_or_else(|| io::Error::other("the path needs a file name"))?;
+    if target.is_dir() || (target.exists() && !replace) {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{} already exists", target.display())));
+    }
+    let tmp = target.with_file_name(format!(".{}.tmp", name.to_string_lossy()));
+    write(&tmp).and_then(|()| fs::rename(&tmp, target)).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })
+}
+
+/// Copies one note to a file, or several notes to a zip file. A missing note fails the whole export.
+pub fn export(notes: &[PathBuf], target: &Path, replace: bool) -> io::Result<()> {
+    write_target(target, replace, |tmp| match notes {
+        [] => Err(io::Error::other("there are no notes to export")),
+        [note] => {
+            let bytes = fs::read(note).map_err(|e| context(e, note))?;
+            let mut file = private_file(tmp)?;
+            file.write_all(&bytes)?;
+            file.sync_all()
+        }
+        _ => {
+            let name = |p: &PathBuf| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            write_zip(tmp, &notes.iter().map(|p| (name(p), p.clone())).collect::<Vec<_>>())
+        }
+    })
+}
+
 /// Writes all notes, templates and bookmarks to a zip file. Returns how many notes and templates it holds.
 /// An existing file is replaced only if `replace` is set.
 pub fn backup(notes_dir: &Path, target: &Path, replace: bool) -> io::Result<usize> {
@@ -86,24 +129,12 @@ pub fn backup(notes_dir: &Path, target: &Path, replace: bool) -> io::Result<usiz
     if count == 0 {
         return Err(io::Error::other("there are no notes to back up"));
     }
-    let name = target.file_name().ok_or_else(|| io::Error::other("the backup needs a file name"))?;
-    if target.is_dir() || (target.exists() && !replace) {
-        return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{} already exists", target.display())));
-    }
-    let tmp = target.with_file_name(format!(".{}.tmp", name.to_string_lossy()));
-    write_zip(&tmp, &files).and_then(|()| fs::rename(&tmp, target)).inspect_err(|_| {
-        let _ = fs::remove_file(&tmp);
-    })?;
+    write_target(target, replace, |tmp| write_zip(tmp, &files))?;
     Ok(count)
 }
 
 fn write_zip(file: &Path, files: &[(String, PathBuf)]) -> io::Result<()> {
-    let mut open = File::options();
-    open.write(true).create(true).truncate(true);
-    // Notes can hold secrets, so only the owner may read the backup.
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
-    let mut zip = ZipWriter::new(open.open(file)?);
+    let mut zip = ZipWriter::new(private_file(file)?);
     for (name, path) in files {
         let bytes = fs::read(path).map_err(|e| context(e, path))?;
         let time = fs::metadata(path).and_then(|m| m.modified()).ok().and_then(zip_time).unwrap_or_default();
@@ -324,6 +355,19 @@ mod tests {
         assert_eq!(restore(&tmp.path().join("b"), &zip).unwrap().added, 4);
         // No temp file stays behind.
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn export_of_a_missing_note_writes_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (note, out) = (tmp.path().join("a.md"), tmp.path().join("out"));
+        fs::write(&note, "a").unwrap();
+        fs::create_dir(&out).unwrap();
+        let gone = tmp.path().join("gone.md");
+        assert!(export(&[note, gone.clone()], &out.join("x.zip"), false).unwrap_err().to_string().contains("gone.md"));
+        assert!(export(&[gone], &out.join("x.md"), false).is_err());
+        assert!(export(&[], &out.join("x.zip"), false).is_err());
+        assert_eq!(fs::read_dir(&out).unwrap().count(), 0);
     }
 
     #[test]

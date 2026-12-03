@@ -97,16 +97,32 @@ pub(super) fn show_conflict(app: &mut SyspadApp, ctx: &egui::Context) {
     }
 }
 
-/// Confirms moving a note to the trash.
+/// Most file names the delete dialog lists.
+const MAX_NAMES: usize = 10;
+
+/// Confirms moving notes to the trash.
 pub(super) fn show_delete(app: &mut SyspadApp, ctx: &egui::Context) {
-    let Some(meta) = app.pending_delete.clone() else { return };
-    let name = meta.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let unsaved = app.is_open(&meta) && app.session.is_dirty();
+    if app.pending_delete.is_empty() {
+        return;
+    }
+    let notes = &app.pending_delete;
+    let names: Vec<_> = notes.iter().map(|n| n.path.file_name().unwrap_or_default().to_string_lossy()).collect();
+    let unsaved = app.session.is_dirty() && notes.iter().any(|n| app.is_open(n));
     let mut confirmed = None;
     egui::Modal::new(egui::Id::unique("delete")).show(ctx, |ui| {
-        ui.label(format!("Move {name} to the trash? You can restore it from .trash in the notes folder."));
+        if let [name] = names.as_slice() {
+            ui.label(format!("Move {name} to the trash? You can restore it from .trash in the notes folder."));
+        } else {
+            ui.label(format!("Move {} notes to the trash? You can restore them from .trash in the notes folder.", names.len()));
+            for name in names.iter().take(MAX_NAMES) {
+                ui.weak(name.as_ref());
+            }
+            if names.len() > MAX_NAMES {
+                ui.weak(format!("and {} more", names.len() - MAX_NAMES));
+            }
+        }
         if unsaved {
-            ui.label("Unsaved changes to this note will be lost.");
+            ui.label(if names.len() == 1 { "Unsaved changes to this note will be lost." } else { "Unsaved changes to the open note will be lost." });
         }
         ui.horizontal(|ui| {
             if ui.button("Move to trash").clicked() {
@@ -117,13 +133,11 @@ pub(super) fn show_delete(app: &mut SyspadApp, ctx: &egui::Context) {
             }
         });
     });
-    match confirmed {
-        Some(true) => {
-            app.pending_delete = None;
-            app.delete(meta);
+    if let Some(yes) = confirmed {
+        let notes = std::mem::take(&mut app.pending_delete);
+        if yes {
+            app.delete(notes);
         }
-        Some(false) => app.pending_delete = None,
-        None => {}
     }
 }
 

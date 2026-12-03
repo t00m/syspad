@@ -1,9 +1,13 @@
 //! Left panel: New button, the Notes view (search, project, period, calendar) and Bookmarks.
 
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
 use chrono::{Datelike, Local, NaiveDate};
 use eframe::egui;
 
 use super::{files, templates, SyspadApp};
+use crate::bookmarks::Bookmarks;
 use crate::query::{month_grid, Period};
 use crate::search::SearchCache;
 use crate::session::Action;
@@ -23,6 +27,15 @@ pub(super) struct SidebarState {
     pub period: Period,
     pub focus_search: bool,
     pub cache: SearchCache,
+    pub selection: Selection,
+}
+
+/// Selected rows of the note list. Only notes the list shows can be selected.
+#[derive(Default)]
+pub(super) struct Selection {
+    pub paths: BTreeSet<PathBuf>,
+    /// Last row clicked, where a Shift+click range starts.
+    anchor: Option<PathBuf>,
 }
 
 impl Default for SidebarState {
@@ -34,7 +47,38 @@ impl Default for SidebarState {
             period: Period::All,
             focus_search: false,
             cache: SearchCache::default(),
+            selection: Selection::default(),
         }
+    }
+}
+
+impl Selection {
+    /// Follows a note whose file got another name.
+    pub fn renamed(&mut self, old: &Path, new: &Path) {
+        if self.paths.remove(old) {
+            self.paths.insert(new.to_path_buf());
+        }
+        if self.anchor.as_deref() == Some(old) {
+            self.anchor = Some(new.to_path_buf());
+        }
+    }
+
+    /// Ctrl+click adds or removes a row. Shift+click takes the rows since the last click, Ctrl+Shift+click adds them.
+    fn select(&mut self, list: &[(&NoteMeta, &str)], path: &Path, modifiers: egui::Modifiers) {
+        let row = |p: &Path| list.iter().position(|(n, _)| n.path == p);
+        if modifiers.shift {
+            if !modifiers.command {
+                self.paths.clear();
+            }
+            let Some(end) = row(path) else { return };
+            let start = self.anchor.as_deref().and_then(row).unwrap_or(end);
+            self.paths.extend(list[start.min(end)..=start.max(end)].iter().map(|(n, _)| n.path.clone()));
+            return;
+        }
+        if !self.paths.remove(path) {
+            self.paths.insert(path.to_path_buf());
+        }
+        self.anchor = Some(path.to_path_buf());
     }
 }
 
@@ -44,6 +88,7 @@ pub(super) enum RowAction {
     Edit(NoteMeta),
     Delete(NoteMeta),
     Bookmark(NoteMeta),
+    Export(NoteMeta),
 }
 
 const TIME_FORMAT: &str = "%Y-%m-%d %H:%M";
@@ -75,6 +120,10 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         .on_hover_text("Backup, restore and notes folder");
     });
     ui.separator();
+    if app.sidebar.tab == Tab::Templates {
+        app.sidebar.selection.paths.clear();
+    }
+    selection_bar(app, ui);
     let action = match app.sidebar.tab {
         Tab::Notes => notes(app, ui),
         Tab::Bookmarks => bookmarks(app, ui),
@@ -86,16 +135,52 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     // Only the Notes view has a search; its results open at the match.
     let query = if app.sidebar.tab == Tab::Notes { app.sidebar.query.clone() } else { String::new() };
     match action {
-        Some(RowAction::Open(meta)) => app.request(Action::Open { meta, edit: false, query }, &ctx),
+        Some(RowAction::Open(meta)) => {
+            app.sidebar.selection = Selection { paths: BTreeSet::new(), anchor: Some(meta.path.clone()) };
+            app.request(Action::Open { meta, edit: false, query }, &ctx);
+        }
         Some(RowAction::Edit(meta)) if app.is_open(&meta) => {
             app.preview = false;
             app.show_match(&query, &ctx);
         }
         Some(RowAction::Edit(meta)) => app.request(Action::Open { meta, edit: true, query }, &ctx),
-        Some(RowAction::Delete(meta)) => app.pending_delete = Some(meta),
+        Some(RowAction::Delete(meta)) => app.pending_delete = vec![meta],
         Some(RowAction::Bookmark(meta)) => app.toggle_bookmark(&meta),
+        Some(RowAction::Export(meta)) => app.open_export(vec![meta.path]),
         None => {}
     }
+}
+
+/// Actions for the selected notes. It sits below the list, so rows don't move when it shows up.
+fn selection_bar(app: &mut SyspadApp, ui: &mut egui::Ui) {
+    if app.sidebar.selection.paths.is_empty() {
+        return;
+    }
+    let notes: Vec<NoteMeta> = app.notes.iter().filter(|n| app.sidebar.selection.paths.contains(&n.path)).cloned().collect();
+    egui::Panel::bottom("selection").resizable(false).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(format!("{} selected", notes.len()));
+            if ui.button("Clear").on_hover_text("Esc").clicked() {
+                app.sidebar.selection.paths.clear();
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Export…").clicked() {
+                app.open_export(notes.iter().map(|n| n.path.clone()).collect());
+            }
+            let marked = notes.iter().all(|n| app.bookmarks.contains(&n.path));
+            if ui.button(bookmark_label(marked)).clicked() {
+                app.bookmark_all(&notes);
+            }
+            if ui.button("Move to trash").clicked() {
+                app.pending_delete = notes.clone();
+            }
+        });
+    });
+}
+
+fn bookmark_label(marked: bool) -> &'static str {
+    if marked { "Remove bookmark" } else { "Bookmark" }
 }
 
 /// Search box, project and period filters, a calendar for short periods, then the notes.
@@ -137,7 +222,7 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     let found = s.cache.rows(&app.index, app.index_gen, &s.query, s.project.as_deref(), s.period);
     note_count(ui, found.len());
     let rows: Vec<_> = found.iter().map(|(m, line)| (m, line.as_str())).collect();
-    note_list(ui, &rows, &app.bookmarks)
+    note_list(ui, &rows, &app.bookmarks, &mut s.selection)
 }
 
 /// Bookmarked notes, newest first.
@@ -146,7 +231,7 @@ fn bookmarks(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     list.sort_by_key(|n| std::cmp::Reverse(n.timestamp));
     note_count(ui, list.len());
     let rows: Vec<_> = list.iter().map(|n| (*n, n.title.as_str())).collect();
-    note_list(ui, &rows, &app.bookmarks)
+    note_list(ui, &rows, &app.bookmarks, &mut app.sidebar.selection)
 }
 
 fn period_kind(p: Period) -> &'static str {
@@ -242,12 +327,20 @@ fn note_count(ui: &mut egui::Ui, n: usize) {
     }
 }
 
-/// Row text: weak timestamp, the project as a tinted chip, then the title.
-fn row_text(ui: &egui::Ui, meta: &NoteMeta, text: &str) -> egui::text::LayoutJob {
+/// Row text: a star if bookmarked, weak timestamp, the project as a tinted chip, then the title.
+fn row_text(ui: &egui::Ui, meta: &NoteMeta, text: &str, marked: bool, selected: bool) -> egui::text::LayoutJob {
     let font = egui::TextStyle::Body.resolve(ui.style());
     let visuals = ui.visuals();
+    // Weak text can't be read on the color of a selected row.
+    let (weak, normal) = match selected {
+        true => (visuals.selection.stroke.color, visuals.selection.stroke.color),
+        false => (visuals.weak_text_color(), visuals.text_color()),
+    };
     let mut job = egui::text::LayoutJob::default();
-    let time = egui::TextFormat::simple(font.clone(), visuals.weak_text_color());
+    let time = egui::TextFormat::simple(font.clone(), weak);
+    if marked {
+        job.append("★ ", 0.0, egui::TextFormat::simple(font.clone(), normal));
+    }
     job.append(&meta.timestamp.format(TIME_FORMAT).to_string(), 0.0, time);
     // A tinted chip in both themes, so the project never reads as part of the title.
     let chip = egui::TextFormat {
@@ -255,7 +348,7 @@ fn row_text(ui: &egui::Ui, meta: &NoteMeta, text: &str) -> egui::text::LayoutJob
         ..egui::TextFormat::simple(font.clone(), visuals.strong_text_color())
     };
     job.append(&format!(" {} ", meta.project), 6.0, chip);
-    job.append(text, 6.0, egui::TextFormat::simple(font, visuals.text_color()));
+    job.append(text, 6.0, egui::TextFormat::simple(font, normal));
     job
 }
 
@@ -264,12 +357,33 @@ pub(super) fn icon(ui: &mut egui::Ui, glyph: &str) -> egui::Response {
     ui.add(egui::Button::new(glyph).small().frame(false))
 }
 
-/// One row per note with Bookmark, Edit and Delete icons; returns what the user clicked.
+/// Everything that can be done with one note.
+fn note_menu(ui: &mut egui::Ui, note: &NoteMeta, marked: bool, clicked: &mut Option<RowAction>) {
+    let mut item = |label: &str, action: fn(NoteMeta) -> RowAction| {
+        if ui.button(label).clicked() {
+            *clicked = Some(action(note.clone()));
+            ui.close();
+        }
+    };
+    item("Open", RowAction::Open);
+    item("Edit", RowAction::Edit);
+    item(bookmark_label(marked), RowAction::Bookmark);
+    item("Export…", RowAction::Export);
+    item("Move to trash", RowAction::Delete);
+}
+
+/// One row per note with a menu. Updates the selection; returns any other action.
 fn note_list(
     ui: &mut egui::Ui,
     list: &[(&NoteMeta, &str)],
-    bookmarks: &crate::bookmarks::Bookmarks,
+    bookmarks: &Bookmarks,
+    selection: &mut Selection,
 ) -> Option<RowAction> {
+    if !selection.paths.is_empty() {
+        // Drop notes a filter hides, so no action reaches a note that is not on screen.
+        let shown: BTreeSet<&Path> = list.iter().map(|(n, _)| n.path.as_path()).collect();
+        selection.paths.retain(|p| shown.contains(p.as_path()));
+    }
     if list.is_empty() {
         ui.weak("No notes");
         return None;
@@ -279,23 +393,26 @@ fn note_list(
     // Only the rows in view are laid out, so long lists stay fast.
     egui::ScrollArea::vertical().id_salt("note-list").show_rows(ui, row_height, list.len(), |ui, range| {
         for (n, text) in &list[range] {
-            ui.horizontal(|ui| {
-                let marked = bookmarks.contains(&n.path);
-                let (star, hint) = if marked { ("★", "Remove bookmark") } else { ("☆", "Bookmark") };
-                if icon(ui, star).on_hover_text(hint).clicked() {
-                    clicked = Some(RowAction::Bookmark((*n).clone()));
+            let marked = bookmarks.contains(&n.path);
+            let row = |ui: &mut egui::Ui| {
+                let dots = egui::Button::new("•••").small().frame(false);
+                egui::containers::menu::MenuButton::from_button(dots).ui(ui, |ui| note_menu(ui, n, marked, &mut clicked));
+                let selected = selection.paths.contains(&n.path);
+                let label = row_text(ui, n, text, marked, selected);
+                let resp = ui.add(egui::Button::selectable(selected, label).truncate());
+                resp.context_menu(|ui| note_menu(ui, n, marked, &mut clicked));
+                if resp.clicked() {
+                    let modifiers = ui.input(|i| i.modifiers);
+                    if modifiers.command || modifiers.shift {
+                        selection.select(list, &n.path, modifiers);
+                    } else {
+                        clicked = Some(RowAction::Open((*n).clone()));
+                    }
                 }
-                if icon(ui, "✏").on_hover_text("Edit").clicked() {
-                    clicked = Some(RowAction::Edit((*n).clone()));
-                }
-                if icon(ui, "🗑").on_hover_text("Move to trash").clicked() {
-                    clicked = Some(RowAction::Delete((*n).clone()));
-                }
-                let label = row_text(ui, n, text);
-                if ui.add(egui::Button::selectable(false, label).truncate()).clicked() {
-                    clicked = Some(RowAction::Open((*n).clone()));
-                }
-            });
+            };
+            // The id comes from the file, so an open menu stays with its note when rows move.
+            let id = egui::Id::unique(("note-row", &n.path));
+            ui.scope_builder(egui::UiBuilder::new().scope_id(id), |ui| ui.horizontal(row));
         }
     });
     clicked
