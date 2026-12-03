@@ -22,6 +22,10 @@ add() {
     fi
 }
 
+# Debian 11 is out of support: its security updates are not on the normal server any more.
+if grep -qs '^VERSION_CODENAME=bullseye' /etc/os-release; then
+    sed -i '/security/d' /etc/apt/sources.list
+fi
 if command -v apt-get >/dev/null; then apt-get -qq update; fi
 if [[ $file == *.AppImage ]]; then
     # An AppImage uses the graphics libraries of the desktop.
