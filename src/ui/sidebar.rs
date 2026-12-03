@@ -52,6 +52,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     // Wraps so a narrow panel never grows past its maximum width.
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
         if ui.button("➕").on_hover_text("New note").clicked() {
             app.request(Action::New, &ctx);
         }

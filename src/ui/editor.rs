@@ -36,12 +36,12 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             if ui.button("Copy").on_hover_text("Copy the selection, or the whole note").clicked() {
                 copy(app, &ctx);
             }
-            if ui.button("🔍").on_hover_text("Find in this note (Ctrl+G)").clicked() {
-                app.open_find();
-            }
             let paste_button = egui::Button::new("Paste");
             if ui.add_enabled(!app.preview, paste_button).on_hover_text("Paste at the cursor").clicked() {
                 paste(app, &ctx);
+            }
+            if ui.button("🔍").on_hover_text("Find in this note (Ctrl+G)").clicked() {
+                app.open_find();
             }
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
