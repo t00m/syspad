@@ -1,7 +1,127 @@
 //! Files from outside the notes folder, saved as new notes.
 
 use std::borrow::Cow;
-use std::path::Path;
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+
+use chrono::NaiveDateTime;
+
+use crate::naming::sanitize_project;
+use crate::store::{NoteMeta, NoteStore};
+
+/// Largest file imported, 5 MB.
+pub const LIMIT: u64 = 5 * 1024 * 1024;
+
+/// One line about one file: a problem, or a warning when `failed` is false.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Report {
+    pub line: String,
+    pub failed: bool,
+}
+
+/// What an import did: the notes saved, in order, and the reports.
+#[derive(Debug, Default)]
+pub struct Outcome {
+    pub saved: Vec<NoteMeta>,
+    pub reports: Vec<Report>,
+}
+
+impl Outcome {
+    /// 1 if any file was not imported.
+    pub fn exit_code(&self) -> u8 {
+        u8::from(self.reports.iter().any(|r| r.failed))
+    }
+
+    /// The path of each new note, one per line.
+    pub fn stdout(&self) -> String {
+        self.saved.iter().map(|m| format!("{}\n", m.path.display())).collect()
+    }
+
+    /// Each report, one per line.
+    pub fn stderr(&self) -> String {
+        self.reports.iter().map(|r| format!("syspad: {}\n", r.line)).collect()
+    }
+}
+
+/// How the window starts.
+#[derive(Debug)]
+pub enum Start {
+    Plain,
+    /// Files from the command line, already saved.
+    Imported(Outcome),
+    /// Open the file picker; the notes get this project.
+    Pick(String),
+}
+
+impl Start {
+    /// Exit code when the window closes normally.
+    pub fn exit_code(&self) -> u8 {
+        match self {
+            Start::Imported(out) => out.exit_code(),
+            Start::Plain | Start::Pick(_) => 0,
+        }
+    }
+}
+
+/// The path, joined to `base` if it is relative.
+pub fn absolute(base: &Path, path: &Path) -> PathBuf {
+    base.join(path)
+}
+
+/// Saves each file as a new note, in order.
+pub fn run(store: &NoteStore, now: NaiveDateTime, project: &str, files: &[PathBuf]) -> Outcome {
+    let project = sanitize_project(project);
+    let mut out = Outcome::default();
+    for path in files {
+        let report = |what: String, failed| Report { line: format!("{}: {what}", path.display()), failed };
+        let (text, replaced) = match read(path) {
+            Ok(read) => read,
+            Err(what) => {
+                out.reports.push(report(what, true));
+                continue;
+            }
+        };
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        match store.save_new(now, &project, &note_text(&name, path, &text)) {
+            Ok(meta) => out.saved.push(meta),
+            Err(e) => {
+                out.reports.push(report(format!("can't save to {}: {e}", store.dir().display()), true));
+                continue;
+            }
+        }
+        if replaced {
+            out.reports.push(report("not valid UTF-8, bad bytes replaced".into(), false));
+        }
+    }
+    out
+}
+
+/// Reads a file for import. Err holds what went wrong, without the path.
+pub fn read(path: &Path) -> Result<(String, bool), String> {
+    let cant_read = |e: io::Error| format!("can't read: {e}");
+    let meta = match fs::metadata(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Err("file not found".into()),
+        meta => meta.map_err(cant_read)?,
+    };
+    let too_big = || "larger than 5 MB, not imported".to_string();
+    if meta.is_dir() {
+        return Err("is a folder, not imported".into());
+    }
+    if meta.len() > LIMIT {
+        return Err(too_big());
+    }
+    // One byte past the limit is enough to see that a growing file is too big.
+    let mut bytes = Vec::new();
+    File::open(path).and_then(|f| f.take(LIMIT + 1).read_to_end(&mut bytes)).map_err(cant_read)?;
+    if bytes.len() as u64 > LIMIT {
+        return Err(too_big());
+    }
+    if bytes.contains(&0) {
+        return Err("binary file, not imported".into());
+    }
+    Ok(clean(&bytes))
+}
 
 /// Builds the note: file name as heading, source path, empty line, then the text.
 pub fn note_text(name: &str, source: &Path, text: &str) -> String {
@@ -92,6 +212,7 @@ fn escape_heading(name: &str) -> String {
 mod tests {
     use super::*;
     use crate::markdown::{parse, Block, Span};
+    use crate::store::NoteStore;
 
     fn joined(spans: &[Span]) -> String {
         spans.iter().map(|s| s.text.as_str()).collect()
@@ -225,5 +346,210 @@ mod tests {
     #[test]
     fn bad_utf8_is_replaced() {
         assert_eq!(clean(b"caf\xE9\n"), ("caf\u{fffd}\n".to_string(), true));
+    }
+
+    fn now() -> chrono::NaiveDateTime {
+        chrono::NaiveDate::from_ymd_opt(2026, 12, 3).unwrap().and_hms_opt(10, 0, 0).unwrap()
+    }
+
+    /// A notes folder and a folder for source files.
+    fn setup() -> (tempfile::TempDir, NoteStore, std::path::PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = NoteStore::new(tmp.path().join("notes"));
+        let src = tmp.path().join("src");
+        std::fs::create_dir(&src).unwrap();
+        (tmp, store, src)
+    }
+
+    fn file(dir: &Path, name: &str, bytes: &[u8]) -> std::path::PathBuf {
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    fn notes(store: &NoteStore) -> Vec<std::path::PathBuf> {
+        let Ok(dir) = std::fs::read_dir(store.dir()) else { return Vec::new() };
+        let mut all: Vec<_> = dir.map(|e| e.unwrap().path()).collect();
+        all.sort();
+        all
+    }
+
+    fn lines(out: &Outcome) -> Vec<&str> {
+        out.reports.iter().map(|r| r.line.as_str()).collect()
+    }
+
+    #[test]
+    fn imports_one_file_as_new_note() {
+        let (_tmp, store, src) = setup();
+        let conf = file(&src, "nginx.conf", b"server {}\n");
+        let out = run(&store, now(), "", std::slice::from_ref(&conf));
+        assert_eq!(notes(&store), vec![store.dir().join("20261203_100000-unknown.md")]);
+        assert_eq!(std::fs::read_to_string(&notes(&store)[0]).unwrap(), note_text("nginx.conf", &conf, "server {}\n"));
+        assert_eq!(out.saved.len(), 1);
+        assert!(out.reports.is_empty());
+    }
+
+    #[test]
+    fn imports_each_file_as_its_own_note() {
+        let (_tmp, store, src) = setup();
+        let files = [file(&src, "a.txt", b"a"), file(&src, "b.txt", b"b")];
+        let out = run(&store, now(), "My Infra", &files);
+        let saved: Vec<_> = out.saved.iter().map(|m| m.path.clone()).collect();
+        assert_eq!(saved, notes(&store));
+        assert_eq!(saved.len(), 2);
+        assert!(saved[0].ends_with("20261203_100000-my-infra.md"));
+        assert!(std::fs::read_to_string(&saved[1]).unwrap().starts_with("# b.txt\n"));
+    }
+
+    #[test]
+    fn relative_path_joins_base() {
+        assert_eq!(absolute(Path::new("/tmp/a"), Path::new("x.txt")), Path::new("/tmp/a/x.txt"));
+        assert_eq!(absolute(Path::new("/tmp/a"), Path::new("/etc/hosts")), Path::new("/etc/hosts"));
+    }
+
+    #[test]
+    fn source_file_is_untouched() {
+        let (_tmp, store, src) = setup();
+        let path = file(&src, "x.txt", b"a\r\nb\xff");
+        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(old).unwrap();
+        run(&store, now(), "", std::slice::from_ref(&path));
+        assert_eq!(std::fs::read(&path).unwrap(), b"a\r\nb\xff");
+        assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), old);
+    }
+
+    #[test]
+    fn bad_utf8_is_replaced_and_reported() {
+        let (_tmp, store, src) = setup();
+        let path = file(&src, "latin1.txt", b"caf\xe9\n");
+        let out = run(&store, now(), "", std::slice::from_ref(&path));
+        assert!(std::fs::read_to_string(&out.saved[0].path).unwrap().contains("caf\u{fffd}\n"));
+        assert_eq!(lines(&out), [format!("{}: not valid UTF-8, bad bytes replaced", path.display())]);
+        assert!(!out.reports[0].failed);
+    }
+
+    #[test]
+    fn binary_file_is_refused() {
+        let (_tmp, store, src) = setup();
+        let path = file(&src, "tool.bin", b"ELF\0\x01");
+        let out = run(&store, now(), "", std::slice::from_ref(&path));
+        assert!(notes(&store).is_empty());
+        assert_eq!(lines(&out), [format!("{}: binary file, not imported", path.display())]);
+        assert!(out.reports[0].failed);
+    }
+
+    #[test]
+    fn large_file_is_refused() {
+        let (_tmp, store, src) = setup();
+        let path = file(&src, "big.log", &vec![b'a'; LIMIT as usize + 1]);
+        let out = run(&store, now(), "", std::slice::from_ref(&path));
+        assert!(notes(&store).is_empty());
+        assert_eq!(lines(&out), [format!("{}: larger than 5 MB, not imported", path.display())]);
+    }
+
+    #[test]
+    fn file_at_limit_is_imported() {
+        let (_tmp, store, src) = setup();
+        assert_eq!(LIMIT, 5_242_880);
+        let path = file(&src, "big.log", &vec![b'a'; LIMIT as usize]);
+        let out = run(&store, now(), "", &[path]);
+        assert_eq!(out.saved.len(), 1);
+        assert!(out.reports.is_empty());
+    }
+
+    #[test]
+    fn missing_file_is_reported() {
+        let (_tmp, store, src) = setup();
+        let path = src.join("missing.txt");
+        let out = run(&store, now(), "", std::slice::from_ref(&path));
+        assert!(notes(&store).is_empty());
+        assert_eq!(lines(&out), [format!("{}: file not found", path.display())]);
+        assert!(out.reports[0].failed);
+    }
+
+    #[test]
+    fn folder_is_refused() {
+        let (_tmp, store, src) = setup();
+        let out = run(&store, now(), "", std::slice::from_ref(&src));
+        assert!(notes(&store).is_empty());
+        assert_eq!(lines(&out), [format!("{}: is a folder, not imported", src.display())]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_file_is_reported() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_tmp, store, src) = setup();
+        let path = file(&src, "secret.txt", b"x");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads any file, so there is nothing to check.
+        if std::fs::read(&path).is_ok() {
+            return;
+        }
+        let out = run(&store, now(), "", std::slice::from_ref(&path));
+        assert!(notes(&store).is_empty());
+        assert!(lines(&out)[0].starts_with(&format!("{}: can't read: ", path.display())), "{:?}", lines(&out));
+        assert!(out.reports[0].failed);
+    }
+
+    #[test]
+    fn save_error_is_reported() {
+        let (tmp, _, src) = setup();
+        let blocked = file(tmp.path(), "notes-file", b"not a folder");
+        let store = NoteStore::new(blocked.clone());
+        let path = file(&src, "x.txt", b"x");
+        let out = run(&store, now(), "", std::slice::from_ref(&path));
+        let want = format!("{}: can't save to {}: ", path.display(), blocked.display());
+        assert!(lines(&out)[0].starts_with(&want), "{:?}", lines(&out));
+        assert!(out.reports[0].failed);
+    }
+
+    #[test]
+    fn reports_new_note_path() {
+        let (_tmp, store, src) = setup();
+        let files = [file(&src, "a.txt", b"a"), file(&src, "b.txt", b"b")];
+        let out = run(&store, now(), "", &files);
+        let want: String = out.saved.iter().map(|m| format!("{}\n", m.path.display())).collect();
+        assert_eq!(out.stdout(), want);
+        assert_eq!(out.stdout().lines().count(), 2);
+    }
+
+    #[test]
+    fn reports_go_to_stderr() {
+        let (_tmp, store, src) = setup();
+        let gone = src.join("gone.txt");
+        let latin = file(&src, "latin1.txt", b"\xe9");
+        let out = run(&store, now(), "", &[gone.clone(), latin.clone()]);
+        assert_eq!(
+            out.stderr(),
+            format!(
+                "syspad: {}: file not found\nsyspad: {}: not valid UTF-8, bad bytes replaced\n",
+                gone.display(),
+                latin.display()
+            )
+        );
+        assert_eq!(out.stdout().lines().count(), 1);
+    }
+
+    #[test]
+    fn failed_import_gives_exit_code_1() {
+        let (_tmp, store, src) = setup();
+        let out = run(&store, now(), "", &[src.join("gone.txt"), file(&src, "a.txt", b"a")]);
+        assert_eq!(out.exit_code(), 1);
+        assert_eq!(Start::Imported(out).exit_code(), 1);
+    }
+
+    #[test]
+    fn replaced_bytes_still_exit_0() {
+        let (_tmp, store, src) = setup();
+        let out = run(&store, now(), "", &[file(&src, "latin1.txt", b"\xe9")]);
+        assert_eq!(out.exit_code(), 0);
+        assert_eq!(Start::Imported(out).exit_code(), 0);
+    }
+
+    #[test]
+    fn pick_start_exits_0() {
+        assert_eq!(Start::Pick("infra".into()).exit_code(), 0);
+        assert_eq!(Start::Plain.exit_code(), 0);
     }
 }
