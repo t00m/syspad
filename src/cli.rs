@@ -13,17 +13,22 @@ pub const USAGE: &str = "\
 syspad, a Markdown notepad for system administrators
 
 Usage:
-  syspad [--notes DIR]                  open the window
-  syspad [--notes DIR] [-p PROJECT] -   save standard input as a note
+  syspad [--notes DIR]                          open the window
+  syspad [--notes DIR] [-p PROJECT] -           save standard input as a note
+  syspad [--notes DIR] [-p PROJECT] FILE...     copy files into new notes, then open the window
+  syspad [--notes DIR] [-p PROJECT] --import    open the window and pick files to copy into notes
+  syspad --register                             add syspad to \"Open with\" in Windows Explorer
+  syspad --unregister                           remove syspad from \"Open with\" in Windows Explorer
 
 Options:
   --notes DIR            use this notes folder, for this run only
-  -p, --project PROJECT  project of the captured note (default: unknown)
+  -p, --project PROJECT  project of the new notes (default: unknown)
   -h, --help             show this help
   -V, --version          show the version
 
-Example:
+Examples:
   journalctl -u nginx | syspad -p infra -
+  syspad -p infra /etc/nginx/nginx.conf
 ";
 
 #[derive(Debug, PartialEq)]
@@ -32,14 +37,24 @@ pub enum Command {
     Version,
     Window { notes: Option<PathBuf> },
     Capture { notes: Option<PathBuf>, project: String },
+    Import { notes: Option<PathBuf>, project: String, files: Vec<PathBuf> },
+    Pick { notes: Option<PathBuf>, project: String },
+    Register,
+    Unregister,
 }
 
 /// Reads the arguments, without the program name.
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
     let mut args = args.into_iter();
-    let (mut notes, mut project, mut capture) = (None, None, false);
+    let (mut notes, mut project, mut capture, mut pick) = (None, None, false, false);
+    let (mut files, mut register, mut others) = (Vec::new(), None, false);
     while let Some(arg) = args.next() {
         let text = arg.to_string_lossy().into_owned();
+        if !text.starts_with('-') {
+            files.push(PathBuf::from(arg));
+            others = true;
+            continue;
+        }
         // Long options also take their value after `=`.
         let (name, inline) = match text.split_once('=') {
             Some((n, v)) if n.starts_with("--") => (n.to_string(), Some(OsString::from(v))),
@@ -53,15 +68,38 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
             "--notes" => notes = Some(PathBuf::from(value()?)),
             "-p" | "--project" => project = Some(value()?.to_string_lossy().into_owned()),
             "-" => capture = true,
+            "--import" => pick = true,
+            "--register" | "--unregister" if register.is_none() => {
+                others |= inline.is_some();
+                register = Some(name);
+                continue;
+            }
+            "--register" | "--unregister" => {}
             "-h" | "--help" => return Ok(Command::Help),
             "-V" | "--version" => return Ok(Command::Version),
             _ => return Err(format!("unknown argument: {name}")),
         }
+        others = true;
     }
-    match (capture, project) {
-        (true, project) => Ok(Command::Capture { notes, project: project.unwrap_or_default() }),
-        (false, Some(_)) => Err("-p only works with -, to save standard input".into()),
-        (false, None) => Ok(Command::Window { notes }),
+    if let Some(flag) = register {
+        return if others {
+            Err(format!("{flag} can't be used with other arguments"))
+        } else if !cfg!(windows) {
+            Err(format!("{flag} only works on Windows"))
+        } else if flag == "--register" {
+            Ok(Command::Register)
+        } else {
+            Ok(Command::Unregister)
+        };
+    }
+    match (capture, pick, files.is_empty(), project) {
+        (_, true, _, _) if capture || !files.is_empty() => Err("--import can't be used with - or files".into()),
+        (true, _, false, _) => Err("- and files can't be used together".into()),
+        (true, _, _, project) => Ok(Command::Capture { notes, project: project.unwrap_or_default() }),
+        (_, true, _, project) => Ok(Command::Pick { notes, project: project.unwrap_or_default() }),
+        (_, _, false, project) => Ok(Command::Import { notes, project: project.unwrap_or_default(), files }),
+        (_, _, true, Some(_)) => Err("-p only works with -, files or --import".into()),
+        (_, _, true, None) => Ok(Command::Window { notes }),
     }
 }
 
@@ -107,8 +145,86 @@ mod tests {
     fn mistakes_are_reported() {
         assert!(run(&["--notes"]).unwrap_err().contains("needs a value"));
         assert!(run(&["--notes="]).unwrap_err().contains("needs a value"));
-        assert!(run(&["-p", "infra"]).unwrap_err().contains("only works with -"));
-        assert!(run(&["notes.md"]).unwrap_err().contains("notes.md"));
+        assert!(run(&["--bogus"]).unwrap_err().contains("unknown argument: --bogus"));
+    }
+
+    #[test]
+    fn project_needs_stdin_files_or_import() {
+        assert_eq!(run(&["-p", "infra"]).unwrap_err(), "-p only works with -, files or --import");
+        assert_eq!(
+            run(&["notes.md"]),
+            Ok(Command::Import { notes: None, project: String::new(), files: vec!["notes.md".into()] })
+        );
+    }
+
+    #[test]
+    fn project_applies_to_files() {
+        assert_eq!(
+            run(&["-p", "My Infra", "x.txt", "--notes", "n", "/tmp/y.log"]),
+            Ok(Command::Import { notes: Some("n".into()), project: "My Infra".into(), files: vec!["x.txt".into(), "/tmp/y.log".into()] })
+        );
+        assert_eq!(sanitize_project("My Infra"), "my-infra");
+    }
+
+    #[test]
+    fn files_default_to_unknown_project() {
+        assert_eq!(run(&["x.txt"]), Ok(Command::Import { notes: None, project: String::new(), files: vec!["x.txt".into()] }));
+        assert_eq!(sanitize_project(""), "unknown");
+    }
+
+    #[test]
+    fn rejects_stdin_with_files() {
+        assert_eq!(run(&["-", "x.txt"]).unwrap_err(), "- and files can't be used together");
+        assert_eq!(run(&["x.txt", "-p", "a", "-"]).unwrap_err(), "- and files can't be used together");
+    }
+
+    #[test]
+    fn usage_lists_import_forms() {
+        for form in [
+            "syspad [--notes DIR] [-p PROJECT] FILE...",
+            "syspad [--notes DIR] [-p PROJECT] --import",
+            "syspad --register",
+            "syspad --unregister",
+        ] {
+            let line = USAGE.lines().find(|l| l.trim_start().starts_with(form)).unwrap_or_else(|| panic!("{form}"));
+            assert!(line.len() > form.len() + 4, "{form} has no description");
+        }
+    }
+
+    #[test]
+    fn import_flag_opens_picker() {
+        assert_eq!(run(&["--import"]), Ok(Command::Pick { notes: None, project: String::new() }));
+        assert_eq!(
+            run(&["--notes=n", "-p", "infra", "--import"]),
+            Ok(Command::Pick { notes: Some("n".into()), project: "infra".into() })
+        );
+    }
+
+    #[test]
+    fn import_flag_rejects_files() {
+        assert_eq!(run(&["--import", "x.txt"]).unwrap_err(), "--import can't be used with - or files");
+        assert_eq!(run(&["-", "--import"]).unwrap_err(), "--import can't be used with - or files");
+    }
+
+    #[test]
+    fn register_takes_no_arguments() {
+        assert_eq!(run(&["--register", "x.txt"]).unwrap_err(), "--register can't be used with other arguments");
+        assert_eq!(run(&["--notes", "n", "--unregister"]).unwrap_err(), "--unregister can't be used with other arguments");
+        assert_eq!(run(&["--register", "--unregister"]).unwrap_err(), "--register can't be used with other arguments");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn register_is_windows_only() {
+        assert_eq!(run(&["--register"]).unwrap_err(), "--register only works on Windows");
+        assert_eq!(run(&["--unregister"]).unwrap_err(), "--unregister only works on Windows");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn register_parses_on_windows() {
+        assert_eq!(run(&["--register"]), Ok(Command::Register));
+        assert_eq!(run(&["--unregister"]), Ok(Command::Unregister));
     }
 
     fn now() -> NaiveDateTime {

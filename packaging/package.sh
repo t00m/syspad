@@ -70,7 +70,12 @@ target/tools/nfpm package -f "$config" -p deb -t dist/
 [ "$1" = armv7 ] || target/tools/nfpm package -f "$config" -p rpm -t dist/
 
 # An AppImage is a small program followed by a disk image with the files.
-sed -e '/^TryExec=/d' -e 's|^Exec=.*|Exec=syspad|' assets/syspad.desktop >"$share/applications/syspad.desktop"
+# AppImage tools find the program through PATH, so Exec has no folder.
+entry=$share/applications/syspad.desktop
+sed -e '/^TryExec=/d' -e 's|"@BIN@"|syspad|' assets/syspad.desktop >"$entry"
+for line in 'Exec=syspad %F' 'MimeType=text/plain;text/markdown;' 'Exec=syspad --import'; do
+    grep -qxF "$line" "$entry" || { echo "The AppImage desktop entry lacks: $line" >&2; exit 1; }
+done
 install -Dm644 LICENSE "$share/doc/syspad/copyright"
 ln -s usr/bin/syspad "$STAGE/AppRun"
 ln -s usr/share/applications/syspad.desktop "$STAGE/syspad.desktop"

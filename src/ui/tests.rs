@@ -1859,3 +1859,277 @@ fn selection_is_exported_with_unsaved_text_and_new_name() {
     assert_eq!(names(&back), [renamed, KERNEL]);
     assert_eq!(read(&back, renamed), "Rotate logs now");
 }
+
+/// Imports the files like the command line does, then opens the window with the result.
+fn imported(dir: &Path, files: &[std::path::PathBuf]) -> Harness<'static, SyspadApp> {
+    use crate::import::{run, Start};
+    let out = run(&crate::store::NoteStore::new(dir.to_path_buf()), super::now(), "", files);
+    let dir = dir.to_path_buf();
+    let mut h = Harness::builder()
+        .with_size(eframe::egui::vec2(1000.0, 700.0))
+        .build_eframe(move |_| SyspadApp::new(dir).start(Start::Imported(out)));
+    h.run();
+    h
+}
+
+/// A folder with source files, next to an empty notes folder.
+fn sources(tmp: &Path, files: &[(&str, &[u8])]) -> (std::path::PathBuf, Vec<std::path::PathBuf>) {
+    let (src, notes) = (tmp.join("src"), tmp.join("notes"));
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&notes).unwrap();
+    let paths = files
+        .iter()
+        .map(|(name, bytes)| {
+            let path = src.join(name);
+            if !name.starts_with("gone") {
+                fs::write(&path, bytes).unwrap();
+            }
+            path
+        })
+        .collect();
+    (notes, paths)
+}
+
+#[test]
+fn window_opens_when_no_file_imported() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("gone.txt", b"")]);
+    let mut h = imported(&notes, &files);
+    h.get_by_label("Import");
+    h.get_by_label_contains("gone.txt: file not found");
+    assert_eq!(h.state().tab_titles(), ["New note"]);
+    h.get_by_label("OK").click();
+    h.run();
+    assert!(h.query_by_label_contains("file not found").is_none());
+    assert!(h.state().import_reports.is_empty());
+}
+
+#[test]
+fn imported_notes_open_as_tabs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("a.txt", b"one"), ("b.md", b"two")]);
+    let h = imported(&notes, &files);
+    assert_eq!(h.state().tab_titles(), ["a.txt", "b.md"]);
+    assert!(h.query_by_label("Import").is_none());
+    assert_eq!(h.state().notes.len(), 2);
+}
+
+#[test]
+fn last_imported_tab_is_active() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("a.txt", b"one"), ("b.md", b"two")]);
+    let h = imported(&notes, &files);
+    assert_eq!(h.state().active, 1);
+    assert!(h.state().session.text.ends_with("\n\ntwo"));
+    assert!(!h.state().session.is_dirty());
+}
+
+#[test]
+fn import_dialog_lists_every_report() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("a.txt", b"fine"), ("bin.dat", b"\0\x01"), ("gone.txt", b"")]);
+    let h = imported(&notes, &files);
+    h.get_by_label_contains("bin.dat: binary file, not imported");
+    h.get_by_label_contains("gone.txt: file not found");
+    assert_eq!(h.state().import_reports.len(), 2);
+    assert_eq!(h.state().tab_titles(), ["a.txt"]);
+}
+
+/// How many times the fake picker was opened, shared with the test.
+type Calls = std::sync::Arc<std::sync::atomic::AtomicUsize>;
+
+fn count(calls: &Calls) -> usize {
+    calls.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// A picker that answers at once with `answer` and counts its calls.
+fn fake_picker(app: &mut SyspadApp, answer: Option<Vec<std::path::PathBuf>>) -> Calls {
+    let calls = Calls::default();
+    let seen = calls.clone();
+    app.pick_files = Box::new(move |_| {
+        seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(answer.clone()).unwrap();
+        rx
+    });
+    calls
+}
+
+/// The window, started the way `syspad -p PROJECT --import` starts it.
+fn pick_start(dir: &Path, project: &str, answer: Option<Vec<std::path::PathBuf>>) -> (Harness<'static, SyspadApp>, Calls) {
+    let (dir, project) = (dir.to_path_buf(), project.to_string());
+    let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let shared = slot.clone();
+    let mut h = Harness::builder().with_size(eframe::egui::vec2(1000.0, 700.0)).build_eframe(move |_| {
+        let mut app = SyspadApp::new(dir);
+        *shared.lock().unwrap() = Some(fake_picker(&mut app, answer));
+        app.start(crate::import::Start::Pick(project))
+    });
+    h.run();
+    let calls = slot.lock().unwrap().take().unwrap();
+    (h, calls)
+}
+
+fn menu_import(h: &mut Harness<'_, SyspadApp>) {
+    h.get_by_label("☰").click();
+    h.run();
+    h.get_by_label("Import files…").click();
+    h.run();
+}
+
+#[test]
+fn menu_has_import_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label("☰").click();
+    h.run();
+    h.get_by_label("Import files…");
+}
+
+#[test]
+fn pick_start_calls_launcher() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, calls) = pick_start(tmp.path(), "infra", None);
+    h.run();
+    assert_eq!(count(&calls), 1);
+    assert!(h.state().import_pick.is_none());
+}
+
+#[test]
+fn picked_files_are_imported() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("a.txt", b"one"), ("b.txt", b"two")]);
+    let mut h = harness(&notes);
+    let calls = fake_picker(h.state_mut(), Some(files));
+    menu_import(&mut h);
+    assert_eq!(count(&calls), 1);
+    let saved = names(&notes);
+    assert_eq!(saved.len(), 2);
+    assert!(saved.iter().all(|n| n.ends_with("-unknown.md")), "{saved:?}");
+    assert_eq!(h.state().tab_titles(), ["a.txt", "b.txt"]);
+    assert_eq!(h.state().active, 1);
+    assert_eq!(h.state().notes.len(), 2);
+}
+
+#[test]
+fn picked_files_use_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("a.txt", b"one")]);
+    let (h, _) = pick_start(&notes, "infra", Some(files));
+    let saved = names(&notes);
+    assert_eq!(saved.len(), 1);
+    assert!(saved[0].ends_with("-infra.md"), "{saved:?}");
+    assert_eq!(h.state().tab_titles(), ["a.txt"]);
+}
+
+#[test]
+fn picked_import_saves_active_note_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("a.txt", b"one")]);
+    let mut h = harness(&notes);
+    type_text(&mut h, "draft");
+    fake_picker(h.state_mut(), Some(files));
+    menu_import(&mut h);
+    let texts: Vec<_> = names(&notes).iter().map(|n| fs::read_to_string(notes.join(n)).unwrap()).collect();
+    assert!(texts.contains(&"draft".to_string()), "{texts:?}");
+    assert_eq!(texts.len(), 2);
+    assert_eq!(h.state().tab_titles(), ["draft", "a.txt"]);
+}
+
+#[test]
+fn picked_import_keeps_unsaved_tab() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_, files) = sources(tmp.path(), &[("a.txt", b"one")]);
+    let blocked = tmp.path().join("notes-file");
+    fs::write(&blocked, "not a folder").unwrap();
+    let mut h = harness(&blocked);
+    type_text(&mut h, "draft");
+    fake_picker(h.state_mut(), Some(files));
+    menu_import(&mut h);
+    assert_eq!(h.state().tab_titles(), ["draft"]);
+    assert!(h.state().session.is_dirty());
+    let reports = &h.state().import_reports;
+    assert_eq!(reports.last().map(String::as_str), Some("Imported notes are not open: the open note is not saved"));
+    h.get_by_label("Imported notes are not open: the open note is not saved");
+}
+
+#[test]
+fn cancelled_picker_creates_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, _) = sources(tmp.path(), &[]);
+    let mut h = harness(&notes);
+    let calls = fake_picker(h.state_mut(), None);
+    menu_import(&mut h);
+    assert_eq!(count(&calls), 1);
+    assert!(names(&notes).is_empty());
+    assert!(h.state().import_pick.is_none());
+    assert!(h.state().import_reports.is_empty());
+    assert!(!h.state().allow_close);
+    assert_eq!(h.state().tab_titles(), ["New note"]);
+}
+
+/// Registry state for the file types item, shared with the test.
+fn fake_file_types(app: &mut SyspadApp, registered: bool) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let state = std::sync::Arc::new(AtomicBool::new(registered));
+    let (read, write) = (state.clone(), state.clone());
+    app.file_types = Some(super::import::FileTypes {
+        registered: Box::new(move || read.load(Ordering::SeqCst)),
+        toggle: Box::new(move |add| {
+            write.store(add, Ordering::SeqCst);
+            Ok(if add { r"registered C:\tools\syspad.exe".into() } else { "unregistered".into() })
+        }),
+    });
+    state
+}
+
+#[test]
+fn menu_offers_register() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    fake_file_types(h.state_mut(), false);
+    h.get_by_label("☰").click();
+    h.run();
+    h.get_by_label("Register file types");
+    assert!(h.query_by_label("Unregister file types").is_none());
+}
+
+#[test]
+fn menu_offers_unregister() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    fake_file_types(h.state_mut(), true);
+    h.get_by_label("☰").click();
+    h.run();
+    h.get_by_label("Unregister file types");
+    assert!(h.query_by_label("Register file types").is_none());
+}
+
+#[test]
+fn register_item_shows_result() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let state = fake_file_types(h.state_mut(), false);
+    h.get_by_label("☰").click();
+    h.run();
+    h.get_by_label("Register file types").click();
+    h.run();
+    assert!(state.load(std::sync::atomic::Ordering::SeqCst));
+    h.get_by_label("File types");
+    h.get_by_label(r"registered C:\tools\syspad.exe");
+    h.get_by_label("OK").click();
+    h.run();
+    assert!(h.state().file_types_result.is_none());
+}
+
+#[cfg(not(windows))]
+#[test]
+fn menu_has_no_register_off_windows() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    assert!(h.state().file_types.is_none());
+    h.get_by_label("☰").click();
+    h.run();
+    h.get_by_label("Import files…");
+    assert!(h.query_by_label_contains("file types").is_none());
+}

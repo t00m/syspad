@@ -77,8 +77,12 @@ If another program changed the file of the open note, syspad does not overwrite 
 ## Command line
 
 ```
-syspad [--notes DIR]                  open the window
-syspad [--notes DIR] [-p PROJECT] -   save standard input as a note
+syspad [--notes DIR]                          open the window
+syspad [--notes DIR] [-p PROJECT] -           save standard input as a note
+syspad [--notes DIR] [-p PROJECT] FILE...     copy files into new notes, then open the window
+syspad [--notes DIR] [-p PROJECT] --import    open the window and pick files to copy into notes
+syspad --register                             add syspad to "Open with" in Windows Explorer
+syspad --unregister                           remove syspad from "Open with" in Windows Explorer
 ```
 
 The `-` saves what comes from a pipe, prints the path of the new note and exits. No window opens, so it also works over ssh:
@@ -91,6 +95,36 @@ journalctl -u nginx | syspad -p infra -
 - The text is saved as it comes. Bytes that are not UTF-8 are replaced.
 - The exit code is 0 if the note was saved, 1 if it was not and 2 for wrong arguments.
 - If the window is open, press F5 there to see the new note.
+
+Files given as arguments are copied into new notes; see [Import files](#import-files). When you close the window, the exit code is 0, or 1 if any file was not imported. `-` and files can't be used together.
+
+## Import files
+
+syspad copies a file into a new note. The file itself is never changed. Each note starts like this:
+
+````markdown
+# nginx.conf
+`/etc/nginx/nginx.conf`
+
+```nginx
+server { ... }
+```
+````
+
+- The first line is the file name, the second its full path, the third is empty.
+- `.md` and `.markdown` files follow as they are. Other files go in a code block, with the language for `.sh`, `.py`, `.yml`, `.json`, `.toml`, `.ini`, `.rs`, `.ps1`, `Dockerfile`, `Makefile` and `nginx.conf`.
+- Windows line endings become Linux ones, and a byte order mark is dropped.
+- Bytes that are not UTF-8 are replaced, and syspad says so.
+- Binary files, folders, files larger than 5 MB and files that can't be read are not imported.
+
+There are four ways to import:
+
+- **Command line**: `syspad -p infra /etc/nginx/nginx.conf`. Several files give several notes. Without `-p` the notes go under `unknown`.
+- **☰ > Import files…** picks one or more files. The notes go under `unknown`. The open note is saved first.
+- **`syspad --import`** opens the window and the same file picker. `-p` sets the project.
+- **Open with** in the file manager. On Linux, the packages and `scripts/install.sh` add syspad for text and Markdown files, and the desktop menu entry gets an **Import into syspad** action. On Windows, run `syspad --register` once, or use **☰ > Register file types**. It adds syspad for `.txt`, `.md`, `.markdown` and `.log` files, for your user only. `syspad --unregister` or **☰ > Unregister file types** removes it.
+
+Each new note opens in its own tab; the last one is active. Files that were not imported, or not cleanly, are listed in an **Import** dialog, and also printed to the terminal.
 
 ## Browse
 

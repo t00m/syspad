@@ -86,9 +86,27 @@ done
 xwininfo -root -tree | grep '"syspad"'
 pkill -x syspad || kill $pid
 
+# Opens files given by the desktop and offers the import action.
+check_entry() {
+    desktop-file-validate "$1"
+    for line in "Exec=$2 %F" 'MimeType=text/plain;text/markdown;' 'Actions=import;' '[Desktop Action import]' \
+        'Name=Import into syspad' "Exec=$2 --import"; do
+        grep -qxF "$line" "$1" || fail "the desktop entry lacks: $line"
+    done
+}
+
+echo "== desktop entry"
+if [[ $file == *.AppImage ]]; then
+    dir=$(mktemp -d)
+    (cd "$dir" && /usr/local/bin/syspad --appimage-extract >/dev/null)
+    check_entry "$dir/squashfs-root/usr/share/applications/syspad.desktop" syspad
+    rm -rf "$dir"
+else
+    check_entry /usr/share/applications/syspad.desktop '"/usr/bin/syspad"'
+fi
+
 if [[ $file != *.AppImage ]]; then
     echo "== files"
-    desktop-file-validate /usr/share/applications/syspad.desktop
     [ -f /usr/share/icons/hicolor/48x48/apps/syspad.png ] || fail "no icon"
     if command -v apt-get >/dev/null; then
         apt-get -qq remove -y syspad >/dev/null
