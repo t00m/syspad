@@ -300,6 +300,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&new.path).unwrap(), "b");
     }
 
+    #[cfg(unix)]
     #[test]
     fn save_existing_survives_locked_old_file() {
         use std::os::unix::fs::PermissionsExt;
@@ -474,11 +475,13 @@ mod tests {
         assert!(matches!(store.save_new(dt(10, 0, 0), "x", "a"), Err(SaveError::Io(_))));
     }
 
+    #[cfg(unix)]
     fn mode(path: &Path) -> u32 {
         use std::os::unix::fs::PermissionsExt;
         fs::metadata(path).unwrap().permissions().mode() & 0o777
     }
 
+    #[cfg(unix)]
     #[test]
     fn save_keeps_the_file_mode() {
         use std::os::unix::fs::PermissionsExt;
@@ -495,6 +498,7 @@ mod tests {
         assert_eq!(mode(&moved.path), 0o640);
     }
 
+    #[cfg(unix)]
     #[test]
     fn save_writes_through_symlinks() {
         let tmp = tempfile::tempdir().unwrap();

@@ -14,3 +14,5 @@ pub mod folder;
 pub mod templates;
 pub mod backup;
 pub mod import;
+#[cfg(windows)]
+pub mod register;
