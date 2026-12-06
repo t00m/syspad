@@ -1,18 +1,74 @@
-//! Files imported as notes: their tabs and the `Import` dialog.
+//! Files imported as notes: the file picker, their tabs and the `Import` dialog.
+
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 use eframe::egui;
 
-use super::SyspadApp;
-use crate::import::{Outcome, Start};
+use super::{now, SyspadApp};
+use crate::import::{self, Outcome, Start};
+
+/// Answer of the file picker: the chosen files, or None if it was cancelled.
+pub(super) type Picked = Receiver<Option<Vec<PathBuf>>>;
+/// Opens the file picker. Tests put a fake in its place.
+pub(super) type Launcher = Box<dyn Fn(&egui::Context) -> Picked>;
+
+/// Line added when the open note can't be saved before the imported notes open.
+const NOT_OPEN: &str = "Imported notes are not open: the open note is not saved";
+
+/// Opens the system file picker in a thread, so the window stays alive.
+pub(super) fn pick_files(ctx: &egui::Context) -> Picked {
+    let (tx, rx) = channel();
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        let _ = tx.send(rfd::FileDialog::new().set_title("Import files").pick_files());
+        ctx.request_repaint();
+    });
+    rx
+}
 
 impl SyspadApp {
     /// Applies how the window starts.
     pub fn start(mut self, start: Start) -> Self {
-        if let Start::Imported(outcome) = start {
+        match start {
             // The only tab is empty, so nothing needs saving first.
-            self.show_imported(outcome);
+            Start::Imported(outcome) => self.show_imported(outcome),
+            Start::Pick(project) => self.pick_on_start = Some(project),
+            Start::Plain => {}
         }
         self
+    }
+
+    /// Opens the file picker; the notes get this project.
+    pub(super) fn pick_import(&mut self, project: String, ctx: &egui::Context) {
+        if self.import_pick.is_none() {
+            self.import_pick = Some((project, (self.pick_files)(ctx)));
+        }
+    }
+
+    /// Imports what the picker returned, once it answers.
+    pub(super) fn poll_import(&mut self, ctx: &egui::Context) {
+        if let Some(project) = self.pick_on_start.take() {
+            self.pick_import(project, ctx);
+        }
+        let Some((project, rx)) = &self.import_pick else { return };
+        let files = match rx.try_recv() {
+            Err(TryRecvError::Empty) => return,
+            Ok(files) => files,
+            Err(TryRecvError::Disconnected) => None,
+        };
+        let project = project.clone();
+        self.import_pick = None;
+        let Some(files) = files else { return };
+        let outcome = import::run(&self.store, now(), &project, &files);
+        // Only the active tab may hold unsaved text, so it is saved before others open.
+        if self.save_before_leaving() {
+            self.show_imported(outcome);
+        } else {
+            self.rescan();
+            self.import_reports.extend(outcome.reports.into_iter().map(|r| r.line));
+            self.import_reports.push(NOT_OPEN.into());
+        }
     }
 
     /// Opens each new note in its own tab, in order, and keeps the reports for the dialog.

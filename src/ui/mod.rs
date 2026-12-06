@@ -91,6 +91,11 @@ pub struct SyspadApp {
     folders: Option<FolderConfig>,
     /// Lines of the open `Import` dialog.
     import_reports: Vec<String>,
+    /// Open file picker for an import: the project of the notes and its answer.
+    import_pick: Option<(String, import::Picked)>,
+    /// Project for the file picker that opens on the first frame.
+    pick_on_start: Option<String>,
+    pick_files: import::Launcher,
 }
 
 /// Picker for a project. `unknown` shows as empty, so a name can be typed right away.
@@ -144,6 +149,9 @@ impl SyspadApp {
             files: None,
             folders: None,
             import_reports: Vec::new(),
+            import_pick: None,
+            pick_on_start: None,
+            pick_files: Box::new(import::pick_files),
         };
         app.rescan();
         app
@@ -604,6 +612,7 @@ impl eframe::App for SyspadApp {
         files::show(self, &ctx);
         templates::show(self, &ctx);
         import::show(self, &ctx);
+        self.poll_import(&ctx);
         self.autosave(&ctx);
     }
 }

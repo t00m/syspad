@@ -115,9 +115,13 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                     ui.close();
                 }
             }
+            if ui.button("Import files…").clicked() {
+                app.pick_import(String::new(), &ctx);
+                ui.close();
+            }
         })
         .response
-        .on_hover_text("Backup, restore and notes folder");
+        .on_hover_text("Backup, restore, notes folder and import");
     });
     ui.separator();
     if app.sidebar.tab == Tab::Templates {

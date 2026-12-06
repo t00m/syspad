@@ -1934,3 +1934,136 @@ fn import_dialog_lists_every_report() {
     assert_eq!(h.state().import_reports.len(), 2);
     assert_eq!(h.state().tab_titles(), ["a.txt"]);
 }
+
+/// How many times the fake picker was opened, shared with the test.
+type Calls = std::sync::Arc<std::sync::atomic::AtomicUsize>;
+
+fn count(calls: &Calls) -> usize {
+    calls.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// A picker that answers at once with `answer` and counts its calls.
+fn fake_picker(app: &mut SyspadApp, answer: Option<Vec<std::path::PathBuf>>) -> Calls {
+    let calls = Calls::default();
+    let seen = calls.clone();
+    app.pick_files = Box::new(move |_| {
+        seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(answer.clone()).unwrap();
+        rx
+    });
+    calls
+}
+
+/// The window, started the way `syspad -p PROJECT --import` starts it.
+fn pick_start(dir: &Path, project: &str, answer: Option<Vec<std::path::PathBuf>>) -> (Harness<'static, SyspadApp>, Calls) {
+    let (dir, project) = (dir.to_path_buf(), project.to_string());
+    let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let shared = slot.clone();
+    let mut h = Harness::builder().with_size(eframe::egui::vec2(1000.0, 700.0)).build_eframe(move |_| {
+        let mut app = SyspadApp::new(dir);
+        *shared.lock().unwrap() = Some(fake_picker(&mut app, answer));
+        app.start(crate::import::Start::Pick(project))
+    });
+    h.run();
+    let calls = slot.lock().unwrap().take().unwrap();
+    (h, calls)
+}
+
+fn menu_import(h: &mut Harness<'_, SyspadApp>) {
+    h.get_by_label("☰").click();
+    h.run();
+    h.get_by_label("Import files…").click();
+    h.run();
+}
+
+#[test]
+fn menu_has_import_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label("☰").click();
+    h.run();
+    h.get_by_label("Import files…");
+}
+
+#[test]
+fn pick_start_calls_launcher() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, calls) = pick_start(tmp.path(), "infra", None);
+    h.run();
+    assert_eq!(count(&calls), 1);
+    assert!(h.state().import_pick.is_none());
+}
+
+#[test]
+fn picked_files_are_imported() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("a.txt", b"one"), ("b.txt", b"two")]);
+    let mut h = harness(&notes);
+    let calls = fake_picker(h.state_mut(), Some(files));
+    menu_import(&mut h);
+    assert_eq!(count(&calls), 1);
+    let saved = names(&notes);
+    assert_eq!(saved.len(), 2);
+    assert!(saved.iter().all(|n| n.ends_with("-unknown.md")), "{saved:?}");
+    assert_eq!(h.state().tab_titles(), ["a.txt", "b.txt"]);
+    assert_eq!(h.state().active, 1);
+    assert_eq!(h.state().notes.len(), 2);
+}
+
+#[test]
+fn picked_files_use_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("a.txt", b"one")]);
+    let (h, _) = pick_start(&notes, "infra", Some(files));
+    let saved = names(&notes);
+    assert_eq!(saved.len(), 1);
+    assert!(saved[0].ends_with("-infra.md"), "{saved:?}");
+    assert_eq!(h.state().tab_titles(), ["a.txt"]);
+}
+
+#[test]
+fn picked_import_saves_active_note_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("a.txt", b"one")]);
+    let mut h = harness(&notes);
+    type_text(&mut h, "draft");
+    fake_picker(h.state_mut(), Some(files));
+    menu_import(&mut h);
+    let texts: Vec<_> = names(&notes).iter().map(|n| fs::read_to_string(notes.join(n)).unwrap()).collect();
+    assert!(texts.contains(&"draft".to_string()), "{texts:?}");
+    assert_eq!(texts.len(), 2);
+    assert_eq!(h.state().tab_titles(), ["draft", "a.txt"]);
+}
+
+#[test]
+fn picked_import_keeps_unsaved_tab() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_, files) = sources(tmp.path(), &[("a.txt", b"one")]);
+    let blocked = tmp.path().join("notes-file");
+    fs::write(&blocked, "not a folder").unwrap();
+    let mut h = harness(&blocked);
+    type_text(&mut h, "draft");
+    fake_picker(h.state_mut(), Some(files));
+    menu_import(&mut h);
+    assert_eq!(h.state().tab_titles(), ["draft"]);
+    assert!(h.state().session.is_dirty());
+    let reports = &h.state().import_reports;
+    assert_eq!(reports.last().map(String::as_str), Some("Imported notes are not open: the open note is not saved"));
+    h.get_by_label("Imported notes are not open: the open note is not saved");
+}
+
+#[test]
+fn cancelled_picker_creates_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, _) = sources(tmp.path(), &[]);
+    let mut h = harness(&notes);
+    let calls = fake_picker(h.state_mut(), None);
+    menu_import(&mut h);
+    assert_eq!(count(&calls), 1);
+    assert!(names(&notes).is_empty());
+    assert!(h.state().import_pick.is_none());
+    assert!(h.state().import_reports.is_empty());
+    assert!(!h.state().allow_close);
+    assert_eq!(h.state().tab_titles(), ["New note"]);
+}
