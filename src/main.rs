@@ -22,6 +22,10 @@ fn main() -> ExitCode {
                 Err(e) => say(&format!("syspad: can't save to {}: {e}\n", store.dir().display()), 1),
             }
         }
+        // T-6 of spec 001 replaces this arm.
+        Ok(Command::Import { .. } | Command::Pick { .. } | Command::Register | Command::Unregister) => {
+            say("syspad: not available yet\n", 2)
+        }
         Err(e) => say(&format!("syspad: {e}\nTry: syspad --help\n"), 2),
     }
 }
