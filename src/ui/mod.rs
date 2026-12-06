@@ -157,6 +157,11 @@ impl SyspadApp {
         app
     }
 
+    /// Applies how the window starts. T-8 of spec 001 fills this in.
+    pub fn start(self, _start: crate::import::Start) -> Self {
+        self
+    }
+
     /// Closes all tabs, shows another notes folder and remembers it.
     fn use_folder(&mut self, dir: PathBuf) {
         self.close_all_tabs();

@@ -7,6 +7,7 @@ use std::process::ExitCode;
 
 use syspad::cli::{self, Command};
 use syspad::folder::FolderConfig;
+use syspad::import::{self, Start};
 use syspad::store::NoteStore;
 use syspad::ui::{now, SyspadApp};
 
@@ -14,17 +15,25 @@ fn main() -> ExitCode {
     match cli::parse(std::env::args_os().skip(1)) {
         Ok(Command::Help) => say(cli::USAGE, 0),
         Ok(Command::Version) => say(&format!("syspad {}\n", env!("CARGO_PKG_VERSION")), 0),
-        Ok(Command::Window { notes }) => window(notes),
+        Ok(Command::Window { notes }) => window(notes, Start::Plain),
+        Ok(Command::Import { notes, project, files }) => {
+            let folders = FolderConfig::of_program();
+            let dir = notes_dir(notes, &folders);
+            let base = std::env::current_dir().unwrap_or_default();
+            let files: Vec<_> = files.iter().map(|f| import::absolute(&base, f)).collect();
+            let outcome = import::run(&NoteStore::new(dir.clone()), now(), &project, &files);
+            print(&outcome.stdout(), &outcome.stderr());
+            window(Some(dir), Start::Imported(outcome))
+        }
+        Ok(Command::Pick { notes, project }) => window(notes, Start::Pick(project)),
+        Ok(Command::Register) => registration(true),
+        Ok(Command::Unregister) => registration(false),
         Ok(Command::Capture { notes, project }) => {
             let store = NoteStore::new(notes_dir(notes, &FolderConfig::of_program()));
             match cli::capture(&store, now(), &project, std::io::stdin().lock()) {
                 Ok(meta) => say(&format!("{}\n", meta.path.display()), 0),
                 Err(e) => say(&format!("syspad: can't save to {}: {e}\n", store.dir().display()), 1),
             }
-        }
-        // T-6 of spec 001 replaces this arm.
-        Ok(Command::Import { .. } | Command::Pick { .. } | Command::Register | Command::Unregister) => {
-            say("syspad: not available yet\n", 2)
         }
         Err(e) => say(&format!("syspad: {e}\nTry: syspad --help\n"), 2),
     }
@@ -47,6 +56,34 @@ fn say(text: &str, code: u8) -> ExitCode {
     ExitCode::from(code)
 }
 
+/// Prints both texts, each to its own stream.
+fn print(out: &str, err: &str) {
+    #[cfg(windows)]
+    attach_console();
+    let _ = std::io::stdout().write_all(out.as_bytes());
+    let _ = std::io::stderr().write_all(err.as_bytes());
+}
+
+/// Adds syspad to "Open with" in Windows Explorer, or removes it.
+#[cfg(windows)]
+fn registration(add: bool) -> ExitCode {
+    let result = if add {
+        std::env::current_exe().map_err(|e| format!("syspad: can't register: {e}")).and_then(|exe| syspad::register::register(&exe))
+    } else {
+        syspad::register::unregister()
+    };
+    match result {
+        Ok(line) => say(&format!("{line}\n"), 0),
+        Err(line) => say(&format!("{line}\n"), 1),
+    }
+}
+
+/// The command line refuses these flags off Windows; this only keeps the match complete.
+#[cfg(not(windows))]
+fn registration(add: bool) -> ExitCode {
+    say(&format!("syspad: --{}register only works on Windows\n", if add { "" } else { "un" }), 2)
+}
+
 /// A Windows program without a console can still print to the one it was started from.
 #[cfg(windows)]
 fn attach_console() {
@@ -63,7 +100,10 @@ fn attach_console() {
     }
 }
 
-fn window(notes: Option<PathBuf>) -> ExitCode {
+fn window(notes: Option<PathBuf>, start: Start) -> ExitCode {
+    let code = start.exit_code();
+    // The first renderer may fail before the app is made, so the start waits here until then.
+    let start = Cell::new(Some(start));
     let folders = FolderConfig::of_program();
     let dir = notes_dir(notes, &folders);
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).unwrap_or_default();
@@ -81,7 +121,9 @@ fn window(notes: Option<PathBuf>) -> ExitCode {
         };
         let app = |_cc: &eframe::CreationContext| {
             opened.set(true);
-            Ok(Box::new(SyspadApp::with_folders(dir.clone(), folders.clone())) as Box<dyn eframe::App>)
+            let app = SyspadApp::with_folders(dir.clone(), folders.clone());
+            let app = app.start(start.take().unwrap_or(Start::Plain));
+            Ok(Box::new(app) as Box<dyn eframe::App>)
         };
         eframe::run_native("syspad", options, Box::new(app))
     };
@@ -91,7 +133,7 @@ fn window(notes: Option<PathBuf>) -> ExitCode {
         result = open(eframe::Renderer::Glow);
     }
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => ExitCode::from(code),
         Err(e) => say(&format!("syspad: can't open the window: {e}\n"), 1),
     }
 }
