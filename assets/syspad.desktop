@@ -5,10 +5,16 @@ Name=syspad
 GenericName=Notepad
 Comment=Markdown notepad for system administrators
 TryExec=@BIN@
-Exec="@BIN@"
+Exec="@BIN@" %F
 Icon=syspad
 Terminal=false
 StartupNotify=false
 StartupWMClass=syspad
 Categories=Utility;TextEditor;
+MimeType=text/plain;text/markdown;
 Keywords=note;notes;markdown;editor;sysadmin;
+Actions=import;
+
+[Desktop Action import]
+Name=Import into syspad
+Exec="@BIN@" --import
