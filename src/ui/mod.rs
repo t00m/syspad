@@ -96,6 +96,10 @@ pub struct SyspadApp {
     /// Project for the file picker that opens on the first frame.
     pick_on_start: Option<String>,
     pick_files: import::Launcher,
+    /// Windows "Open with" registration; None on other systems.
+    file_types: Option<import::FileTypes>,
+    /// Line of the open `File types` dialog.
+    file_types_result: Option<String>,
 }
 
 /// Picker for a project. `unknown` shows as empty, so a name can be typed right away.
@@ -152,6 +156,8 @@ impl SyspadApp {
             import_pick: None,
             pick_on_start: None,
             pick_files: Box::new(import::pick_files),
+            file_types: import::FileTypes::of_system(),
+            file_types_result: None,
         };
         app.rescan();
         app
@@ -588,7 +594,8 @@ impl eframe::App for SyspadApp {
             || self.files.is_some()
             || self.template.is_some()
             || self.template_delete.is_some()
-            || !self.import_reports.is_empty();
+            || !self.import_reports.is_empty()
+            || self.file_types_result.is_some();
         if !asking && !dialog {
             self.shortcuts(&ctx);
         }
@@ -612,6 +619,7 @@ impl eframe::App for SyspadApp {
         files::show(self, &ctx);
         templates::show(self, &ctx);
         import::show(self, &ctx);
+        import::show_file_types(self, &ctx);
         self.poll_import(&ctx);
         self.autosave(&ctx);
     }

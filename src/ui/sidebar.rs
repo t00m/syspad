@@ -119,6 +119,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 app.pick_import(String::new(), &ctx);
                 ui.close();
             }
+            super::import::file_types_item(app, ui);
         })
         .response
         .on_hover_text("Backup, restore, notes folder and import");

@@ -13,6 +13,34 @@ pub(super) type Picked = Receiver<Option<Vec<PathBuf>>>;
 /// Opens the file picker. Tests put a fake in its place.
 pub(super) type Launcher = Box<dyn Fn(&egui::Context) -> Picked>;
 
+/// The Windows "Open with" registration, as two calls so tests can fake the registry.
+pub(super) struct FileTypes {
+    pub registered: Box<dyn Fn() -> bool>,
+    /// True registers, false unregisters. Ok and Err hold the line to show.
+    pub toggle: Box<dyn Fn(bool) -> Result<String, String>>,
+}
+
+impl FileTypes {
+    /// The real registry on Windows; nothing elsewhere.
+    pub(super) fn of_system() -> Option<Self> {
+        #[cfg(windows)]
+        {
+            use crate::register;
+            let toggle = |add| {
+                if add {
+                    let exe = std::env::current_exe().map_err(|e| format!("syspad: can't register: {e}"))?;
+                    register::register(&exe)
+                } else {
+                    register::unregister()
+                }
+            };
+            Some(Self { registered: Box::new(register::registered), toggle: Box::new(toggle) })
+        }
+        #[cfg(not(windows))]
+        None
+    }
+}
+
 /// Line added when the open note can't be saved before the imported notes open.
 const NOT_OPEN: &str = "Imported notes are not open: the open note is not saved";
 
@@ -78,6 +106,38 @@ impl SyspadApp {
             self.open_note(meta);
         }
         self.import_reports.extend(outcome.reports.into_iter().map(|r| r.line));
+    }
+}
+
+/// The ☰ item that adds syspad to "Open with" or removes it.
+pub(super) fn file_types_item(app: &mut SyspadApp, ui: &mut egui::Ui) {
+    let Some(types) = &app.file_types else { return };
+    let registered = (types.registered)();
+    let label = if registered { "Unregister file types" } else { "Register file types" };
+    if ui.button(label).clicked() {
+        let line = (types.toggle)(!registered).unwrap_or_else(|e| e);
+        app.file_types_result = Some(line);
+        ui.close();
+    }
+}
+
+/// The result of the last registration.
+pub(super) fn show_file_types(app: &mut SyspadApp, ctx: &egui::Context) {
+    let Some(line) = &app.file_types_result else { return };
+    let mut close = false;
+    let modal = egui::Modal::new(egui::Id::unique("file types")).show(ctx, |ui| {
+        ui.set_width(420.0);
+        ui.heading("File types");
+        ui.add_space(6.0);
+        ui.label(line);
+        ui.add_space(6.0);
+        ui.separator();
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            close = ui.button("OK").clicked();
+        });
+    });
+    if close || modal.should_close() {
+        app.file_types_result = None;
     }
 }
 

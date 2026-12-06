@@ -2067,3 +2067,69 @@ fn cancelled_picker_creates_nothing() {
     assert!(!h.state().allow_close);
     assert_eq!(h.state().tab_titles(), ["New note"]);
 }
+
+/// Registry state for the file types item, shared with the test.
+fn fake_file_types(app: &mut SyspadApp, registered: bool) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let state = std::sync::Arc::new(AtomicBool::new(registered));
+    let (read, write) = (state.clone(), state.clone());
+    app.file_types = Some(super::import::FileTypes {
+        registered: Box::new(move || read.load(Ordering::SeqCst)),
+        toggle: Box::new(move |add| {
+            write.store(add, Ordering::SeqCst);
+            Ok(if add { r"registered C:\tools\syspad.exe".into() } else { "unregistered".into() })
+        }),
+    });
+    state
+}
+
+#[test]
+fn menu_offers_register() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    fake_file_types(h.state_mut(), false);
+    h.get_by_label("☰").click();
+    h.run();
+    h.get_by_label("Register file types");
+    assert!(h.query_by_label("Unregister file types").is_none());
+}
+
+#[test]
+fn menu_offers_unregister() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    fake_file_types(h.state_mut(), true);
+    h.get_by_label("☰").click();
+    h.run();
+    h.get_by_label("Unregister file types");
+    assert!(h.query_by_label("Register file types").is_none());
+}
+
+#[test]
+fn register_item_shows_result() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let state = fake_file_types(h.state_mut(), false);
+    h.get_by_label("☰").click();
+    h.run();
+    h.get_by_label("Register file types").click();
+    h.run();
+    assert!(state.load(std::sync::atomic::Ordering::SeqCst));
+    h.get_by_label("File types");
+    h.get_by_label(r"registered C:\tools\syspad.exe");
+    h.get_by_label("OK").click();
+    h.run();
+    assert!(h.state().file_types_result.is_none());
+}
+
+#[cfg(not(windows))]
+#[test]
+fn menu_has_no_register_off_windows() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    assert!(h.state().file_types.is_none());
+    h.get_by_label("☰").click();
+    h.run();
+    h.get_by_label("Import files…");
+    assert!(h.query_by_label_contains("file types").is_none());
+}
