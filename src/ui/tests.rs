@@ -1859,3 +1859,78 @@ fn selection_is_exported_with_unsaved_text_and_new_name() {
     assert_eq!(names(&back), [renamed, KERNEL]);
     assert_eq!(read(&back, renamed), "Rotate logs now");
 }
+
+/// Imports the files like the command line does, then opens the window with the result.
+fn imported(dir: &Path, files: &[std::path::PathBuf]) -> Harness<'static, SyspadApp> {
+    use crate::import::{run, Start};
+    let out = run(&crate::store::NoteStore::new(dir.to_path_buf()), super::now(), "", files);
+    let dir = dir.to_path_buf();
+    let mut h = Harness::builder()
+        .with_size(eframe::egui::vec2(1000.0, 700.0))
+        .build_eframe(move |_| SyspadApp::new(dir).start(Start::Imported(out)));
+    h.run();
+    h
+}
+
+/// A folder with source files, next to an empty notes folder.
+fn sources(tmp: &Path, files: &[(&str, &[u8])]) -> (std::path::PathBuf, Vec<std::path::PathBuf>) {
+    let (src, notes) = (tmp.join("src"), tmp.join("notes"));
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&notes).unwrap();
+    let paths = files
+        .iter()
+        .map(|(name, bytes)| {
+            let path = src.join(name);
+            if !name.starts_with("gone") {
+                fs::write(&path, bytes).unwrap();
+            }
+            path
+        })
+        .collect();
+    (notes, paths)
+}
+
+#[test]
+fn window_opens_when_no_file_imported() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("gone.txt", b"")]);
+    let mut h = imported(&notes, &files);
+    h.get_by_label("Import");
+    h.get_by_label_contains("gone.txt: file not found");
+    assert_eq!(h.state().tab_titles(), ["New note"]);
+    h.get_by_label("OK").click();
+    h.run();
+    assert!(h.query_by_label_contains("file not found").is_none());
+    assert!(h.state().import_reports.is_empty());
+}
+
+#[test]
+fn imported_notes_open_as_tabs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("a.txt", b"one"), ("b.md", b"two")]);
+    let h = imported(&notes, &files);
+    assert_eq!(h.state().tab_titles(), ["a.txt", "b.md"]);
+    assert!(h.query_by_label("Import").is_none());
+    assert_eq!(h.state().notes.len(), 2);
+}
+
+#[test]
+fn last_imported_tab_is_active() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("a.txt", b"one"), ("b.md", b"two")]);
+    let h = imported(&notes, &files);
+    assert_eq!(h.state().active, 1);
+    assert!(h.state().session.text.ends_with("\n\ntwo"));
+    assert!(!h.state().session.is_dirty());
+}
+
+#[test]
+fn import_dialog_lists_every_report() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("a.txt", b"fine"), ("bin.dat", b"\0\x01"), ("gone.txt", b"")]);
+    let h = imported(&notes, &files);
+    h.get_by_label_contains("bin.dat: binary file, not imported");
+    h.get_by_label_contains("gone.txt: file not found");
+    assert_eq!(h.state().import_reports.len(), 2);
+    assert_eq!(h.state().tab_titles(), ["a.txt"]);
+}

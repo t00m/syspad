@@ -4,6 +4,7 @@ mod dialog;
 mod editor;
 mod files;
 mod find;
+mod import;
 mod preview;
 mod sidebar;
 mod tabs;
@@ -88,6 +89,8 @@ pub struct SyspadApp {
     files: Option<files::FilesDialog>,
     /// Where the notes folder is remembered. None keeps the choice for this session only.
     folders: Option<FolderConfig>,
+    /// Lines of the open `Import` dialog.
+    import_reports: Vec<String>,
 }
 
 /// Picker for a project. `unknown` shows as empty, so a name can be typed right away.
@@ -140,6 +143,7 @@ impl SyspadApp {
             template_delete: None,
             files: None,
             folders: None,
+            import_reports: Vec::new(),
         };
         app.rescan();
         app
@@ -155,11 +159,6 @@ impl SyspadApp {
         }
         app.folders = Some(folders);
         app
-    }
-
-    /// Applies how the window starts. T-8 of spec 001 fills this in.
-    pub fn start(self, _start: crate::import::Start) -> Self {
-        self
     }
 
     /// Closes all tabs, shows another notes folder and remembers it.
@@ -577,7 +576,11 @@ impl eframe::App for SyspadApp {
         self.setup_style(&ctx);
         self.handle_close(&ctx);
         let asking = self.session.pending.is_some() || self.conflict || !self.pending_delete.is_empty();
-        let dialog = self.show_help || self.files.is_some() || self.template.is_some() || self.template_delete.is_some();
+        let dialog = self.show_help
+            || self.files.is_some()
+            || self.template.is_some()
+            || self.template_delete.is_some()
+            || !self.import_reports.is_empty();
         if !asking && !dialog {
             self.shortcuts(&ctx);
         }
@@ -600,6 +603,7 @@ impl eframe::App for SyspadApp {
         dialog::show_help(self, &ctx);
         files::show(self, &ctx);
         templates::show(self, &ctx);
+        import::show(self, &ctx);
         self.autosave(&ctx);
     }
 }
