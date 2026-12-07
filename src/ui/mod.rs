@@ -402,6 +402,27 @@ impl SyspadApp {
         }
     }
 
+    /// Saves the text of a note again as a new note of the same project, and opens it.
+    fn duplicate(&mut self, meta: &NoteMeta) {
+        let name = meta.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let text = match self.store.load(&meta.path) {
+            Ok(text) => text,
+            Err(e) => {
+                self.status = Some(format!("Can't duplicate {name}: {e}"));
+                return;
+            }
+        };
+        match self.store.save_new(now(), &meta.project, &text) {
+            Ok(copy) => {
+                self.rescan();
+                let copy_name = copy.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                self.open_note(copy);
+                self.status = Some(format!("Duplicated as {copy_name}"));
+            }
+            Err(e) => self.status = Some(format!("Can't duplicate {name}: {e}")),
+        }
+    }
+
     fn toggle_bookmark(&mut self, meta: &NoteMeta) {
         if let Err(e) = self.bookmarks.toggle(&meta.path) {
             self.status = Some(format!("Can't save bookmarks: {e}"));
@@ -462,7 +483,13 @@ impl SyspadApp {
         }
         // Closing another tab doesn't touch the active one.
         let other = matches!(action, Action::CloseTab(id) if id != self.tabs[self.active].id);
+        // Saving may rename the open note, so a copy of it takes the name it has after the save.
+        let copy_open = matches!(&action, Action::Duplicate(meta) if self.is_open(meta));
         if other || self.save_before_leaving() {
+            let action = match (copy_open, &self.session.meta) {
+                (true, Some(meta)) => Action::Duplicate(meta.clone()),
+                _ => action,
+            };
             self.run(action, ctx);
         } else {
             self.session.pending = Some(action);
@@ -480,6 +507,7 @@ impl SyspadApp {
                 }
             }
             Action::Template(name) => self.new_from_template(&name),
+            Action::Duplicate(meta) => self.duplicate(&meta),
             Action::UseFolder(dir) => self.use_folder(dir),
             Action::Switch(id) => {
                 if let Some(i) = self.tab_index(id) {

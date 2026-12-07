@@ -1676,7 +1676,7 @@ fn row_menu_holds_all_actions() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
     let mut h = harness(tmp.path());
-    let actions = ["Open", "Edit", "Bookmark", "Export…", "Move to trash"];
+    let actions = ["Open", "Edit", "Duplicate", "Bookmark", "Export…", "Move to trash"];
     for a in actions {
         assert!(h.query_by_label(a).is_none(), "{a} is outside the menu");
     }
@@ -2165,4 +2165,54 @@ fn preview_shows_a_table_as_a_grid() {
     assert_eq!(host.left(), db.left());
     assert!(db.top() > host.bottom() && web.top() > db.bottom());
     assert!(h.query_by_label_contains("|").is_none());
+}
+
+/// Files of the notes folder with their text.
+fn files_and_text(dir: &Path) -> Vec<(String, String)> {
+    names(dir).into_iter().filter(|n| n.ends_with(".md")).map(|n| (n.clone(), fs::read_to_string(dir.join(&n)).unwrap())).collect()
+}
+
+#[test]
+fn duplicate_saves_a_copy_and_opens_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261203_090000-aaa.md"), "ALPHA").unwrap();
+    let mut h = harness(tmp.path());
+    row_menu(&mut h, 0, "Duplicate");
+    let files = files_and_text(tmp.path());
+    assert_eq!(files.len(), 2);
+    let copy = files.iter().find(|(n, _)| n != "20261203_090000-aaa.md").unwrap();
+    assert!(copy.0.ends_with("-aaa.md"), "{}", copy.0);
+    assert_eq!(copy.1, "ALPHA");
+    let open = h.state().session.meta.clone().unwrap();
+    assert_eq!(open.path, tmp.path().join(&copy.0));
+    assert_eq!(h.state().status.as_deref(), Some(format!("Duplicated as {}", copy.0).as_str()));
+    assert_eq!(h.state().notes.len(), 2);
+}
+
+#[test]
+fn duplicate_saves_the_open_note_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261203_090000-aaa.md"), "ALPHA").unwrap();
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    press(&mut h, Modifiers::COMMAND, Key::End);
+    type_text(&mut h, " more");
+    row_menu(&mut h, 0, "Duplicate");
+    let files = files_and_text(tmp.path());
+    assert_eq!(files.len(), 2);
+    assert!(files.iter().all(|(_, t)| t == "ALPHA more"), "{files:?}");
+    assert_eq!(tabs(&h).0, ["ALPHA more", "ALPHA more"]);
+}
+
+#[test]
+fn duplicate_of_a_gone_file_reports_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("20261203_090000-aaa.md");
+    fs::write(&file, "ALPHA").unwrap();
+    let mut h = harness(tmp.path());
+    fs::remove_file(&file).unwrap();
+    row_menu(&mut h, 0, "Duplicate");
+    assert!(files_and_text(tmp.path()).is_empty());
+    let status = h.state().status.clone().unwrap_or_default();
+    assert!(status.starts_with("Can't duplicate 20261203_090000-aaa.md:"), "{status}");
 }
