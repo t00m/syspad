@@ -20,6 +20,8 @@ pub enum Block {
     Code { lang: String, text: String },
     Item { depth: usize, marker: String, spans: Vec<Span> },
     Quote(Vec<Span>),
+    /// Rows of cells, the header row first. A cell holds its spans.
+    Table(Vec<Vec<Vec<Span>>>),
     Rule,
 }
 
@@ -43,6 +45,8 @@ struct Builder {
     outer: Vec<Option<(usize, String)>>,
     quote: usize,
     code: Option<(String, String)>,
+    // Rows of the open table.
+    table: Option<Vec<Vec<Vec<Span>>>>,
 }
 
 impl Builder {
@@ -102,7 +106,6 @@ impl Builder {
                 self.break_text();
                 self.inner_start = self.pos.start;
             }
-            Tag::TableHead | Tag::TableRow => self.inner_start = self.pos.start,
             Tag::Paragraph if top => self.start = self.pos.start,
             Tag::Paragraph if self.item.as_ref().is_some_and(|(_, m)| m.is_empty()) || !self.spans.is_empty() => {
                 if self.item.is_some() {
@@ -125,6 +128,8 @@ impl Builder {
                 self.quote += 1;
                 self.start = self.pos.start;
             }
+            Tag::Table(_) => self.table = Some(Vec::new()),
+            Tag::TableHead | Tag::TableRow => self.table.get_or_insert_default().push(Vec::new()),
             Tag::CodeBlock(kind) => {
                 let lang = match kind {
                     CodeBlockKind::Fenced(l) => l.split_whitespace().next().unwrap_or("").to_string(),
@@ -185,10 +190,16 @@ impl Builder {
                 self.flush_item(self.pos.end);
                 self.lists.pop();
             }
-            TagEnd::TableCell => self.push_text(" | ", false),
-            TagEnd::TableHead | TagEnd::TableRow => {
-                let spans = self.take_spans();
-                self.emit(Block::Paragraph(spans), self.inner_start);
+            TagEnd::TableCell => {
+                let cell = self.take_spans();
+                if let Some(row) = self.table.as_mut().and_then(|t| t.last_mut()) {
+                    row.push(cell);
+                }
+            }
+            TagEnd::Table => {
+                if let Some(rows) = self.table.take() {
+                    self.emit(Block::Table(rows), self.inner_start);
+                }
             }
             _ => {}
         }
@@ -250,6 +261,10 @@ fn shown(block: &Block) -> String {
         Block::Heading(_, spans) | Block::Paragraph(spans) | Block::Quote(spans) => join(spans),
         Block::Item { marker, spans, .. } => format!("{marker}{}", join(spans)),
         Block::Code { text, .. } => text.clone(),
+        Block::Table(rows) => {
+            let row = |cells: &Vec<Vec<Span>>| cells.iter().map(|c| join(c)).collect::<Vec<_>>().join(" ");
+            rows.iter().map(row).collect::<Vec<_>>().join("\n")
+        }
         Block::Rule => String::new(),
     }
 }
@@ -285,6 +300,10 @@ pub fn copy_source(markdown: &str, copied: &str) -> String {
             Block::Code { .. } => true,
             Block::Heading(_, spans) | Block::Paragraph(spans) | Block::Quote(spans) | Block::Item { spans, .. } => {
                 markdown[range.clone()].contains(wanted) && !has_link(spans)
+            }
+            Block::Table(rows) => {
+                let links = rows.iter().flatten().any(|c| has_link(c));
+                markdown[range.clone()].contains(wanted) && !links
             }
             Block::Rule => false,
         };
@@ -418,6 +437,7 @@ mod tests {
                 Block::Code { .. } => format!("C {}", shown(b)),
                 Block::Item { .. } => format!("I {}", shown(b)),
                 Block::Quote(_) => format!("Q {}", shown(b)),
+                Block::Table(_) => format!("T {}", shown(b)),
                 Block::Rule => "R".into(),
             })
             .collect()
@@ -445,7 +465,38 @@ mod tests {
     #[test]
     fn quote_and_table_in_an_item_keep_their_order() {
         assert_eq!(order("- text\n\n  > careful\n\n  more"), ["I •text", "Q careful", "I more"]);
-        assert_eq!(order("- hosts\n\n  | a | b |\n  |---|---|\n  | 1 | 2 |"), ["I •hosts", "P a | b | ", "P 1 | 2 | "]);
+        assert_eq!(order("- hosts\n\n  | a | b |\n  |---|---|\n  | 1 | 2 |"), ["I •hosts", "T a b\n1 2"]);
+    }
+
+    #[test]
+    fn table_keeps_header_rows_and_cells() {
+        let md = "| Host | **Disk** |\n|---|---|\n| db01 | `90%` |\n| web01 | 40% |";
+        let b = blocks(md);
+        let Block::Table(rows) = &b[0] else { panic!("{b:?}") };
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0], [vec![plain("Host")], vec![Span { text: "Disk".into(), strong: true, ..Span::default() }]]);
+        assert_eq!(rows[1][1], [Span { text: "90%".into(), code: true, ..Span::default() }]);
+        assert_eq!(rows[2], [vec![plain("web01")], vec![plain("40%")]]);
+        assert_eq!(parse(md)[0].1, 0..md.len());
+    }
+
+    #[test]
+    fn empty_table_cell_has_no_spans() {
+        let b = blocks("| a | b |\n|---|---|\n| 1 |   |");
+        let Block::Table(rows) = &b[0] else { panic!("{b:?}") };
+        assert_eq!(rows[1], [vec![plain("1")], vec![]]);
+    }
+
+    #[test]
+    fn text_around_a_table_stays_apart() {
+        assert_eq!(order("Disks:\n\n| a |\n|---|\n| 1 |\n\nDone."), ["P Disks:", "T a\n1", "P Done."]);
+    }
+
+    #[test]
+    fn copy_of_table_cells_gives_the_table_source() {
+        let md = "Intro\n\n| Host | Disk |\n|---|---|\n| [db01](http://d) | 90% |";
+        assert_eq!(copy_source(md, "Host\tDisk\ndb01\t90%"), "| Host | Disk |\n|---|---|\n| [db01](http://d) | 90% |");
+        assert_eq!(copy_source(md, "90%"), "90%");
     }
 
     #[test]

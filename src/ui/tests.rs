@@ -2148,3 +2148,21 @@ fn close_icon_sits_inside_its_tab() {
         assert_eq!(tab.width(), 150.0, "{title}");
     }
 }
+
+#[test]
+fn preview_shows_a_table_as_a_grid() {
+    let tmp = tempfile::tempdir().unwrap();
+    let md = "Disks\n\n| Host | Use |\n|---|---|\n| db01 | 90% |\n| web01 | 40% |";
+    fs::write(tmp.path().join("20261201_090000-infra.md"), md).unwrap();
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "Disks");
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    let cell = |h: &Harness<'_, SyspadApp>, text: &str| h.get_by_label(text).rect();
+    let (host, use_, db, web) = (cell(&h, "Host"), cell(&h, "Use"), cell(&h, "db01"), cell(&h, "web01"));
+    // Cells of a row share a line; rows of a column share a left edge.
+    assert_eq!(host.top(), use_.top());
+    assert!(use_.left() > host.right());
+    assert_eq!(host.left(), db.left());
+    assert!(db.top() > host.bottom() && web.top() > db.bottom());
+    assert!(h.query_by_label_contains("|").is_none());
+}
