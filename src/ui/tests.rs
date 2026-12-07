@@ -2133,3 +2133,18 @@ fn menu_has_no_register_off_windows() {
     h.get_by_label("Import files…");
     assert!(h.query_by_label_contains("file types").is_none());
 }
+
+#[test]
+fn close_icon_sits_inside_its_tab() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    open_note(&mut h, "BRAVO");
+    for (i, title) in ["ALPHA", "BRAVO"].into_iter().enumerate() {
+        let tab = h.get_all_by_label(title).last().unwrap().rect();
+        let close = h.get_all_by_label("×").nth(i).unwrap().rect();
+        assert!(tab.contains_rect(close), "{title}: tab {tab:?}, close {close:?}");
+        assert_eq!(tab.width(), 150.0, "{title}");
+    }
+}

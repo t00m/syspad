@@ -11,6 +11,8 @@ use crate::session::{Action, Session};
 use crate::store::NoteMeta;
 
 const TAB_WIDTH: f32 = 150.0;
+/// Width of the close icon at the right end of a tab.
+const CLOSE_WIDTH: f32 = 16.0;
 /// Title of a tab with no text yet.
 pub(super) const BLANK: &str = "New note";
 
@@ -218,12 +220,25 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 let hint = name.map_or_else(|| "Not saved yet".into(), |n| n.to_string_lossy().into_owned());
                 ui.push_id(tab.id, |ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
-                    let button = egui::Button::selectable(i == app.active, title(session)).truncate();
-                    let resp = ui.add_sized([TAB_WIDTH, ui.spacing().interact_size.y], button).on_hover_text(hint);
+                    // The close icon goes in a slot at the right end of the tab, inside its highlight.
+                    let slot = egui::IdSalt::new("close");
+                    let size = egui::vec2(TAB_WIDTH, ui.spacing().interact_size.y);
+                    let button = egui::Button::selectable(i == app.active, title(session))
+                        .truncate()
+                        .right_text(egui::Atom::custom(slot, egui::vec2(CLOSE_WIDTH, size.y)))
+                        .min_size(size);
+                    let tab_ui = |ui: &mut egui::Ui| {
+                        ui.set_max_width(TAB_WIDTH);
+                        button.atom_ui(ui)
+                    };
+                    let shown = ui.scope(tab_ui).inner;
+                    let resp = shown.response.clone().on_hover_text(hint);
                     if resp.clicked() {
                         action = Some(Action::Switch(tab.id));
                     }
-                    let close = ui.add(egui::Button::new(egui::RichText::new("×").size(18.0)).frame(false)).on_hover_text("Close tab");
+                    let icon = egui::Button::new(egui::RichText::new("×").size(18.0)).frame(false);
+                    let place = shown.rect(slot).unwrap_or(resp.rect);
+                    let close = ui.place(place, icon).on_hover_text("Close tab");
                     if i == app.active && scroll_to_active {
                         ui.scroll_to_rect(resp.rect.union(close.rect), None);
                     }
