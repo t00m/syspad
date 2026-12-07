@@ -2258,3 +2258,95 @@ fn the_folder_is_not_read_again_when_nothing_changed() {
     watch_wait(&mut h);
     assert_eq!(h.state().index_gen, before);
 }
+
+/// A window that gets messages from later starts through the returned sender.
+fn listening(dir: &Path) -> (Harness<'static, SyspadApp>, std::sync::mpsc::Sender<crate::instance::Message>) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let dir = dir.to_path_buf();
+    let mut h = Harness::builder()
+        .with_size(eframe::egui::vec2(1000.0, 700.0))
+        .build_eframe(move |_| SyspadApp::new(dir).listen_to(rx));
+    h.run();
+    (h, tx)
+}
+
+#[test]
+fn notes_from_a_later_start_open_as_tabs() {
+    use crate::instance::Message;
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("a.txt", b"one"), ("b.md", b"two")]);
+    let (mut h, tx) = listening(&notes);
+    let out = crate::import::run(&crate::store::NoteStore::new(notes.clone()), super::now(), "", &files);
+    let names = out.saved.iter().map(|m| m.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    tx.send(Message::Open { notes: names, reports: vec!["/x/gone.txt: file not found".into()] }).unwrap();
+    h.run();
+    assert_eq!(h.state().tab_titles(), ["a.txt", "b.md"]);
+    assert_eq!(h.state().active, 1);
+    assert_eq!(h.state().import_reports, ["/x/gone.txt: file not found"]);
+}
+
+#[test]
+fn notes_from_a_later_start_wait_for_an_unsaved_note() {
+    use crate::instance::Message;
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("a.txt", b"one")]);
+    let (mut h, tx) = listening(&notes);
+    let out = crate::import::run(&crate::store::NoteStore::new(notes.clone()), super::now(), "", &files);
+    // The notes folder turns into a file, so the open note can't be saved.
+    let blocked = tmp.path().join("blocked");
+    fs::write(&blocked, "x").unwrap();
+    h.state_mut().store = crate::store::NoteStore::new(blocked);
+    no_watch(&mut h);
+    type_text(&mut h, "draft");
+    let names = out.saved.iter().map(|m| m.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    tx.send(Message::Open { notes: names, reports: vec![] }).unwrap();
+    h.run();
+    assert_eq!(h.state().session.text, "draft");
+    assert_eq!(h.state().tab_titles().len(), 1);
+    assert_eq!(h.state().import_reports, [super::import::NOT_OPEN]);
+}
+
+#[test]
+fn pick_from_a_later_start_opens_the_picker() {
+    use crate::instance::Message;
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("a.txt", b"one")]);
+    let (mut h, tx) = listening(&notes);
+    let calls = fake_picker(h.state_mut(), Some(files));
+    tx.send(Message::Pick("infra".into())).unwrap();
+    h.run();
+    h.run();
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(names(&notes).iter().any(|n| n.ends_with("-infra.md")), "{:?}", names(&notes));
+}
+
+#[test]
+fn show_from_a_later_start_changes_nothing() {
+    use crate::instance::Message;
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let (mut h, tx) = listening(tmp.path());
+    open_note(&mut h, "ALPHA");
+    tx.send(Message::Show).unwrap();
+    h.run();
+    assert_eq!(tabs(&h), (vec!["ALPHA".into()], 0));
+}
+
+#[test]
+fn another_notes_folder_takes_the_lock_along() {
+    use crate::instance::{claim, Claim, Message};
+    let tmp = tempfile::tempdir().unwrap();
+    let (locks, one, two) = (tmp.path().join("locks"), tmp.path().join("one"), tmp.path().join("two"));
+    fs::create_dir_all(&one).unwrap();
+    fs::create_dir_all(&two).unwrap();
+    let Claim::First(server) = claim(&locks, &one, &Message::Show) else { panic!("no window yet") };
+    let dir = one.clone();
+    let mut h = Harness::builder()
+        .with_size(eframe::egui::vec2(1000.0, 700.0))
+        .build_eframe(move |cc| SyspadApp::new(dir).listen(server, &cc.egui_ctx));
+    h.run();
+    h.state_mut().use_folder(two.clone());
+    h.run();
+    assert!(matches!(claim(&locks, &two, &Message::Show), Claim::Sent));
+    assert!(matches!(claim(&locks, &one, &Message::Show), Claim::First(_)));
+}

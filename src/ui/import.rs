@@ -7,6 +7,7 @@ use eframe::egui;
 
 use super::{now, SyspadApp};
 use crate::import::{self, Outcome, Start};
+use crate::instance::{Message, Server};
 
 /// Answer of the file picker: the chosen files, or None if it was cancelled.
 pub(super) type Picked = Receiver<Option<Vec<PathBuf>>>;
@@ -42,7 +43,7 @@ impl FileTypes {
 }
 
 /// Line added when the open note can't be saved before the imported notes open.
-const NOT_OPEN: &str = "Imported notes are not open: the open note is not saved";
+pub(super) const NOT_OPEN: &str = "Imported notes are not open: the open note is not saved";
 
 /// Opens the system file picker in a thread, so the window stays alive.
 pub(super) fn pick_files(ctx: &egui::Context) -> Picked {
@@ -65,6 +66,53 @@ impl SyspadApp {
             Start::Plain => {}
         }
         self
+    }
+
+    /// Takes the work of later starts on the same notes folder.
+    pub fn listen(mut self, mut server: Server, ctx: &egui::Context) -> Self {
+        let ctx = ctx.clone();
+        server.on_message(move || ctx.request_repaint());
+        self.messages = server.messages();
+        self.instance = Some(server);
+        self
+    }
+
+    /// Takes messages from this channel, as if later starts sent them.
+    #[cfg(test)]
+    pub(super) fn listen_to(mut self, messages: Receiver<Message>) -> Self {
+        self.messages = Some(messages);
+        self
+    }
+
+    /// Does the work later starts sent, and comes to the front for each.
+    pub(super) fn poll_messages(&mut self, ctx: &egui::Context) {
+        let Some(rx) = &self.messages else { return };
+        let messages: Vec<Message> = rx.try_iter().collect();
+        for message in messages {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            match message {
+                Message::Show => {}
+                Message::Pick(project) => self.pick_import(project, ctx),
+                Message::Open { notes, reports } => self.open_sent(&notes, reports),
+            }
+        }
+    }
+
+    /// Opens notes another start saved in this folder, like an import from the picker.
+    fn open_sent(&mut self, names: &[String], reports: Vec<String>) {
+        self.rescan();
+        let named = |n: &&crate::store::NoteMeta| n.path.file_name().is_some_and(|f| names.iter().any(|m| f == m.as_str()));
+        let mut saved: Vec<_> = self.notes.iter().filter(named).cloned().collect();
+        // In the order the files were given.
+        saved.sort_by_key(|n| names.iter().position(|m| n.path.file_name().is_some_and(|f| f == m.as_str())));
+        let outcome = Outcome { saved, reports: reports.into_iter().map(|line| import::Report { line, failed: true }).collect() };
+        if self.save_before_leaving() {
+            self.show_imported(outcome);
+        } else {
+            self.import_reports.extend(outcome.reports.into_iter().map(|r| r.line));
+            self.import_reports.push(NOT_OPEN.into());
+        }
     }
 
     /// Opens the file picker; the notes get this project.

@@ -105,6 +105,9 @@ pub struct SyspadApp {
     /// Change time of the notes folder at the last scan, and when to look at it again.
     folder_stamp: Option<std::time::SystemTime>,
     next_watch: f64,
+    /// Listens for later starts on this notes folder, and what they sent.
+    instance: Option<crate::instance::Server>,
+    messages: Option<std::sync::mpsc::Receiver<crate::instance::Message>>,
 }
 
 /// Picker for a project. `unknown` shows as empty, so a name can be typed right away.
@@ -165,6 +168,8 @@ impl SyspadApp {
             file_types_result: None,
             folder_stamp: None,
             next_watch: 0.0,
+            instance: None,
+            messages: None,
         };
         app.rescan();
         app
@@ -190,6 +195,12 @@ impl SyspadApp {
             && let Err(e) = folders.save(&dir)
         {
             self.status = Some(format!("Using {}, but can't remember it: {e}", dir.display()));
+        }
+        // Later starts on the new folder come here; those on the old one get their own window.
+        if let Some(server) = &mut self.instance
+            && !server.move_to(&dir)
+        {
+            self.status = Some(format!("Notes folder: {}. Another syspad window shows it too", dir.display()));
         }
         self.bookmarks = Bookmarks::load(&dir);
         self.store = NoteStore::new(dir);
@@ -670,6 +681,7 @@ impl eframe::App for SyspadApp {
         import::show(self, &ctx);
         import::show_file_types(self, &ctx);
         self.poll_import(&ctx);
+        self.poll_messages(&ctx);
         self.autosave(&ctx);
         self.watch_folder(&ctx);
     }
