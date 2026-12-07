@@ -2259,6 +2259,39 @@ fn the_folder_is_not_read_again_when_nothing_changed() {
     assert_eq!(h.state().index_gen, before);
 }
 
+/// Each save changes the folder, so a look at it must not open every note again.
+#[cfg(unix)]
+#[test]
+fn a_new_look_at_the_folder_reads_only_changed_notes() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let old = tmp.path().join("20261203_090000-aaa.md");
+    fs::write(&old, "ALPHA").unwrap();
+    let mut h = harness(tmp.path());
+    // Opening this note now fails, so its title only stays if it is not read again.
+    fs::set_permissions(&old, fs::Permissions::from_mode(0o000)).unwrap();
+    fs::write(tmp.path().join("20261203_100000-bbb.md"), "BRAVO").unwrap();
+    watch_wait(&mut h);
+    fs::set_permissions(&old, fs::Permissions::from_mode(0o644)).unwrap();
+    let titles: Vec<_> = h.state().notes.iter().map(|n| n.title.clone()).collect();
+    assert_eq!(titles, ["ALPHA", "BRAVO"]);
+    h.get_by_label_contains("ALPHA");
+}
+
+#[test]
+fn a_note_changed_by_another_program_gets_its_new_title() {
+    let tmp = tempfile::tempdir().unwrap();
+    let note = tmp.path().join("20261203_090000-aaa.md");
+    fs::write(&note, "ALPHA").unwrap();
+    let mut h = harness(tmp.path());
+    fs::write(&note, "CHARLIE changed").unwrap();
+    // The folder changes too, so it is looked at again.
+    fs::write(tmp.path().join("20261203_100000-bbb.md"), "BRAVO").unwrap();
+    watch_wait(&mut h);
+    let titles: Vec<_> = h.state().notes.iter().map(|n| n.title.clone()).collect();
+    assert_eq!(titles, ["CHARLIE changed", "BRAVO"]);
+}
+
 /// A window that gets messages from later starts through the returned sender.
 fn listening(dir: &Path) -> (Harness<'static, SyspadApp>, std::sync::mpsc::Sender<crate::instance::Message>) {
     let (tx, rx) = std::sync::mpsc::channel();

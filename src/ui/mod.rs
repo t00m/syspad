@@ -219,7 +219,8 @@ impl SyspadApp {
     fn rescan(&mut self) {
         // Taken first, so a note that lands during the scan is found on the next look.
         self.folder_stamp = folder_stamp(self.store.dir());
-        match self.store.scan() {
+        // Only new and changed notes are opened: this runs after each save, and on Windows opening is slow.
+        match self.store.scan_known(self.index.known_title()) {
             Ok(notes) => self.notes = notes,
             Err(e) => self.status = Some(format!("Can't read {}: {e}", self.store.dir().display())),
         }

@@ -61,6 +61,11 @@ impl NoteStore {
 
     /// Lists all notes, oldest first. A missing folder means no notes.
     pub fn scan(&self) -> io::Result<Vec<NoteMeta>> {
+        self.scan_known(|_, _| None)
+    }
+
+    /// Like `scan`, but a note whose title `known` gives for the file as it is now is not opened.
+    pub fn scan_known(&self, known: impl Fn(&Path, &fs::Metadata) -> Option<String>) -> io::Result<Vec<NoteMeta>> {
         let entries = match fs::read_dir(&self.dir) {
             Ok(e) => e,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -74,7 +79,8 @@ impl NoteStore {
                 continue;
             };
             let path = entry.path();
-            let title = read_title(&path).unwrap_or_default();
+            let title = entry.metadata().ok().and_then(|m| known(&path, &m));
+            let title = title.unwrap_or_else(|| read_title(&path).unwrap_or_default());
             notes.push(NoteMeta { path, timestamp, sep, project, title });
         }
         sort_notes(&mut notes);

@@ -18,7 +18,10 @@ const LEAD: usize = 20;
 type Stamp = Option<(SystemTime, u64)>;
 
 fn stamp(path: &Path) -> Stamp {
-    let m = std::fs::metadata(path).ok()?;
+    stamp_of(&std::fs::metadata(path).ok()?)
+}
+
+fn stamp_of(m: &std::fs::Metadata) -> Stamp {
     Some((m.modified().ok()?, m.len()))
 }
 
@@ -98,6 +101,15 @@ impl SearchIndex {
                 _ => Entry::new(meta.clone(), read(&meta.path), now),
             };
             self.entries.push(entry);
+        }
+    }
+
+    /// Title of a note, if its file has not changed since it was read.
+    pub fn known_title(&self) -> impl Fn(&Path, &std::fs::Metadata) -> Option<String> + '_ {
+        let known: HashMap<&Path, &Entry> = self.entries.iter().map(|e| (e.meta.path.as_path(), e)).collect();
+        move |path, m| {
+            let e = known.get(path)?;
+            (e.stamp.is_some() && e.stamp == stamp_of(m)).then(|| e.meta.title.clone())
         }
     }
 
