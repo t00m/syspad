@@ -169,9 +169,14 @@ impl NoteStore {
     }
 
     fn meta(&self, path: PathBuf, timestamp: NaiveDateTime, sep: char, project: &str, text: &str) -> NoteMeta {
-        let title = text.lines().find_map(title_of).unwrap_or_default();
+        let title = title_in(text);
         NoteMeta { path, timestamp, sep, project: project.to_string(), title }
     }
+}
+
+/// Title of a note with this text.
+pub fn title_in(text: &str) -> String {
+    text.lines().find_map(title_of).unwrap_or_default()
 }
 
 /// Oldest first, then by project.

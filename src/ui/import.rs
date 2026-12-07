@@ -137,19 +137,19 @@ impl SyspadApp {
         self.import_pick = None;
         let Some(files) = files else { return };
         let outcome = import::run(&self.store, now(), &project, &files);
+        self.rescan();
         // Only the active tab may hold unsaved text, so others open only when it has none.
         if self.may_leave() {
             self.show_imported(outcome);
         } else {
-            self.rescan();
             self.import_reports.extend(outcome.reports.into_iter().map(|r| r.line));
             self.import_reports.push(NOT_OPEN.into());
         }
     }
 
     /// Opens each new note in its own tab, in order, and keeps the reports for the dialog.
+    /// The lists must already hold the new notes.
     fn show_imported(&mut self, outcome: Outcome) {
-        self.rescan();
         for meta in outcome.saved {
             self.open_note(meta);
         }

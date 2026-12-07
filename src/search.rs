@@ -31,8 +31,19 @@ fn collapse(s: &str) -> String {
 
 /// Lowercase text without accents or compatibility forms, so `Café` matches `cafe` and `ﬁle` matches `file`.
 pub fn fold(s: &str) -> String {
-    let base: String = s.nfkd().filter(|c| !is_combining_mark(*c)).collect();
-    base.to_lowercase().replace('ß', "ss").replace('ς', "σ")
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    // Plain ASCII needs no decomposition, and decomposition never reaches across an ASCII character.
+    while !rest.is_empty() {
+        let ascii = rest.bytes().position(|b| !b.is_ascii()).unwrap_or(rest.len());
+        out.push_str(&rest[..ascii].to_ascii_lowercase());
+        rest = &rest[ascii..];
+        let other = rest.char_indices().find(|(_, c)| c.is_ascii()).map_or(rest.len(), |(i, _)| i);
+        let base: String = rest[..other].nfkd().filter(|c| !is_combining_mark(*c)).collect();
+        out.push_str(&base.to_lowercase());
+        rest = &rest[other..];
+    }
+    if out.contains(['ß', 'ς']) { out.replace('ß', "ss").replace('ς', "σ") } else { out }
 }
 
 /// Splits a query into folded terms. Quoted text stays one term.
@@ -294,6 +305,29 @@ mod tests {
     #[test]
     fn fold_ignores_case_and_accents() {
         assert_eq!(fold("Café ÀÉÎÕÜ ñ"), "cafe aeiou n");
+    }
+
+    #[test]
+    fn fold_gives_the_same_as_folding_the_whole_text_at_once() {
+        let whole = |s: &str| {
+            let base: String = s.nfkd().filter(|c| !is_combining_mark(*c)).collect();
+            base.to_lowercase().replace('ß', "ss").replace('ς', "σ")
+        };
+        for s in [
+            "",
+            "Plain ASCII, Line 2\n\tTabs",
+            "Café ÀÉÎÕÜ ñ",
+            "e\u{301}x A\u{300}\u{327}B",
+            "\u{301}starts with a mark",
+            "ﬁle Ａｂｃ ½ ㎒",
+            "Straße STRASSE ẞ",
+            "ΟΔΟΣ οδος ΣΑΣ.",
+            "İstanbul ǅ ﬃ",
+            "日本語 mixed 한국어 text",
+            "emoji 🙂 and ‽",
+        ] {
+            assert_eq!(fold(s), whole(s), "{s:?}");
+        }
     }
 
     #[test]

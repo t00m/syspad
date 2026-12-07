@@ -209,15 +209,29 @@ impl SyspadApp {
     fn rescan(&mut self) {
         // Taken first, so a note that lands during the scan is found on the next look.
         self.folder_stamp = folder_stamp(self.store.dir());
-        // Only new and changed notes are opened: this runs after each save, and on Windows opening is slow.
-        match self.store.scan_known(self.index.known_title()) {
+        // Only new and changed notes are opened, each once: this runs after each save, and on Windows opening is slow.
+        let store = &self.store;
+        let known = self.index.known_title();
+        let read = std::cell::RefCell::new(std::collections::HashMap::new());
+        let title = |p: &std::path::Path, m: &std::fs::Metadata| {
+            known(p, m).or_else(|| {
+                let text = store.load_lossy(p);
+                let title = crate::store::title_in(&text);
+                read.borrow_mut().insert(p.to_path_buf(), text);
+                Some(title)
+            })
+        };
+        let scanned = store.scan_known(title);
+        drop(known);
+        match scanned {
             Ok(notes) => self.notes = notes,
             Err(e) => self.status = Some(format!("Can't read {}: {e}", self.store.dir().display())),
         }
+        let mut read = read.into_inner();
+        let store = &self.store;
+        self.index.update(&self.notes, |p| read.remove(p).unwrap_or_else(|| store.load_lossy(p)));
         self.bookmarks.reload();
         self.reload_templates();
-        let store = &self.store;
-        self.index.update(&self.notes, |p| store.load_lossy(p));
         self.lists_changed();
     }
 
