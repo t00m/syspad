@@ -32,6 +32,8 @@ const SAVE_PAUSE: f64 = 2.0;
 const SAVE_MAX: f64 = 10.0;
 /// Seconds to wait after a failed autosave.
 const SAVE_RETRY: f64 = 5.0;
+/// Seconds between two looks at the notes folder for notes other programs wrote.
+const WATCH_EVERY: f64 = 2.0;
 
 pub struct SyspadApp {
     store: NoteStore,
@@ -100,6 +102,9 @@ pub struct SyspadApp {
     file_types: Option<import::FileTypes>,
     /// Line of the open `File types` dialog.
     file_types_result: Option<String>,
+    /// Change time of the notes folder at the last scan, and when to look at it again.
+    folder_stamp: Option<std::time::SystemTime>,
+    next_watch: f64,
 }
 
 /// Picker for a project. `unknown` shows as empty, so a name can be typed right away.
@@ -158,6 +163,8 @@ impl SyspadApp {
             pick_files: Box::new(import::pick_files),
             file_types: import::FileTypes::of_system(),
             file_types_result: None,
+            folder_stamp: None,
+            next_watch: 0.0,
         };
         app.rescan();
         app
@@ -199,6 +206,8 @@ impl SyspadApp {
     }
 
     fn rescan(&mut self) {
+        // Taken first, so a note that lands during the scan is found on the next look.
+        self.folder_stamp = folder_stamp(self.store.dir());
         match self.store.scan() {
             Ok(notes) => self.notes = notes,
             Err(e) => self.status = Some(format!("Can't read {}: {e}", self.store.dir().display())),
@@ -208,6 +217,18 @@ impl SyspadApp {
         let store = &self.store;
         self.index.update(&self.notes, |p| store.load_lossy(p));
         self.lists_changed();
+    }
+
+    /// Reads the notes folder again when another program, or another syspad, changed it.
+    fn watch_folder(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
+        if now >= self.next_watch {
+            self.next_watch = now + WATCH_EVERY;
+            if folder_stamp(self.store.dir()) != self.folder_stamp {
+                self.rescan();
+            }
+        }
+        ctx.request_repaint_after_secs((self.next_watch - now) as f32);
     }
 
     /// Puts the note just saved in the lists, without reading the folder again.
@@ -650,7 +671,13 @@ impl eframe::App for SyspadApp {
         import::show_file_types(self, &ctx);
         self.poll_import(&ctx);
         self.autosave(&ctx);
+        self.watch_folder(&ctx);
     }
+}
+
+/// Last change of the folder. Adding, removing or renaming a file in it changes this.
+fn folder_stamp(dir: &std::path::Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(dir).and_then(|m| m.modified()).ok()
 }
 
 fn count_notes(n: usize) -> String {

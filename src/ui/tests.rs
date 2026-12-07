@@ -261,6 +261,11 @@ fn click_nth(h: &mut Harness<'_, SyspadApp>, label: &str, n: usize) {
     h.run();
 }
 
+/// Stops looking at the notes folder, so a file can go away while its row still shows.
+fn no_watch(h: &mut Harness<'_, SyspadApp>) {
+    h.state_mut().next_watch = f64::INFINITY;
+}
+
 /// Opens the menu of a note row and clicks one of its actions.
 fn row_menu(h: &mut Harness<'_, SyspadApp>, n: usize, action: &str) {
     click_nth(h, "•••", n);
@@ -348,6 +353,7 @@ fn delete_of_missing_file_shows_error() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
     let mut h = harness(tmp.path());
+    no_watch(&mut h);
     at_dec_2026(&mut h);
     fs::remove_file(tmp.path().join("20261201_100000-ops.md")).unwrap();
     row_menu(&mut h, 0, "Move to trash");
@@ -2210,9 +2216,45 @@ fn duplicate_of_a_gone_file_reports_it() {
     let file = tmp.path().join("20261203_090000-aaa.md");
     fs::write(&file, "ALPHA").unwrap();
     let mut h = harness(tmp.path());
+    no_watch(&mut h);
     fs::remove_file(&file).unwrap();
     row_menu(&mut h, 0, "Duplicate");
     assert!(files_and_text(tmp.path()).is_empty());
     let status = h.state().status.clone().unwrap_or_default();
     assert!(status.starts_with("Can't duplicate 20261203_090000-aaa.md:"), "{status}");
+}
+
+/// Runs frames for a little more than the time between two looks at the notes folder.
+fn watch_wait(h: &mut Harness<'_, SyspadApp>) {
+    let t = h.ctx.input(|i| i.time) + super::WATCH_EVERY + 0.5;
+    h.input_mut().time = Some(t);
+    h.run();
+    h.run();
+}
+
+#[test]
+fn a_note_written_by_another_program_shows_up() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261203_090000-aaa.md"), "ALPHA").unwrap();
+    let mut h = harness(tmp.path());
+    assert_eq!(h.state().notes.len(), 1);
+    fs::write(tmp.path().join("20261203_100000-bbb.md"), "BRAVO").unwrap();
+    watch_wait(&mut h);
+    assert_eq!(h.state().notes.len(), 2);
+    h.get_by_label_contains("BRAVO");
+    fs::remove_file(tmp.path().join("20261203_090000-aaa.md")).unwrap();
+    watch_wait(&mut h);
+    assert_eq!(h.state().notes.len(), 1);
+    assert!(h.query_by_label_contains("ALPHA").is_none());
+}
+
+#[test]
+fn the_folder_is_not_read_again_when_nothing_changed() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261203_090000-aaa.md"), "ALPHA").unwrap();
+    let mut h = harness(tmp.path());
+    let before = h.state().index_gen;
+    watch_wait(&mut h);
+    watch_wait(&mut h);
+    assert_eq!(h.state().index_gen, before);
 }
