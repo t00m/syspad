@@ -107,7 +107,7 @@ impl SyspadApp {
         // In the order the files were given.
         saved.sort_by_key(|n| names.iter().position(|m| n.path.file_name().is_some_and(|f| f == m.as_str())));
         let outcome = Outcome { saved, reports: reports.into_iter().map(|line| import::Report { line, failed: true }).collect() };
-        if self.save_before_leaving() {
+        if self.may_leave() {
             self.show_imported(outcome);
         } else {
             self.import_reports.extend(outcome.reports.into_iter().map(|r| r.line));
@@ -137,8 +137,8 @@ impl SyspadApp {
         self.import_pick = None;
         let Some(files) = files else { return };
         let outcome = import::run(&self.store, now(), &project, &files);
-        // Only the active tab may hold unsaved text, so it is saved before others open.
-        if self.save_before_leaving() {
+        // Only the active tab may hold unsaved text, so others open only when it has none.
+        if self.may_leave() {
             self.show_imported(outcome);
         } else {
             self.rescan();

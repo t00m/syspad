@@ -117,7 +117,6 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         }
         if resp.changed() {
             app.session.mark_typing(super::now());
-            app.last_edit = ui.input(|i| i.time);
         }
         resp.context_menu(|ui| {
             let ctx = ui.ctx().clone();
@@ -193,7 +192,6 @@ fn insert(app: &mut SyspadApp, ctx: &egui::Context, new: &str) {
     app.session.text.replace_range(bytes, new);
     set_cursor(app, ctx, range.start + new.chars().count());
     app.session.mark_typing(super::now());
-    app.last_edit = ctx.input(|i| i.time);
     app.focus_editor = true;
 }
 
@@ -263,11 +261,6 @@ fn preview_menu(app: &mut SyspadApp, ui: &mut egui::Ui, rect: egui::Rect) {
     if close || escape || outside {
         app.preview_menu = None;
     }
-}
-
-/// True while the user types a project name.
-pub(super) fn picker_focused(ctx: &egui::Context) -> bool {
-    ctx.memory(|m| m.has_focus(egui::Id::unique(PICKER_ID)))
 }
 
 fn picker(app: &mut SyspadApp, ui: &mut egui::Ui) {

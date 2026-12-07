@@ -111,34 +111,18 @@ impl SyspadApp {
         self.files = Some(FilesDialog { kind: Kind::Export, path, notes, picked: None, error: None, browse: None });
     }
 
-    /// Saves the open note before its file is copied.
-    fn save_before_copy(&mut self) -> Result<(), String> {
-        // An emptied note can't be saved; its file still holds the last text.
-        if !self.session.text.trim().is_empty() && !self.save_before_leaving() {
-            // An outside change is asked about in its own dialog.
-            let why = self.status.clone().unwrap_or_default();
-            return Err(format!("The open note is not saved yet. {why}"));
-        }
-        Ok(())
-    }
-
     /// Does what the dialog is for. The error is shown in the dialog.
     fn run_files(&mut self, kind: Kind, path: PathBuf, replace: bool, ctx: &egui::Context) -> Result<(), String> {
         match kind {
             Kind::Backup => {
-                self.save_before_copy()?;
                 let (path, same) = with_extension(path, "zip");
                 let n = backup::backup(self.store.dir(), &path, replace && same).map_err(|e| format!("Can't back up: {e}"))?;
                 let files = if n == 1 { "file" } else { "files" };
                 self.status = Some(format!("Backed up {n} {files} to {}", path.display()));
             }
             Kind::Export => {
-                let notes = |app: &Self| app.files.as_ref().map(|f| f.notes.clone()).unwrap_or_default();
-                if self.session.meta.as_ref().is_some_and(|m| notes(self).contains(&m.path)) {
-                    self.save_before_copy()?;
-                }
-                // Read again: the save may have renamed a note.
-                let notes = notes(self);
+                // Copies the files as saved: unsaved changes are not in them.
+                let notes = self.files.as_ref().map(|f| f.notes.clone()).unwrap_or_default();
                 let (path, same) = with_extension(path, if notes.len() == 1 { "md" } else { "zip" });
                 backup::export(&notes, &path, replace && same).map_err(|e| format!("Can't export: {e}"))?;
                 self.status = Some(format!("Exported {} to {}", super::count_notes(notes.len()), path.display()));

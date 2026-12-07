@@ -1005,7 +1005,14 @@ fn long_lists_draw_only_visible_rows() {
     assert!(drawn < 100, "{drawn} rows drawn");
 }
 
-/// Lets enough time pass for an autosave.
+/// Answers the unsaved changes dialog. It comes after the toolbar, which has a Save button too.
+fn answer(h: &mut Harness<'_, SyspadApp>, choice: &str) {
+    h.get_by_label("Unsaved changes");
+    h.get_all_by_label(choice).last().unwrap().click();
+    h.run();
+}
+
+/// Lets time pass, as a user would between two actions.
 fn wait(h: &mut Harness<'_, SyspadApp>) {
     for _ in 0..40 {
         h.step();
@@ -1033,11 +1040,14 @@ fn open_note(h: &mut Harness<'_, SyspadApp>, title: &str) {
 }
 
 #[test]
-fn typed_text_is_saved_after_a_pause() {
+fn typed_text_is_saved_only_on_purpose() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     type_text(&mut h, "df -h");
     wait(&mut h);
+    assert!(names(tmp.path()).is_empty());
+    assert!(h.state().session.is_dirty());
+    press(&mut h, Modifiers::COMMAND, Key::S);
     let files = names(tmp.path());
     assert_eq!(files.len(), 1);
     assert_eq!(read(tmp.path(), &files[0]), "df -h");
@@ -1045,6 +1055,8 @@ fn typed_text_is_saved_after_a_pause() {
     h.get_by_label("1 note");
     type_text(&mut h, " /var");
     wait(&mut h);
+    assert_eq!(read(tmp.path(), &files[0]), "df -h");
+    press(&mut h, Modifiers::COMMAND, Key::S);
     assert_eq!(names(tmp.path()), files);
     assert_eq!(read(tmp.path(), &files[0]).len(), "df -h /var".len());
     search_for(&mut h, "var");
@@ -1052,7 +1064,7 @@ fn typed_text_is_saved_after_a_pause() {
 }
 
 #[test]
-fn blank_note_is_never_autosaved() {
+fn blank_note_is_never_saved() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     type_text(&mut h, "  ");
@@ -1063,7 +1075,7 @@ fn blank_note_is_never_autosaved() {
 }
 
 #[test]
-fn choosing_a_project_renames_the_note_at_once() {
+fn choosing_a_project_renames_the_note_when_saved() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());
     let mut h = harness(tmp.path());
@@ -1072,6 +1084,9 @@ fn choosing_a_project_renames_the_note_at_once() {
     press(&mut h, Modifiers::COMMAND, Key::A);
     type_text(&mut h, "ops");
     press(&mut h, Modifiers::NONE, Key::Enter);
+    wait(&mut h);
+    assert_eq!(names(tmp.path()), ["20261203_090000-aaa.md", "20261203_100000-bbb.md"]);
+    press(&mut h, Modifiers::COMMAND, Key::S);
     assert_eq!(names(tmp.path()), ["20261203_090000-ops.md", "20261203_100000-bbb.md"]);
 }
 
@@ -1083,11 +1098,12 @@ fn half_typed_project_is_not_used() {
     press(&mut h, Modifiers::COMMAND, Key::L);
     type_text(&mut h, "inf");
     wait(&mut h);
-    // The text is safe, under its old project, and the picker keeps what was typed.
-    assert!(names(tmp.path())[0].ends_with("-unknown.md"));
+    // Nothing is written, and the picker keeps what was typed.
+    assert!(names(tmp.path()).is_empty());
     assert_eq!(h.state().picker.input, "inf");
     type_text(&mut h, "ra");
     press(&mut h, Modifiers::NONE, Key::Enter);
+    press(&mut h, Modifiers::COMMAND, Key::S);
     let files = names(tmp.path());
     assert_eq!(files.len(), 1);
     assert!(files[0].ends_with("-infra.md"), "{files:?}");
@@ -1098,33 +1114,53 @@ fn picker_stays_empty_for_a_note_without_project() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     type_text(&mut h, "df -h");
-    wait(&mut h);
+    press(&mut h, Modifiers::COMMAND, Key::S);
     assert_eq!(h.state().picker.input, "");
     assert!(!h.state().session.is_dirty());
 }
 
 #[test]
-fn leaving_a_note_saves_it_without_asking() {
+fn leaving_an_unsaved_note_asks_and_save_keeps_the_text() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());
     let mut h = harness(tmp.path());
     open_note(&mut h, "ALPHA");
     type_text(&mut h, "x");
     open_note(&mut h, "BRAVO");
+    h.get_by_label("Unsaved changes");
+    assert!(h.state().session.text.contains('x'));
+    assert_eq!(read(tmp.path(), "20261203_090000-aaa.md"), "ALPHA");
+    answer(&mut h, "Save");
     assert_eq!(h.state().session.text, "BRAVO");
     assert!(read(tmp.path(), "20261203_090000-aaa.md").contains('x'));
 }
 
 #[test]
-fn closing_saves_without_asking() {
+fn leaving_an_unsaved_note_and_discarding_keeps_the_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    type_text(&mut h, "x");
+    open_note(&mut h, "BRAVO");
+    answer(&mut h, "Discard");
+    assert_eq!(h.state().session.text, "BRAVO");
+    assert_eq!(read(tmp.path(), "20261203_090000-aaa.md"), "ALPHA");
+    assert!(h.query_by_label("Unsaved changes").is_none());
+}
+
+#[test]
+fn closing_with_unsaved_text_asks() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     type_text(&mut h, "df -h");
     let id = eframe::egui::ViewportId::ROOT;
     h.input_mut().viewports.entry(id).or_default().events.push(eframe::egui::ViewportEvent::Close);
     h.step();
-    assert_eq!(names(tmp.path()).len(), 1);
-    assert_eq!(h.state().session.pending, None);
+    h.run();
+    assert!(names(tmp.path()).is_empty());
+    assert_eq!(h.state().session.pending, Some(crate::session::Action::Close));
+    h.get_by_label("Unsaved changes");
 }
 
 #[test]
@@ -1136,9 +1172,10 @@ fn clicking_the_row_of_the_open_note_keeps_the_text() {
     type_text(&mut h, "x");
     h.state_mut().picker.input = "zzz".into();
     open_note(&mut h, "ALPHA");
-    assert!(tmp.path().join("20261203_090000-zzz.md").exists());
+    assert!(!tmp.path().join("20261203_090000-zzz.md").exists());
+    assert_eq!(read(tmp.path(), "20261203_090000-aaa.md"), "ALPHA");
     assert!(h.state().session.text.contains('x'));
-    assert!(!h.state().status.as_ref().unwrap().contains("Can't"));
+    assert!(h.query_by_label("Unsaved changes").is_none());
 }
 
 #[test]
@@ -1156,14 +1193,14 @@ fn undo_never_brings_back_another_note() {
     assert_eq!(read(tmp.path(), "20261203_100000-bbb.md"), "BRAVO");
 }
 
-/// Opens ALPHA, changes it on disk, types and waits until syspad notices.
+/// Opens ALPHA, changes it on disk, types and saves.
 fn conflict(dir: &Path) -> Harness<'static, SyspadApp> {
     two_notes(dir);
     let mut h = harness(dir);
     open_note(&mut h, "ALPHA");
     fs::write(dir.join("20261203_090000-aaa.md"), "OUTSIDE").unwrap();
     type_text(&mut h, "x");
-    wait(&mut h);
+    press(&mut h, Modifiers::COMMAND, Key::S);
     assert_eq!(read(dir, "20261203_090000-aaa.md"), "OUTSIDE");
     h
 }
@@ -1198,13 +1235,13 @@ fn outside_change_can_keep_both() {
 }
 
 #[test]
-fn failed_autosave_keeps_text_and_asks_before_leaving() {
+fn failed_save_keeps_text_and_asks_before_leaving() {
     let tmp = tempfile::tempdir().unwrap();
     let file = tmp.path().join("notes");
     fs::write(&file, "x").unwrap();
     let mut h = harness(&file);
     type_text(&mut h, "df -h");
-    wait(&mut h);
+    press(&mut h, Modifiers::COMMAND, Key::S);
     assert!(h.state().status.as_ref().unwrap().contains("Can't save"));
     press(&mut h, Modifiers::COMMAND, Key::N);
     assert_eq!(h.state().session.text, "df -h");
@@ -1212,20 +1249,15 @@ fn failed_autosave_keeps_text_and_asks_before_leaving() {
 }
 
 #[test]
-fn text_is_saved_while_typing_never_stops() {
+fn text_is_not_saved_while_typing_goes_on() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     // Each step is a quarter of a second.
-    for _ in 0..20 {
+    for _ in 0..60 {
         h.event(Event::Text("x".into()));
         h.step();
     }
     assert!(names(tmp.path()).is_empty());
-    for _ in 0..25 {
-        h.event(Event::Text("x".into()));
-        h.step();
-    }
-    assert_eq!(names(tmp.path()).len(), 1);
 }
 
 /// Titles of the open tabs and the index of the active one.
@@ -1295,12 +1327,14 @@ fn tabs_keep_their_own_undo_and_preview() {
     type_text(&mut h, "x");
     wait(&mut h);
     open_note(&mut h, "BRAVO");
+    answer(&mut h, "Save");
     press(&mut h, Modifiers::COMMAND, Key::P);
     press(&mut h, Modifiers::COMMAND, Key::Tab);
     assert!(!h.state().preview);
     press(&mut h, Modifiers::COMMAND, Key::Z);
     assert_eq!(h.state().session.text, "ALPHA");
     press(&mut h, Modifiers::COMMAND, Key::Tab);
+    answer(&mut h, "Save");
     assert!(h.state().preview);
     assert_eq!(h.state().session.text, "BRAVO");
     wait(&mut h);
@@ -1421,6 +1455,7 @@ fn search_result_opens_at_the_matching_line() {
     h.state_mut().sidebar.query.clear();
     h.run();
     open_note(&mut h, "SHORT");
+    answer(&mut h, "Discard");
     assert!(!h.state().find.open);
 }
 
@@ -1484,10 +1519,10 @@ fn insert_timestamp_from_the_context_menu() {
     let stamp = text.strip_prefix("é at ").unwrap();
     assert!(chrono::NaiveDateTime::parse_from_str(stamp, "%Y%m%d %H:%M:%S").is_ok(), "{text}");
     assert_eq!(stamp.len(), 17);
-    // The cursor is after the stamp, the note gets saved, and undo takes the stamp back.
+    // The cursor is after the stamp, the note can be saved, and undo takes the stamp back.
     type_text(&mut h, "!");
     assert_eq!(h.state().session.text, format!("{text}!"));
-    wait(&mut h);
+    press(&mut h, Modifiers::COMMAND, Key::S);
     assert_eq!(read(tmp.path(), &names(tmp.path())[0]), format!("{text}!"));
     press(&mut h, Modifiers::COMMAND, Key::Z);
     assert_eq!(h.state().session.text, "é at ");
@@ -1517,7 +1552,7 @@ fn template_fills_a_new_note_only() {
     assert_eq!(tabs(&h).0.len(), 2);
     assert_eq!(names(tmp.path()).len(), 3);
     type_text(&mut h, "db01");
-    wait(&mut h);
+    press(&mut h, Modifiers::COMMAND, Key::S);
     let new = names(tmp.path()).into_iter().find(|n| n.ends_with("-unknown.md")).unwrap();
     assert_eq!(read(tmp.path(), &new), "# Incident\ndb01");
     assert_eq!(read(tmp.path(), "20261203_090000-aaa.md"), "ALPHA");
@@ -1579,13 +1614,16 @@ fn files_dialog(h: &mut Harness<'_, SyspadApp>, entry: &str, path: &Path) {
 }
 
 #[test]
-fn backup_saves_the_open_note_and_restores_it_elsewhere() {
+fn backup_holds_the_saved_notes_and_restores_them_elsewhere() {
     let tmp = tempfile::tempdir().unwrap();
     let (a, b) = (tmp.path().join("a"), tmp.path().join("b"));
     fs::create_dir_all(&a).unwrap();
     two_notes(&a);
     let mut h = harness(&a);
     type_text(&mut h, "FRESH");
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    // Unsaved changes are not in the backup.
+    type_text(&mut h, " later");
     // The name gets its extension.
     files_dialog(&mut h, "Back up…", &tmp.path().join("copy"));
     h.get_by_label("Back up").click();
@@ -1639,6 +1677,7 @@ fn another_notes_folder_is_used_and_remembered() {
     files_dialog(&mut h, "Notes folder…", &b);
     h.get_by_label("Use this folder").click();
     h.run();
+    answer(&mut h, "Save");
     // The open note was saved where it belongs, and nothing of the old folder is left.
     assert!(read(&a, "20261203_100000-bbb.md").contains('x'));
     assert_eq!(tabs(&h), (vec!["New note".into()], 0));
@@ -1647,7 +1686,7 @@ fn another_notes_folder_is_used_and_remembered() {
     press(&mut h, Modifiers::COMMAND, Key::Z);
     assert_eq!(h.state().session.text, "CHARLIE");
     type_text(&mut h, "y");
-    wait(&mut h);
+    press(&mut h, Modifiers::COMMAND, Key::S);
     assert!(read(&b, "20261203_110000-ccc.md").contains('y'));
     assert_eq!(names(&a).len(), 2);
 }
@@ -1840,7 +1879,7 @@ fn one_note_is_exported_as_markdown() {
 }
 
 #[test]
-fn selection_is_exported_with_unsaved_text_and_new_name() {
+fn selection_is_exported_as_saved() {
     let tmp = tempfile::tempdir().unwrap();
     let (dir, zip) = (tmp.path().join("notes"), tmp.path().join("out.zip"));
     fs::create_dir(&dir).unwrap();
@@ -1852,18 +1891,18 @@ fn selection_is_exported_with_unsaved_text_and_new_name() {
     }
     h.get_by_label("Export…").click();
     h.run();
-    // Saving the open note renames its file.
+    // Unsaved changes are not exported, and the file keeps its name.
     h.state_mut().session.text.push_str(" now");
     h.state_mut().picker.input = "web".into();
     export_to(&mut h, &zip);
     assert_eq!(h.state().status.as_deref(), Some(format!("Exported 2 notes to {}", zip.display()).as_str()));
-    let renamed = "20261201_100000-web.md";
-    assert_eq!(selected(&h), [renamed, KERNEL]);
+    let rotate = "20261201_100000-ops.md";
+    assert_eq!(selected(&h), [rotate, KERNEL]);
     let back = tmp.path().join("back");
     fs::create_dir(&back).unwrap();
     crate::backup::restore(&back, &zip).unwrap();
-    assert_eq!(names(&back), [renamed, KERNEL]);
-    assert_eq!(read(&back, renamed), "Rotate logs now");
+    assert_eq!(names(&back), [rotate, KERNEL]);
+    assert_eq!(read(&back, rotate), "Rotate logs");
 }
 
 /// Imports the files like the command line does, then opens the window with the result.
@@ -2029,17 +2068,18 @@ fn picked_files_use_project() {
 }
 
 #[test]
-fn picked_import_saves_active_note_first() {
+fn picked_import_with_an_unsaved_note_saves_the_imports_but_does_not_open_them() {
     let tmp = tempfile::tempdir().unwrap();
     let (notes, files) = sources(tmp.path(), &[("a.txt", b"one")]);
     let mut h = harness(&notes);
     type_text(&mut h, "draft");
     fake_picker(h.state_mut(), Some(files));
     menu_import(&mut h);
-    let texts: Vec<_> = names(&notes).iter().map(|n| fs::read_to_string(notes.join(n)).unwrap()).collect();
-    assert!(texts.contains(&"draft".to_string()), "{texts:?}");
-    assert_eq!(texts.len(), 2);
-    assert_eq!(h.state().tab_titles(), ["draft", "a.txt"]);
+    assert_eq!(names(&notes).len(), 1);
+    assert_eq!(h.state().notes.len(), 1);
+    assert_eq!(h.state().tab_titles(), ["draft"]);
+    assert_eq!(h.state().session.text, "draft");
+    assert!(h.state().import_reports.iter().any(|r| r == super::import::NOT_OPEN));
 }
 
 #[test]
@@ -2196,7 +2236,7 @@ fn duplicate_saves_a_copy_and_opens_it() {
 }
 
 #[test]
-fn duplicate_saves_the_open_note_first() {
+fn duplicate_of_an_unsaved_note_asks_first() {
     let tmp = tempfile::tempdir().unwrap();
     fs::write(tmp.path().join("20261203_090000-aaa.md"), "ALPHA").unwrap();
     let mut h = harness(tmp.path());
@@ -2204,6 +2244,8 @@ fn duplicate_saves_the_open_note_first() {
     press(&mut h, Modifiers::COMMAND, Key::End);
     type_text(&mut h, " more");
     row_menu(&mut h, 0, "Duplicate");
+    assert_eq!(files_and_text(tmp.path()).len(), 1);
+    answer(&mut h, "Save");
     let files = files_and_text(tmp.path());
     assert_eq!(files.len(), 2);
     assert!(files.iter().all(|(_, t)| t == "ALPHA more"), "{files:?}");
