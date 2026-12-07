@@ -18,6 +18,9 @@ use std::time::Duration;
 const MAX_MESSAGE: u64 = 1024 * 1024;
 /// How long a start waits for the open window to answer.
 const ANSWER_WAIT: Duration = Duration::from_secs(3);
+/// Longest wait to reach a window. The system answers for a live one at once; on Windows,
+/// a port nobody listens on takes about two seconds to refuse, which would delay each start.
+const CONNECT_WAIT: Duration = Duration::from_millis(500);
 const HELLO: &str = "syspad 1";
 
 /// Work for the window that is open.
@@ -210,7 +213,7 @@ fn send(lock: &str, message: &Message) -> io::Result<()> {
     let port: u16 = parts.next().and_then(|p| p.parse().ok()).ok_or_else(bad)?;
     let token = parts.next().ok_or_else(bad)?;
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let mut stream = TcpStream::connect_timeout(&addr, ANSWER_WAIT)?;
+    let mut stream = TcpStream::connect_timeout(&addr, CONNECT_WAIT)?;
     stream.set_read_timeout(Some(ANSWER_WAIT))?;
     stream.write_all(encode(token, message).as_bytes())?;
     stream.shutdown(std::net::Shutdown::Write)?;
