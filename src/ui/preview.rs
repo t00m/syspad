@@ -123,6 +123,7 @@ pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64, mark: Option<(usize,
                             code_view_ui(ui, &theme, &text, &lang);
                         });
                 }
+                Block::Table(rows) => table(ui, &rows, i),
                 Block::Rule => {
                     ui.separator();
                 }
@@ -143,6 +144,24 @@ pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64, mark: Option<(usize,
         }
     })
     .inner_rect
+}
+
+/// A grid with a bold header row. A wide table scrolls sideways instead of squeezing the note.
+fn table(ui: &mut egui::Ui, rows: &[Vec<Vec<Span>>], n: usize) {
+    let header = |cell: &Vec<Span>| cell.iter().map(|s| Span { strong: true, ..s.clone() }).collect::<Vec<_>>();
+    egui::ScrollArea::horizontal().id_salt(("table", n)).show(ui, |ui| {
+        egui::Frame::new().stroke(ui.visuals().widgets.noninteractive.bg_stroke).inner_margin(4.0).show(ui, |ui| {
+            egui::Grid::new(("table-grid", n)).striped(true).spacing([16.0, 4.0]).show(ui, |ui| {
+                for (r, row) in rows.iter().enumerate() {
+                    for cell in row {
+                        let spans = if r == 0 { header(cell) } else { cell.clone() };
+                        ui.horizontal(|ui| spans_ui(ui, &spans, None));
+                    }
+                    ui.end_row();
+                }
+            });
+        });
+    });
 }
 
 fn inline(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>) {

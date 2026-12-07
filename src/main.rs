@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use syspad::cli::{self, Command};
 use syspad::folder::FolderConfig;
 use syspad::import::{self, Start};
+use syspad::instance::{self, Claim, Message, Server};
 use syspad::store::NoteStore;
 use syspad::ui::{now, SyspadApp};
 
@@ -15,7 +16,7 @@ fn main() -> ExitCode {
     match cli::parse(std::env::args_os().skip(1)) {
         Ok(Command::Help) => say(cli::USAGE, 0),
         Ok(Command::Version) => say(&format!("syspad {}\n", env!("CARGO_PKG_VERSION")), 0),
-        Ok(Command::Window { notes }) => window(notes, Start::Plain),
+        Ok(Command::Window { notes }) => start(notes, Message::Show, Start::Plain),
         Ok(Command::Import { notes, project, files }) => {
             let folders = FolderConfig::of_program();
             let dir = notes_dir(notes, &folders);
@@ -23,9 +24,12 @@ fn main() -> ExitCode {
             let files: Vec<_> = files.iter().map(|f| import::absolute(&base, f)).collect();
             let outcome = import::run(&NoteStore::new(dir.clone()), now(), &project, &files);
             print(&outcome.stdout(), &outcome.stderr());
-            window(Some(dir), Start::Imported(outcome))
+            let name = |m: &syspad::store::NoteMeta| m.path.file_name().map(|n| n.to_string_lossy().into_owned());
+            let notes = outcome.saved.iter().filter_map(name).collect();
+            let reports = outcome.reports.iter().map(|r| r.line.clone()).collect();
+            start(Some(dir), Message::Open { notes, reports }, Start::Imported(outcome))
         }
-        Ok(Command::Pick { notes, project }) => window(notes, Start::Pick(project)),
+        Ok(Command::Pick { notes, project }) => start(notes, Message::Pick(project.clone()), Start::Pick(project)),
         Ok(Command::Register) => registration(true),
         Ok(Command::Unregister) => registration(false),
         Ok(Command::Capture { notes, project }) => {
@@ -37,6 +41,31 @@ fn main() -> ExitCode {
         }
         Err(e) => say(&format!("syspad: {e}\nTry: syspad --help\n"), 2),
     }
+}
+
+/// Hands the work to the window already open on the notes folder, or opens one.
+fn start(notes: Option<PathBuf>, message: Message, start: Start) -> ExitCode {
+    let folders = FolderConfig::of_program();
+    let dir = notes_dir(notes, &folders);
+    let Some(locks) = instance::lock_dir() else { return window(dir, folders, start, None) };
+    #[cfg(windows)]
+    allow_focus();
+    match instance::claim(&locks, &dir, &message) {
+        Claim::Sent => ExitCode::from(start.exit_code()),
+        Claim::First(server) => window(dir, folders, start, Some(server)),
+    }
+}
+
+/// Lets the window that is open come to the front when this start hands work to it.
+#[cfg(windows)]
+fn allow_focus() {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn AllowSetForegroundWindow(process: u32) -> i32;
+    }
+    const ANY: u32 = u32::MAX;
+    // SAFETY: takes no pointers; on failure it only returns 0.
+    unsafe { AllowSetForegroundWindow(ANY) };
 }
 
 /// The folder given on the command line, or the remembered one, or the default one.
@@ -100,12 +129,11 @@ fn attach_console() {
     }
 }
 
-fn window(notes: Option<PathBuf>, start: Start) -> ExitCode {
+fn window(dir: PathBuf, folders: FolderConfig, start: Start, server: Option<Server>) -> ExitCode {
     let code = start.exit_code();
     // The first renderer may fail before the app is made, so the start waits here until then.
     let start = Cell::new(Some(start));
-    let folders = FolderConfig::of_program();
-    let dir = notes_dir(notes, &folders);
+    let server = Cell::new(server);
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).unwrap_or_default();
     let opened = Cell::new(false);
     let open = |renderer| {
@@ -119,9 +147,12 @@ fn window(notes: Option<PathBuf>, start: Start) -> ExitCode {
             renderer,
             ..Default::default()
         };
-        let app = |_cc: &eframe::CreationContext| {
+        let app = |cc: &eframe::CreationContext| {
             opened.set(true);
-            let app = SyspadApp::with_folders(dir.clone(), folders.clone());
+            let mut app = SyspadApp::with_folders(dir.clone(), folders.clone());
+            if let Some(server) = server.take() {
+                app = app.listen(server, &cc.egui_ctx);
+            }
             let app = app.start(start.take().unwrap_or(Start::Plain));
             Ok(Box::new(app) as Box<dyn eframe::App>)
         };

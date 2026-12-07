@@ -32,6 +32,8 @@ const SAVE_PAUSE: f64 = 2.0;
 const SAVE_MAX: f64 = 10.0;
 /// Seconds to wait after a failed autosave.
 const SAVE_RETRY: f64 = 5.0;
+/// Seconds between two looks at the notes folder for notes other programs wrote.
+const WATCH_EVERY: f64 = 2.0;
 
 pub struct SyspadApp {
     store: NoteStore,
@@ -100,6 +102,12 @@ pub struct SyspadApp {
     file_types: Option<import::FileTypes>,
     /// Line of the open `File types` dialog.
     file_types_result: Option<String>,
+    /// Change time of the notes folder at the last scan, and when to look at it again.
+    folder_stamp: Option<std::time::SystemTime>,
+    next_watch: f64,
+    /// Listens for later starts on this notes folder, and what they sent.
+    instance: Option<crate::instance::Server>,
+    messages: Option<std::sync::mpsc::Receiver<crate::instance::Message>>,
 }
 
 /// Picker for a project. `unknown` shows as empty, so a name can be typed right away.
@@ -158,6 +166,10 @@ impl SyspadApp {
             pick_files: Box::new(import::pick_files),
             file_types: import::FileTypes::of_system(),
             file_types_result: None,
+            folder_stamp: None,
+            next_watch: 0.0,
+            instance: None,
+            messages: None,
         };
         app.rescan();
         app
@@ -184,6 +196,12 @@ impl SyspadApp {
         {
             self.status = Some(format!("Using {}, but can't remember it: {e}", dir.display()));
         }
+        // Later starts on the new folder come here; those on the old one get their own window.
+        if let Some(server) = &mut self.instance
+            && !server.move_to(&dir)
+        {
+            self.status = Some(format!("Notes folder: {}. Another syspad window shows it too", dir.display()));
+        }
         self.bookmarks = Bookmarks::load(&dir);
         self.store = NoteStore::new(dir);
         self.sidebar = sidebar::SidebarState { tab: self.sidebar.tab, ..Default::default() };
@@ -199,6 +217,8 @@ impl SyspadApp {
     }
 
     fn rescan(&mut self) {
+        // Taken first, so a note that lands during the scan is found on the next look.
+        self.folder_stamp = folder_stamp(self.store.dir());
         match self.store.scan() {
             Ok(notes) => self.notes = notes,
             Err(e) => self.status = Some(format!("Can't read {}: {e}", self.store.dir().display())),
@@ -208,6 +228,18 @@ impl SyspadApp {
         let store = &self.store;
         self.index.update(&self.notes, |p| store.load_lossy(p));
         self.lists_changed();
+    }
+
+    /// Reads the notes folder again when another program, or another syspad, changed it.
+    fn watch_folder(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
+        if now >= self.next_watch {
+            self.next_watch = now + WATCH_EVERY;
+            if folder_stamp(self.store.dir()) != self.folder_stamp {
+                self.rescan();
+            }
+        }
+        ctx.request_repaint_after_secs((self.next_watch - now) as f32);
     }
 
     /// Puts the note just saved in the lists, without reading the folder again.
@@ -402,6 +434,27 @@ impl SyspadApp {
         }
     }
 
+    /// Saves the text of a note again as a new note of the same project, and opens it.
+    fn duplicate(&mut self, meta: &NoteMeta) {
+        let name = meta.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let text = match self.store.load(&meta.path) {
+            Ok(text) => text,
+            Err(e) => {
+                self.status = Some(format!("Can't duplicate {name}: {e}"));
+                return;
+            }
+        };
+        match self.store.save_new(now(), &meta.project, &text) {
+            Ok(copy) => {
+                self.rescan();
+                let copy_name = copy.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                self.open_note(copy);
+                self.status = Some(format!("Duplicated as {copy_name}"));
+            }
+            Err(e) => self.status = Some(format!("Can't duplicate {name}: {e}")),
+        }
+    }
+
     fn toggle_bookmark(&mut self, meta: &NoteMeta) {
         if let Err(e) = self.bookmarks.toggle(&meta.path) {
             self.status = Some(format!("Can't save bookmarks: {e}"));
@@ -462,7 +515,13 @@ impl SyspadApp {
         }
         // Closing another tab doesn't touch the active one.
         let other = matches!(action, Action::CloseTab(id) if id != self.tabs[self.active].id);
+        // Saving may rename the open note, so a copy of it takes the name it has after the save.
+        let copy_open = matches!(&action, Action::Duplicate(meta) if self.is_open(meta));
         if other || self.save_before_leaving() {
+            let action = match (copy_open, &self.session.meta) {
+                (true, Some(meta)) => Action::Duplicate(meta.clone()),
+                _ => action,
+            };
             self.run(action, ctx);
         } else {
             self.session.pending = Some(action);
@@ -480,6 +539,7 @@ impl SyspadApp {
                 }
             }
             Action::Template(name) => self.new_from_template(&name),
+            Action::Duplicate(meta) => self.duplicate(&meta),
             Action::UseFolder(dir) => self.use_folder(dir),
             Action::Switch(id) => {
                 if let Some(i) = self.tab_index(id) {
@@ -621,8 +681,15 @@ impl eframe::App for SyspadApp {
         import::show(self, &ctx);
         import::show_file_types(self, &ctx);
         self.poll_import(&ctx);
+        self.poll_messages(&ctx);
         self.autosave(&ctx);
+        self.watch_folder(&ctx);
     }
+}
+
+/// Last change of the folder. Adding, removing or renaming a file in it changes this.
+fn folder_stamp(dir: &std::path::Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(dir).and_then(|m| m.modified()).ok()
 }
 
 fn count_notes(n: usize) -> String {

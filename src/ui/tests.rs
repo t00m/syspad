@@ -261,6 +261,11 @@ fn click_nth(h: &mut Harness<'_, SyspadApp>, label: &str, n: usize) {
     h.run();
 }
 
+/// Stops looking at the notes folder, so a file can go away while its row still shows.
+fn no_watch(h: &mut Harness<'_, SyspadApp>) {
+    h.state_mut().next_watch = f64::INFINITY;
+}
+
 /// Opens the menu of a note row and clicks one of its actions.
 fn row_menu(h: &mut Harness<'_, SyspadApp>, n: usize, action: &str) {
     click_nth(h, "•••", n);
@@ -348,6 +353,7 @@ fn delete_of_missing_file_shows_error() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
     let mut h = harness(tmp.path());
+    no_watch(&mut h);
     at_dec_2026(&mut h);
     fs::remove_file(tmp.path().join("20261201_100000-ops.md")).unwrap();
     row_menu(&mut h, 0, "Move to trash");
@@ -1676,7 +1682,7 @@ fn row_menu_holds_all_actions() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
     let mut h = harness(tmp.path());
-    let actions = ["Open", "Edit", "Bookmark", "Export…", "Move to trash"];
+    let actions = ["Open", "Edit", "Duplicate", "Bookmark", "Export…", "Move to trash"];
     for a in actions {
         assert!(h.query_by_label(a).is_none(), "{a} is outside the menu");
     }
@@ -2132,4 +2138,215 @@ fn menu_has_no_register_off_windows() {
     h.run();
     h.get_by_label("Import files…");
     assert!(h.query_by_label_contains("file types").is_none());
+}
+
+#[test]
+fn close_icon_sits_inside_its_tab() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    open_note(&mut h, "BRAVO");
+    for (i, title) in ["ALPHA", "BRAVO"].into_iter().enumerate() {
+        let tab = h.get_all_by_label(title).last().unwrap().rect();
+        let close = h.get_all_by_label("×").nth(i).unwrap().rect();
+        assert!(tab.contains_rect(close), "{title}: tab {tab:?}, close {close:?}");
+        assert_eq!(tab.width(), 150.0, "{title}");
+    }
+}
+
+#[test]
+fn preview_shows_a_table_as_a_grid() {
+    let tmp = tempfile::tempdir().unwrap();
+    let md = "Disks\n\n| Host | Use |\n|---|---|\n| db01 | 90% |\n| web01 | 40% |";
+    fs::write(tmp.path().join("20261201_090000-infra.md"), md).unwrap();
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "Disks");
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    let cell = |h: &Harness<'_, SyspadApp>, text: &str| h.get_by_label(text).rect();
+    let (host, use_, db, web) = (cell(&h, "Host"), cell(&h, "Use"), cell(&h, "db01"), cell(&h, "web01"));
+    // Cells of a row share a line; rows of a column share a left edge.
+    assert_eq!(host.top(), use_.top());
+    assert!(use_.left() > host.right());
+    assert_eq!(host.left(), db.left());
+    assert!(db.top() > host.bottom() && web.top() > db.bottom());
+    assert!(h.query_by_label_contains("|").is_none());
+}
+
+/// Files of the notes folder with their text.
+fn files_and_text(dir: &Path) -> Vec<(String, String)> {
+    names(dir).into_iter().filter(|n| n.ends_with(".md")).map(|n| (n.clone(), fs::read_to_string(dir.join(&n)).unwrap())).collect()
+}
+
+#[test]
+fn duplicate_saves_a_copy_and_opens_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261203_090000-aaa.md"), "ALPHA").unwrap();
+    let mut h = harness(tmp.path());
+    row_menu(&mut h, 0, "Duplicate");
+    let files = files_and_text(tmp.path());
+    assert_eq!(files.len(), 2);
+    let copy = files.iter().find(|(n, _)| n != "20261203_090000-aaa.md").unwrap();
+    assert!(copy.0.ends_with("-aaa.md"), "{}", copy.0);
+    assert_eq!(copy.1, "ALPHA");
+    let open = h.state().session.meta.clone().unwrap();
+    assert_eq!(open.path, tmp.path().join(&copy.0));
+    assert_eq!(h.state().status.as_deref(), Some(format!("Duplicated as {}", copy.0).as_str()));
+    assert_eq!(h.state().notes.len(), 2);
+}
+
+#[test]
+fn duplicate_saves_the_open_note_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261203_090000-aaa.md"), "ALPHA").unwrap();
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    press(&mut h, Modifiers::COMMAND, Key::End);
+    type_text(&mut h, " more");
+    row_menu(&mut h, 0, "Duplicate");
+    let files = files_and_text(tmp.path());
+    assert_eq!(files.len(), 2);
+    assert!(files.iter().all(|(_, t)| t == "ALPHA more"), "{files:?}");
+    assert_eq!(tabs(&h).0, ["ALPHA more", "ALPHA more"]);
+}
+
+#[test]
+fn duplicate_of_a_gone_file_reports_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("20261203_090000-aaa.md");
+    fs::write(&file, "ALPHA").unwrap();
+    let mut h = harness(tmp.path());
+    no_watch(&mut h);
+    fs::remove_file(&file).unwrap();
+    row_menu(&mut h, 0, "Duplicate");
+    assert!(files_and_text(tmp.path()).is_empty());
+    let status = h.state().status.clone().unwrap_or_default();
+    assert!(status.starts_with("Can't duplicate 20261203_090000-aaa.md:"), "{status}");
+}
+
+/// Runs frames for a little more than the time between two looks at the notes folder.
+fn watch_wait(h: &mut Harness<'_, SyspadApp>) {
+    let t = h.ctx.input(|i| i.time) + super::WATCH_EVERY + 0.5;
+    h.input_mut().time = Some(t);
+    h.run();
+    h.run();
+}
+
+#[test]
+fn a_note_written_by_another_program_shows_up() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261203_090000-aaa.md"), "ALPHA").unwrap();
+    let mut h = harness(tmp.path());
+    assert_eq!(h.state().notes.len(), 1);
+    fs::write(tmp.path().join("20261203_100000-bbb.md"), "BRAVO").unwrap();
+    watch_wait(&mut h);
+    assert_eq!(h.state().notes.len(), 2);
+    h.get_by_label_contains("BRAVO");
+    fs::remove_file(tmp.path().join("20261203_090000-aaa.md")).unwrap();
+    watch_wait(&mut h);
+    assert_eq!(h.state().notes.len(), 1);
+    assert!(h.query_by_label_contains("ALPHA").is_none());
+}
+
+#[test]
+fn the_folder_is_not_read_again_when_nothing_changed() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261203_090000-aaa.md"), "ALPHA").unwrap();
+    let mut h = harness(tmp.path());
+    let before = h.state().index_gen;
+    watch_wait(&mut h);
+    watch_wait(&mut h);
+    assert_eq!(h.state().index_gen, before);
+}
+
+/// A window that gets messages from later starts through the returned sender.
+fn listening(dir: &Path) -> (Harness<'static, SyspadApp>, std::sync::mpsc::Sender<crate::instance::Message>) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let dir = dir.to_path_buf();
+    let mut h = Harness::builder()
+        .with_size(eframe::egui::vec2(1000.0, 700.0))
+        .build_eframe(move |_| SyspadApp::new(dir).listen_to(rx));
+    h.run();
+    (h, tx)
+}
+
+#[test]
+fn notes_from_a_later_start_open_as_tabs() {
+    use crate::instance::Message;
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("a.txt", b"one"), ("b.md", b"two")]);
+    let (mut h, tx) = listening(&notes);
+    let out = crate::import::run(&crate::store::NoteStore::new(notes.clone()), super::now(), "", &files);
+    let names = out.saved.iter().map(|m| m.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    tx.send(Message::Open { notes: names, reports: vec!["/x/gone.txt: file not found".into()] }).unwrap();
+    h.run();
+    assert_eq!(h.state().tab_titles(), ["a.txt", "b.md"]);
+    assert_eq!(h.state().active, 1);
+    assert_eq!(h.state().import_reports, ["/x/gone.txt: file not found"]);
+}
+
+#[test]
+fn notes_from_a_later_start_wait_for_an_unsaved_note() {
+    use crate::instance::Message;
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("a.txt", b"one")]);
+    let (mut h, tx) = listening(&notes);
+    let out = crate::import::run(&crate::store::NoteStore::new(notes.clone()), super::now(), "", &files);
+    // The notes folder turns into a file, so the open note can't be saved.
+    let blocked = tmp.path().join("blocked");
+    fs::write(&blocked, "x").unwrap();
+    h.state_mut().store = crate::store::NoteStore::new(blocked);
+    no_watch(&mut h);
+    type_text(&mut h, "draft");
+    let names = out.saved.iter().map(|m| m.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    tx.send(Message::Open { notes: names, reports: vec![] }).unwrap();
+    h.run();
+    assert_eq!(h.state().session.text, "draft");
+    assert_eq!(h.state().tab_titles().len(), 1);
+    assert_eq!(h.state().import_reports, [super::import::NOT_OPEN]);
+}
+
+#[test]
+fn pick_from_a_later_start_opens_the_picker() {
+    use crate::instance::Message;
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("a.txt", b"one")]);
+    let (mut h, tx) = listening(&notes);
+    let calls = fake_picker(h.state_mut(), Some(files));
+    tx.send(Message::Pick("infra".into())).unwrap();
+    h.run();
+    h.run();
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(names(&notes).iter().any(|n| n.ends_with("-infra.md")), "{:?}", names(&notes));
+}
+
+#[test]
+fn show_from_a_later_start_changes_nothing() {
+    use crate::instance::Message;
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let (mut h, tx) = listening(tmp.path());
+    open_note(&mut h, "ALPHA");
+    tx.send(Message::Show).unwrap();
+    h.run();
+    assert_eq!(tabs(&h), (vec!["ALPHA".into()], 0));
+}
+
+#[test]
+fn another_notes_folder_takes_the_lock_along() {
+    use crate::instance::{claim, Claim, Message};
+    let tmp = tempfile::tempdir().unwrap();
+    let (locks, one, two) = (tmp.path().join("locks"), tmp.path().join("one"), tmp.path().join("two"));
+    fs::create_dir_all(&one).unwrap();
+    fs::create_dir_all(&two).unwrap();
+    let Claim::First(server) = claim(&locks, &one, &Message::Show) else { panic!("no window yet") };
+    let dir = one.clone();
+    let mut h = Harness::builder()
+        .with_size(eframe::egui::vec2(1000.0, 700.0))
+        .build_eframe(move |cc| SyspadApp::new(dir).listen(server, &cc.egui_ctx));
+    h.run();
+    h.state_mut().use_folder(two.clone());
+    h.run();
+    assert!(matches!(claim(&locks, &two, &Message::Show), Claim::Sent));
+    assert!(matches!(claim(&locks, &one, &Message::Show), Claim::First(_)));
 }

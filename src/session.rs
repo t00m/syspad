@@ -17,6 +17,8 @@ pub enum Action {
     Template(String),
     /// Loads another notes folder.
     UseFolder(PathBuf),
+    /// Saves a copy of this note as a new note and shows it.
+    Duplicate(NoteMeta),
     /// Shows the tab with this id.
     Switch(u64),
     CloseTab(u64),

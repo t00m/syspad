@@ -94,9 +94,21 @@ journalctl -u nginx | syspad -p infra -
 - Without `-p`, the note goes under `unknown`.
 - The text is saved as it comes. Bytes that are not UTF-8 are replaced.
 - The exit code is 0 if the note was saved, 1 if it was not and 2 for wrong arguments.
-- If the window is open, press F5 there to see the new note.
+- If the window is open, the new note shows up there within two seconds.
 
-Files given as arguments are copied into new notes; see [Import files](#import-files). When you close the window, the exit code is 0, or 1 if any file was not imported. `-` and files can't be used together.
+Files given as arguments are copied into new notes; see [Import files](#import-files). The exit code is 0, or 1 if any file was not imported. `-` and files can't be used together.
+
+### One window per notes folder
+
+If a syspad window is already open on the same notes folder, a new start doesn't open a second window. It hands its work to the open one and exits right away:
+
+- `syspad` brings the open window to the front.
+- `syspad FILE...` copies the files into notes, prints their paths, and opens them as tabs in the open window. The exit code comes at once.
+- `syspad --import` opens the file picker in the open window.
+
+A start with another `--notes` folder gets its own window. On Wayland, the desktop may only mark the open window instead of raising it.
+
+The open window listens on a local port, only on `127.0.0.1`. Its port and a random token are kept in a lock file only you can read: `$XDG_RUNTIME_DIR/syspad` (or `~/.config/syspad`) on Linux, `%LOCALAPPDATA%\syspad` on Windows. A lock file left by a crash is replaced by the next start.
 
 ## Import files
 
@@ -145,15 +157,18 @@ The left panel has three views.
 
 Each row shows the time, the project in blue, then the title. Click a row to open the note in a tab. Change its project to rename the file.
 
+The lists follow the notes folder: a note that another program, or another syspad, adds, renames or removes shows up within two seconds. F5 reads the folder at once.
+
 - ➕ starts a new note.
 
 The left panel takes at most a third of the window.
 
 ### Actions on a note
 
-Click a note to open it. The ••• button, or a right click on the note, opens a menu with all actions: **Open**, **Edit**, **Bookmark**, **Export…** and **Move to trash**.
+Click a note to open it. The ••• button, or a right click on the note, opens a menu with all actions: **Open**, **Edit**, **Duplicate**, **Bookmark**, **Export…** and **Move to trash**.
 
 - **Edit** opens the note and leaves the preview.
+- **Duplicate** saves a copy of the note as a new note, with the current time and the same project, and opens it. An open note is saved first.
 - **Bookmark** marks the note; **Remove bookmark** takes the mark away. Bookmarks are kept in `notes/.bookmarks`.
 - **Move to trash** moves the note to `notes/.trash` after you confirm. Restore it with your file manager.
 
@@ -205,7 +220,7 @@ You can type the paths. The buttons that open a system file dialog need a deskto
 Each note you open gets its own tab above the editor. A note is open only once: click its row again to go to its tab.
 
 - Every tab keeps its own undo history and its own preview setting.
-- Close a tab with ×, a middle click or Ctrl+W. The note is saved first.
+- Close a tab with the × at its right end, a middle click or Ctrl+W. The note is saved first.
 - ➕ and Ctrl+N use a tab that is still empty, if there is one.
 - When you go to a tab whose file was changed by another program, syspad loads the new text.
 - Tabs are not remembered: syspad always starts with one empty note.
@@ -230,6 +245,8 @@ Ctrl+P shows the note as Markdown. Text you copy from the preview goes to the cl
 
 - Plain words inside one paragraph are copied as they are.
 - Otherwise, every block your selection touches is copied whole, from its source.
+
+Tables show as a grid with a bold header row. A table wider than the preview scrolls sideways. Column alignment (`:---:`) is not shown.
 
 ## Shortcuts
 
