@@ -43,6 +43,31 @@ fn main() -> ExitCode {
                 Err(e) => say(&format!("syspad: can't save to {}: {e}\n", store.dir().display()), 1),
             }
         }
+        Ok(Command::Run { notes, project, command, redact }) => {
+            let store = NoteStore::new(notes_dir(notes, &FolderConfig::of_program()));
+            let ran = match syspad::run::execute(&command) {
+                Ok(ran) => ran,
+                Err(e) => return say(&format!("syspad: can't run the command: {e}\n"), 1),
+            };
+            let now = now();
+            let text = syspad::run::note_text(&command, &syspad::templates::Vars::here(now).host, now, &ran);
+            let (text, hidden) = if redact { syspad::redact::redact(&text) } else { (text, 0) };
+            let project = syspad::naming::sanitize_project(&project);
+            match store.save_new(now, &project, &text) {
+                Ok(meta) => {
+                    let mut warn = String::new();
+                    if redact {
+                        warn.push_str(&format!("syspad: {}\n", import::hidden_line(hidden)));
+                    }
+                    if ran.code != Some(0) {
+                        warn.push_str(&format!("syspad: the command ended with {}\n", syspad::run::ending(ran.code)));
+                    }
+                    print(&format!("{}\n", meta.path.display()), &warn);
+                    ExitCode::SUCCESS
+                }
+                Err(e) => say(&format!("syspad: can't save to {}: {e}\n", store.dir().display()), 1),
+            }
+        }
         Err(e) => say(&format!("syspad: {e}\nTry: syspad --help\n"), 2),
     }
 }

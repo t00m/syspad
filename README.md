@@ -78,6 +78,7 @@ If another program changed the file of the open note, syspad does not overwrite 
 syspad [--notes DIR]                          open the window
 syspad [--notes DIR] [-p PROJECT] [--redact] -          save standard input as a note
 syspad [--notes DIR] [-p PROJECT] [--redact] FILE...    copy files into new notes, then open the window
+syspad [--notes DIR] [-p PROJECT] [--redact] --run CMD  run a shell command and save its output as a note
 syspad [--notes DIR] [-p PROJECT] --import    open the window and pick files to copy into notes
 syspad --register                             add syspad to "Open with" in Windows Explorer
 syspad --unregister                           remove syspad from "Open with" in Windows Explorer
@@ -93,6 +94,31 @@ journalctl -u nginx | syspad -p infra -
 - The text is saved as it comes. Bytes that are not UTF-8 are replaced.
 - The exit code is 0 if the note was saved, 1 if it was not and 2 for wrong arguments.
 - If the window is open, the new note shows up there within two seconds.
+
+### Save the output of a command
+
+`--run` runs a command in the shell (`sh` on Linux, `cmd` on Windows), waits for it, saves a note and prints its path. No window opens.
+
+```bash
+syspad -p web01 --run "df -h; free -m"
+```
+
+The note looks like this:
+
+````markdown
+# df -h; free -m
+Ran on `web01` at 2026-12-08 22:15:03, exit code 0.
+
+```console
+$ df -h; free -m
+Filesystem      Size  Used Avail Use% Mounted on
+...
+```
+````
+
+- What the command writes to standard error follows in its own block.
+- The command gets no input, so it can't ask for a password.
+- The exit code of syspad is 0 when the note is saved, whatever the command returned. A command that fails is reported on standard error.
 
 ### Hide secrets
 

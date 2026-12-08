@@ -16,6 +16,7 @@ Usage:
   syspad [--notes DIR]                          open the window
   syspad [--notes DIR] [-p PROJECT] [--redact] -          save standard input as a note
   syspad [--notes DIR] [-p PROJECT] [--redact] FILE...    copy files into new notes, then open the window
+  syspad [--notes DIR] [-p PROJECT] [--redact] --run CMD  run a shell command and save its output as a note
   syspad [--notes DIR] [-p PROJECT] --import    open the window and pick files to copy into notes
   syspad --register                             add syspad to \"Open with\" in Windows Explorer
   syspad --unregister                           remove syspad from \"Open with\" in Windows Explorer
@@ -24,12 +25,14 @@ Options:
   --notes DIR            use this notes folder, for this run only
   -p, --project PROJECT  project of the new notes (default: unknown)
   --redact               hide passwords, tokens and private keys in the new notes
+  --run CMD              run CMD in the shell; the note holds the command, host, exit code and output
   -h, --help             show this help
   -V, --version          show the version
 
 Examples:
   journalctl -u nginx | syspad -p infra -
   env | syspad --redact -p infra -
+  syspad -p web01 --run \"df -h; free -m\"
   syspad -p infra /etc/nginx/nginx.conf
 ";
 
@@ -41,6 +44,7 @@ pub enum Command {
     Capture { notes: Option<PathBuf>, project: String, redact: bool },
     Import { notes: Option<PathBuf>, project: String, files: Vec<PathBuf>, redact: bool },
     Pick { notes: Option<PathBuf>, project: String },
+    Run { notes: Option<PathBuf>, project: String, command: String, redact: bool },
     Register,
     Unregister,
 }
@@ -50,6 +54,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
     let mut args = args.into_iter();
     let (mut notes, mut project, mut capture, mut pick) = (None, None, false, false);
     let (mut files, mut register, mut others, mut redact) = (Vec::new(), None, false, false);
+    let mut command: Option<String> = None;
     while let Some(arg) = args.next() {
         let text = arg.to_string_lossy().into_owned();
         if !text.starts_with('-') {
@@ -72,6 +77,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
             "-" => capture = true,
             "--import" => pick = true,
             "--redact" => redact = true,
+            "--run" => command = Some(value()?.to_string_lossy().into_owned()),
             "--register" | "--unregister" if register.is_none() => {
                 others |= inline.is_some();
                 register = Some(name);
@@ -95,8 +101,14 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
             Ok(Command::Unregister)
         };
     }
+    if let Some(command) = command {
+        if capture || pick || !files.is_empty() {
+            return Err("--run can't be used with -, files or --import".into());
+        }
+        return Ok(Command::Run { notes, project: project.unwrap_or_default(), command, redact });
+    }
     if redact && !capture && files.is_empty() {
-        return Err("--redact only works with - or files".into());
+        return Err("--redact only works with -, files or --run".into());
     }
     match (capture, pick, files.is_empty(), project) {
         (_, true, _, _) if capture || !files.is_empty() => Err("--import can't be used with - or files".into()),
@@ -104,7 +116,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
         (true, _, _, project) => Ok(Command::Capture { notes, project: project.unwrap_or_default(), redact }),
         (_, true, _, project) => Ok(Command::Pick { notes, project: project.unwrap_or_default() }),
         (_, _, false, project) => Ok(Command::Import { notes, project: project.unwrap_or_default(), files, redact }),
-        (_, _, true, Some(_)) => Err("-p only works with -, files or --import".into()),
+        (_, _, true, Some(_)) => Err("-p only works with -, files, --import or --run".into()),
         (_, _, true, None) => Ok(Command::Window { notes }),
     }
 }
@@ -159,7 +171,7 @@ mod tests {
 
     #[test]
     fn project_needs_stdin_files_or_import() {
-        assert_eq!(run(&["-p", "infra"]).unwrap_err(), "-p only works with -, files or --import");
+        assert_eq!(run(&["-p", "infra"]).unwrap_err(), "-p only works with -, files, --import or --run");
         assert_eq!(
             run(&["notes.md"]),
             Ok(Command::Import { notes: None, project: String::new(), files: vec!["notes.md".into()], redact: false })
@@ -191,6 +203,7 @@ mod tests {
     fn usage_lists_import_forms() {
         for form in [
             "syspad [--notes DIR] [-p PROJECT] [--redact] FILE...",
+            "syspad [--notes DIR] [-p PROJECT] [--redact] --run CMD",
             "syspad [--notes DIR] [-p PROJECT] --import",
             "syspad --register",
             "syspad --unregister",
@@ -264,8 +277,24 @@ mod tests {
             run(&["x.txt", "--redact"]),
             Ok(Command::Import { notes: None, project: String::new(), files: vec!["x.txt".into()], redact: true })
         );
-        assert_eq!(run(&["--redact"]).unwrap_err(), "--redact only works with - or files");
-        assert_eq!(run(&["--redact", "--import"]).unwrap_err(), "--redact only works with - or files");
+        assert_eq!(run(&["--redact"]).unwrap_err(), "--redact only works with -, files or --run");
+        assert_eq!(run(&["--redact", "--import"]).unwrap_err(), "--redact only works with -, files or --run");
+    }
+
+    #[test]
+    fn run_takes_a_command() {
+        assert_eq!(
+            run(&["-p", "web01", "--run", "df -h; free -m", "--redact"]),
+            Ok(Command::Run { notes: None, project: "web01".into(), command: "df -h; free -m".into(), redact: true })
+        );
+        assert_eq!(
+            run(&["--run=uptime"]),
+            Ok(Command::Run { notes: None, project: String::new(), command: "uptime".into(), redact: false })
+        );
+        assert!(run(&["--run"]).unwrap_err().contains("needs a value"));
+        for args in [&["--run", "x", "-"][..], &["--run", "x", "a.txt"], &["--import", "--run", "x"]] {
+            assert_eq!(run(args).unwrap_err(), "--run can't be used with -, files or --import");
+        }
     }
 
     #[test]

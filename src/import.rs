@@ -192,12 +192,12 @@ fn language(name: &str) -> Option<&'static str> {
     })
 }
 
-fn longest_run(text: &str) -> usize {
+pub(crate) fn longest_run(text: &str) -> usize {
     text.split(|c| c != '`').map(str::len).max().unwrap_or(0)
 }
 
 /// Inline code that shows the text exactly, backticks included.
-fn code_span(text: &str) -> String {
+pub(crate) fn code_span(text: &str) -> String {
     let ticks = "`".repeat(longest_run(text) + 1);
     // Markdown drops one space on each side, so a backtick at an end doesn't touch the delimiter.
     let pad = if text.starts_with('`') || text.ends_with('`') { " " } else { "" };
@@ -205,7 +205,7 @@ fn code_span(text: &str) -> String {
 }
 
 /// Escapes only what Markdown would change, so most names stay readable in tab titles.
-fn escape_heading(name: &str) -> String {
+pub(crate) fn escape_heading(name: &str) -> String {
     let chars: Vec<char> = name.chars().collect();
     let word = |i: Option<usize>| i.and_then(|i| chars.get(i)).is_some_and(|c| c.is_alphanumeric());
     // A trailing run of # would close the heading.
