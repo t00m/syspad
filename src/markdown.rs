@@ -13,12 +13,21 @@ pub struct Span {
     pub link: Option<String>,
 }
 
+/// Check box of a task list item.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Task {
+    pub done: bool,
+    /// Source byte of its `[`.
+    pub at: usize,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
     Heading(u8, Vec<Span>),
     Paragraph(Vec<Span>),
     Code { lang: String, text: String },
-    Item { depth: usize, marker: String, spans: Vec<Span> },
+    /// `task` is set for `- [ ]` and `- [x]` items.
+    Item { depth: usize, marker: String, task: Option<Task>, spans: Vec<Span> },
     Quote(Vec<Span>),
     /// Rows of cells, the header row first. A cell holds its spans.
     Table(Vec<Vec<Vec<Span>>>),
@@ -47,6 +56,8 @@ struct Builder {
     code: Option<(String, String)>,
     // Rows of the open table.
     table: Option<Vec<Vec<Vec<Span>>>>,
+    // Check box of the open item.
+    task: Option<Task>,
 }
 
 impl Builder {
@@ -73,8 +84,9 @@ impl Builder {
     fn flush_item(&mut self, end: usize) {
         if let Some((depth, marker)) = self.item.take() {
             let spans = self.take_spans();
+            let task = self.task.take().filter(|_| !marker.is_empty());
             if !marker.is_empty() || !spans.is_empty() {
-                self.out.push((Block::Item { depth, marker, spans }, self.item_start..end));
+                self.out.push((Block::Item { depth, marker, task, spans }, self.item_start..end));
             }
         }
     }
@@ -231,7 +243,7 @@ pub fn block_at(blocks: &[(Block, Range<usize>)], byte: usize) -> Option<usize> 
 /// Blocks with the source range each one comes from.
 pub fn parse(markdown: &str) -> Vec<(Block, Range<usize>)> {
     let mut b = Builder::default();
-    for (event, range) in Parser::new_ext(markdown, Options::ENABLE_TABLES).into_offset_iter() {
+    for (event, range) in Parser::new_ext(markdown, Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS).into_offset_iter() {
         b.pos = range;
         match event {
             Event::Start(tag) => b.start(tag),
@@ -247,11 +259,23 @@ pub fn parse(markdown: &str) -> Vec<(Block, Range<usize>)> {
                 b.emit(Block::Rule, b.pos.start);
             }
             Event::Html(t) | Event::InlineHtml(t) => b.push_text(&t, false),
+            Event::TaskListMarker(done) if b.item.is_some() => b.task = Some(Task { done, at: b.pos.start }),
             _ => {}
         }
     }
     b.flush_item(markdown.len());
     b.out
+}
+
+/// Ticks or clears the check box whose `[` is at `at`. False if there is none there.
+pub fn toggle_task(text: &mut String, at: usize) -> bool {
+    let new = match text.get(at..at + 3) {
+        Some("[ ]") => "[x]",
+        Some("[x]" | "[X]") => "[ ]",
+        _ => return false,
+    };
+    text.replace_range(at..at + 3, new);
+    true
 }
 
 /// Text the preview shows for a block, list marker included.
@@ -359,10 +383,39 @@ mod tests {
     #[test]
     fn bullet_and_numbered_lists() {
         let b = blocks("- one\n- two\n  - nested\n\n3. three");
-        assert_eq!(b[0], Block::Item { depth: 0, marker: "•".into(), spans: vec![plain("one")] });
-        assert_eq!(b[1], Block::Item { depth: 0, marker: "•".into(), spans: vec![plain("two")] });
-        assert_eq!(b[2], Block::Item { depth: 1, marker: "•".into(), spans: vec![plain("nested")] });
-        assert_eq!(b[3], Block::Item { depth: 0, marker: "3.".into(), spans: vec![plain("three")] });
+        assert_eq!(b[0], Block::Item { depth: 0, marker: "•".into(), task: None, spans: vec![plain("one")] });
+        assert_eq!(b[1], Block::Item { depth: 0, marker: "•".into(), task: None, spans: vec![plain("two")] });
+        assert_eq!(b[2], Block::Item { depth: 1, marker: "•".into(), task: None, spans: vec![plain("nested")] });
+        assert_eq!(b[3], Block::Item { depth: 0, marker: "3.".into(), task: None, spans: vec![plain("three")] });
+    }
+
+    #[test]
+    fn task_lists_keep_their_box() {
+        let text = "- [ ] stop nginx\n- [x] backup\n  - [X] nested\n- plain\n";
+        let b = blocks(text);
+        let task = |b: &Block| match b {
+            Block::Item { task, .. } => *task,
+            _ => panic!("{b:?}"),
+        };
+        assert_eq!(task(&b[0]), Some(Task { done: false, at: 2 }));
+        assert_eq!(task(&b[1]), Some(Task { done: true, at: 19 }));
+        assert_eq!(task(&b[2]).map(|t| t.done), Some(true));
+        assert_eq!(task(&b[3]), None);
+        assert_eq!(&text[19..22], "[x]");
+        let Block::Item { spans, .. } = &b[0] else { panic!() };
+        assert_eq!(spans, &vec![plain("stop nginx")]);
+    }
+
+    #[test]
+    fn toggle_task_flips_only_a_box() {
+        let mut text = "- [ ] a\n- [X] b\n".to_string();
+        assert!(toggle_task(&mut text, 2));
+        assert_eq!(text, "- [x] a\n- [X] b\n");
+        assert!(toggle_task(&mut text, 10));
+        assert_eq!(text, "- [x] a\n- [ ] b\n");
+        assert!(!toggle_task(&mut text, 0));
+        assert!(!toggle_task(&mut text, 100));
+        assert_eq!(text, "- [x] a\n- [ ] b\n");
     }
 
     #[test]

@@ -69,7 +69,12 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     if app.preview {
         let scroll = std::mem::take(&mut app.find.scroll);
         let mark = app.find.current.as_ref().map(|c| (byte_at(&app.session.text, c.start), scroll));
-        let rect = super::preview::show(ui, &app.session.text, app.tabs[app.active].editor, mark);
+        let (rect, toggled) = super::preview::show(ui, &app.session.text, app.tabs[app.active].editor, mark);
+        if let Some(at) = toggled
+            && crate::markdown::toggle_task(&mut app.session.text, at)
+        {
+            app.session.mark_typing(super::now());
+        }
         preview_menu(app, ui, rect);
         return;
     }

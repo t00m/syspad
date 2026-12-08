@@ -68,16 +68,17 @@ impl egui::Plugin for MarkdownCopy {
     }
 }
 
-/// Draws the note as Markdown. Returns the area it covers.
+/// Draws the note as Markdown. Returns the area it covers, and the task box clicked, if any.
 /// `mark` is the source byte of a match, and whether to scroll to it: its block gets a tint.
-pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64, mark: Option<(usize, bool)>) -> egui::Rect {
+pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64, mark: Option<(usize, bool)>) -> (egui::Rect, Option<usize>) {
+    let mut toggled = None;
     let copying = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy | egui::Event::Cut)));
     if copying {
         ui.ctx().data_mut(|d| d.insert_temp(source_id(), Arc::new(text.to_string())));
     }
     let theme = CodeTheme::from_memory(ui.ctx(), ui.style());
     let body = ui.text_style_height(&egui::TextStyle::Body);
-    egui::ScrollArea::vertical().id_salt(("preview", tab)).show(ui, |ui| {
+    let area = egui::ScrollArea::vertical().id_salt(("preview", tab)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         let blocks = parse(text);
         let marked = mark.and_then(|(byte, _)| block_at(&blocks, byte));
@@ -96,11 +97,17 @@ pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64, mark: Option<(usize,
                     inline(ui, &spans, Some(size));
                 }
                 Block::Paragraph(spans) => inline(ui, &spans, None),
-                Block::Item { depth, marker, spans } => {
+                Block::Item { depth, marker, task, spans } => {
                     ui.horizontal_wrapped(|ui| {
                         ui.add_space(16.0 * depth as f32);
                         // Later text of an item has no marker and lines up with its first line.
-                        if marker.is_empty() {
+                        if let Some(task) = task {
+                            let mut done = task.done;
+                            let tip = if done { "Mark as not done" } else { "Mark as done" };
+                            if ui.checkbox(&mut done, "").on_hover_text(tip).clicked() {
+                                toggled = Some(task.at);
+                            }
+                        } else if marker.is_empty() {
                             ui.add_space(16.0);
                         } else {
                             ui.label(marker);
@@ -115,13 +122,21 @@ pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64, mark: Option<(usize,
                         .show(ui, |ui| inline(ui, &spans, None));
                 }
                 Block::Code { lang, text } => {
-                    egui::Frame::new()
+                    let frame = egui::Frame::new()
                         .fill(ui.visuals().extreme_bg_color)
                         .inner_margin(6.0)
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             code_view_ui(ui, &theme, &text, &lang);
                         });
+                    // A small button in the top right corner copies the code as it is, ready to paste in a shell.
+                    let corner = frame.response.rect.right_top() + egui::vec2(-4.0, 4.0);
+                    let button = egui::Button::new(egui::RichText::new("Copy").small()).small();
+                    let size = egui::vec2(48.0, body);
+                    let at = egui::Rect::from_min_size(corner - egui::vec2(size.x, 0.0), size);
+                    if ui.put(at, button).on_hover_text("Copy this code block").clicked() {
+                        ui.ctx().copy_text(text.clone());
+                    }
                 }
                 Block::Table(rows) => table(ui, &rows, i),
                 Block::Rule => {
@@ -142,8 +157,8 @@ pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64, mark: Option<(usize,
             }
             ui.add_space(4.0);
         }
-    })
-    .inner_rect
+    });
+    (area.inner_rect, toggled)
 }
 
 /// A grid with a bold header row. A wide table scrolls sideways instead of squeezing the note.

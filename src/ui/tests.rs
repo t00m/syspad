@@ -193,6 +193,41 @@ fn f5_picks_up_new_files() {
 }
 
 #[test]
+fn preview_check_boxes_tick_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().session.text = "# Patch day\n\n- [ ] drain web01\n- [x] snapshot\n".into();
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    let boxes: Vec<_> = h.get_all_by_role(Role::CheckBox).map(|n| n.rect().center()).collect();
+    assert_eq!(boxes.len(), 2);
+    h.get_all_by_role(Role::CheckBox).next().unwrap().click();
+    h.run();
+    assert_eq!(h.state().session.text, "# Patch day\n\n- [x] drain web01\n- [x] snapshot\n");
+    assert!(h.state().session.is_dirty());
+    h.get_all_by_role(Role::CheckBox).nth(1).unwrap().click();
+    h.run();
+    assert_eq!(h.state().session.text, "# Patch day\n\n- [x] drain web01\n- [ ] snapshot\n");
+    // Ctrl+S saves the ticks.
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert_eq!(read(tmp.path(), &names(tmp.path())[0]), "# Patch day\n\n- [x] drain web01\n- [ ] snapshot\n");
+}
+
+#[test]
+fn code_blocks_have_a_copy_button() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().session.text = "Restart:\n\n```bash\nsystemctl restart nginx\njournalctl -u nginx -n 20\n```\n".into();
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    // The toolbar has a Copy button too; the one of the code block comes last.
+    assert_eq!(h.get_all_by_label("Copy").count(), 2);
+    h.get_all_by_label("Copy").last().unwrap().click();
+    h.step();
+    assert_eq!(copied(&h), ["systemctl restart nginx\njournalctl -u nginx -n 20"]);
+}
+
+#[test]
 fn ctrl_p_toggles_preview_and_keeps_text() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
