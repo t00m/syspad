@@ -64,15 +64,13 @@ Each note is named `{timestamp}-{project}.md`, for example `20261201_193400-infr
 
 ## Saving
 
-syspad saves by itself:
+syspad saves a note only when you ask: press Ctrl+S or click **Save**. The status bar shows `*` while the note has unsaved changes. Choosing another project renames the file when you save.
 
-- Two seconds after you stop typing, and at least every ten seconds while you type.
-- As soon as you choose another project. The file is renamed. A half-typed project name is not used until you press Enter, pick one from the list or leave the box.
-- Before you open another note, start a new one or close the window.
+Before you leave a note with unsaved changes, syspad asks whether to save them, discard them or stay. This happens when you open another note or tab, start a new note, close the tab, choose another notes folder or close the window.
 
-Ctrl+S saves at once. An empty note is never saved: if you delete all the text of a note, its file keeps the last text until you type again.
+An empty note is never saved: if you delete all the text of a note, its file keeps the last text.
 
-If another program changed the file of the open note, syspad does not overwrite it. It asks whether to keep both, keep your text or load the file. If a save fails, your text stays in the editor and syspad tries again every five seconds.
+If another program changed the file of the open note, syspad does not overwrite it. It asks whether to keep both, keep your text or load the file. If a save fails, your text stays in the editor and the status bar shows why.
 
 ## Command line
 
@@ -132,7 +130,7 @@ server { ... }
 There are four ways to import:
 
 - **Command line**: `syspad -p infra /etc/nginx/nginx.conf`. Several files give several notes. Without `-p` the notes go under `unknown`.
-- **☰ > Import files…** picks one or more files. The notes go under `unknown`. The open note is saved first.
+- **☰ > Import files…** picks one or more files. The notes go under `unknown`. If the open note has unsaved changes, the new notes are saved and listed but not opened.
 - **`syspad --import`** opens the window and the same file picker. `-p` sets the project.
 - **Open with** in the file manager. On Linux, the packages and `scripts/install.sh` add syspad for text and Markdown files, and the desktop menu entry gets an **Import into syspad** action. On Windows, run `syspad --register` once, or use **☰ > Register file types**. It adds syspad for `.txt`, `.md`, `.markdown` and `.log` files, for your user only. `syspad --unregister` or **☰ > Unregister file types** removes it.
 
@@ -155,7 +153,7 @@ The left panel has three views.
 
 **Templates** lists the texts a new note can start with. See below.
 
-Each row shows the time, the project in blue, then the title. Click a row to open the note in a tab. Change its project to rename the file.
+Each row shows the time, the project in blue, then the title. Click a row to open the note in a tab. Change its project and save to rename the file.
 
 The lists follow the notes folder: a note that another program, or another syspad, adds, renames or removes shows up within two seconds. F5 reads the folder at once.
 
@@ -168,7 +166,7 @@ The left panel takes at most a third of the window.
 Click a note to open it. The ••• button, or a right click on the note, opens a menu with all actions: **Open**, **Edit**, **Duplicate**, **Bookmark**, **Export…** and **Move to trash**.
 
 - **Edit** opens the note and leaves the preview.
-- **Duplicate** saves a copy of the note as a new note, with the current time and the same project, and opens it. An open note is saved first.
+- **Duplicate** saves a copy of the note as a new note, with the current time and the same project, and opens it. If the note is open with unsaved changes, syspad asks first.
 - **Bookmark** marks the note; **Remove bookmark** takes the mark away. Bookmarks are kept in `notes/.bookmarks`.
 - **Move to trash** moves the note to `notes/.trash` after you confirm. Restore it with your file manager.
 
@@ -182,7 +180,7 @@ The buttons below the list act on all selected notes: **Export…**, **Bookmark*
 
 ### Export
 
-One note is saved as a `.md` file, several notes as a zip file. **☰ > Restore…** can read that zip. An existing file is replaced only if you chose it in the system file dialog. On Linux, only you can read the exported file.
+One note is saved as a `.md` file, several notes as a zip file. Notes are exported as saved: unsaved changes are left out. **☰ > Restore…** can read that zip. An existing file is replaced only if you chose it in the system file dialog. On Linux, only you can read the exported file.
 
 ## Templates
 
@@ -194,7 +192,7 @@ In the **Templates** view:
 - **New template** creates one. ✏ edits its name and text. 🗑 moves it to `.trash`.
 - Files you copy into `.template` show up after F5.
 
-A note from a template is saved once you change it or choose a project. Ctrl+S saves it as it is.
+A note from a template is a new note like any other: Ctrl+S saves it.
 
 ## Find in a note
 
@@ -206,7 +204,7 @@ Ctrl+G or 🔍 opens the find bar. It also opens when you click a search result.
 
 ## Backup and restore
 
-**☰ > Back up…** saves all notes, templates and bookmarks to a zip file. The trash, the font settings and files that are not `.md` are not included. On Linux, only you can read the file.
+**☰ > Back up…** saves all notes, templates and bookmarks to a zip file, as saved: unsaved changes are left out. The trash, the font settings and files that are not `.md` are not included. On Linux, only you can read the file.
 
 **☰ > Restore…** adds the notes from a backup zip, or from a folder with notes. It never deletes or overwrites anything:
 
@@ -220,7 +218,7 @@ You can type the paths. The buttons that open a system file dialog need a deskto
 Each note you open gets its own tab above the editor. A note is open only once: click its row again to go to its tab.
 
 - Every tab keeps its own undo history and its own preview setting.
-- Close a tab with the × at its right end, a middle click or Ctrl+W. The note is saved first.
+- Close a tab with the × at its right end, a middle click or Ctrl+W. If the note has unsaved changes, syspad asks first.
 - ➕ and Ctrl+N use a tab that is still empty, if there is one.
 - When you go to a tab whose file was changed by another program, syspad loads the new text.
 - Tabs are not remembered: syspad always starts with one empty note.
@@ -256,7 +254,7 @@ Tables show as a grid with a bold header row. A table wider than the preview scr
 | Ctrl+W | Close the tab |
 | Ctrl+Tab, Ctrl+PageDown | Next tab |
 | Ctrl+Shift+Tab, Ctrl+PageUp | Previous tab |
-| Ctrl+S | Save now |
+| Ctrl+S | Save the note |
 | Ctrl+P | Toggle Markdown preview |
 | Ctrl+L | Go to the project picker |
 | Ctrl+F | Search notes, with the old query selected |

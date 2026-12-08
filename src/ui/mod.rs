@@ -26,12 +26,6 @@ use crate::settings::Settings;
 use crate::naming::UNKNOWN;
 use crate::store::{sort_notes, NoteMeta, NoteStore, SaveError};
 
-/// Seconds without typing before the note is saved.
-const SAVE_PAUSE: f64 = 2.0;
-/// Longest time in seconds that text stays unsaved while typing goes on.
-const SAVE_MAX: f64 = 10.0;
-/// Seconds to wait after a failed autosave.
-const SAVE_RETRY: f64 = 5.0;
 /// Seconds between two looks at the notes folder for notes other programs wrote.
 const WATCH_EVERY: f64 = 2.0;
 
@@ -77,10 +71,8 @@ pub struct SyspadApp {
     show_active_tab: bool,
     /// Open question: the file of this note was changed by another program.
     conflict: bool,
-    /// Autosave times, in egui seconds.
-    last_edit: f64,
-    dirty_since: Option<f64>,
-    retry_at: f64,
+    /// The last save of the open note failed; its error is in the status line.
+    save_failed: bool,
     find: find::Find,
     /// Names of the templates.
     templates: Vec<String>,
@@ -151,9 +143,7 @@ impl SyspadApp {
             dead_editors: Vec::new(),
             show_active_tab: false,
             conflict: false,
-            last_edit: 0.0,
-            dirty_since: None,
-            retry_at: 0.0,
+            save_failed: false,
             find: find::Find::default(),
             templates: Vec::new(),
             template: None,
@@ -219,14 +209,29 @@ impl SyspadApp {
     fn rescan(&mut self) {
         // Taken first, so a note that lands during the scan is found on the next look.
         self.folder_stamp = folder_stamp(self.store.dir());
-        match self.store.scan() {
+        // Only new and changed notes are opened, each once: this runs after each save, and on Windows opening is slow.
+        let store = &self.store;
+        let known = self.index.known_title();
+        let read = std::cell::RefCell::new(std::collections::HashMap::new());
+        let title = |p: &std::path::Path, m: &std::fs::Metadata| {
+            known(p, m).or_else(|| {
+                let text = store.load_lossy(p);
+                let title = crate::store::title_in(&text);
+                read.borrow_mut().insert(p.to_path_buf(), text);
+                Some(title)
+            })
+        };
+        let scanned = store.scan_known(title);
+        drop(known);
+        match scanned {
             Ok(notes) => self.notes = notes,
             Err(e) => self.status = Some(format!("Can't read {}: {e}", self.store.dir().display())),
         }
+        let mut read = read.into_inner();
+        let store = &self.store;
+        self.index.update(&self.notes, |p| read.remove(p).unwrap_or_else(|| store.load_lossy(p)));
         self.bookmarks.reload();
         self.reload_templates();
-        let store = &self.store;
-        self.index.update(&self.notes, |p| store.load_lossy(p));
         self.lists_changed();
     }
 
@@ -329,6 +334,7 @@ impl SyspadApp {
     }
 
     fn save_error(&mut self, e: SaveError) {
+        self.save_failed = true;
         self.status = Some(match e {
             SaveError::Empty => e.to_string(),
             SaveError::Changed => {
@@ -351,67 +357,15 @@ impl SyspadApp {
         }
     }
 
-    /// Saves before the note is left. True when nothing would be lost.
-    fn save_before_leaving(&mut self) -> bool {
+    /// True when the note can be left without losing anything. Notes are saved only on purpose.
+    fn may_leave(&mut self) -> bool {
         self.sync_project();
-        if !self.session.needs_save() {
-            return true;
-        }
-        let old = self.session.meta.as_ref().map(|m| m.path.clone());
-        match self.session.save(&self.store) {
-            Ok(()) => {
-                self.after_save(old);
-                true
-            }
-            Err(e) => {
-                self.save_error(e);
-                false
-            }
-        }
-    }
-
-    /// Saves after a pause in typing, or as soon as another project is chosen.
-    fn autosave(&mut self, ctx: &egui::Context) {
-        if self.allow_close || self.conflict || self.session.pending.is_some() || !self.pending_delete.is_empty() {
-            return;
-        }
-        self.sync_project();
-        // A half-typed project name must not rename the file.
-        let naming = editor::picker_focused(ctx);
-        let project = !naming && self.session.project_dirty();
-        if !(project || self.session.text_dirty()) || self.session.text.trim().is_empty() {
-            self.dirty_since = None;
-            return;
-        }
-        let now = ctx.input(|i| i.time);
-        let since = *self.dirty_since.get_or_insert(now);
-        let pause_over = (self.last_edit.max(since) + SAVE_PAUSE).min(since + SAVE_MAX);
-        let due = if project { since } else { pause_over }.max(self.retry_at);
-        if now < due {
-            ctx.request_repaint_after_secs((due - now) as f32);
-            return;
-        }
-        let old = self.session.meta.as_ref().map(|m| m.path.clone());
-        let result = if naming { self.session.save_text(&self.store) } else { self.session.save(&self.store) };
-        match result {
-            Ok(()) => {
-                self.dirty_since = None;
-                let typed = naming.then(|| self.picker.clone());
-                self.after_save(old);
-                if let Some(typed) = typed {
-                    self.picker = typed;
-                }
-            }
-            Err(e) => {
-                self.retry_at = now + SAVE_RETRY;
-                ctx.request_repaint_after_secs(SAVE_RETRY as f32);
-                self.save_error(e);
-            }
-        }
+        !self.session.needs_save()
     }
 
     /// Updates picker, status and lists after a save. Warns about a leftover old file.
     fn after_save(&mut self, old: Option<PathBuf>) {
+        self.save_failed = false;
         self.picker = picker_for(&self.session.project);
         let new = self.session.meta.as_ref().map(|m| m.path.clone());
         self.list_saved_note(old.as_ref());
@@ -501,12 +455,11 @@ impl SyspadApp {
         self.rescan();
     }
 
-    /// Saves the note, then runs the action. Asks only when the save fails.
+    /// Runs the action, or first asks what to do with unsaved changes.
     fn request(&mut self, action: Action, ctx: &egui::Context) {
         self.sync_project();
-        // The save may rename the open note, so its own row only saves it.
+        // The row of the open note only goes back to it.
         if self.session.needs_save() && matches!(&action, Action::Open { meta, .. } if self.is_open(meta)) {
-            self.save_before_leaving();
             self.focus_editor = true;
             if let Action::Open { query, .. } = &action {
                 self.show_match(query, ctx);
@@ -517,7 +470,7 @@ impl SyspadApp {
         let other = matches!(action, Action::CloseTab(id) if id != self.tabs[self.active].id);
         // Saving may rename the open note, so a copy of it takes the name it has after the save.
         let copy_open = matches!(&action, Action::Duplicate(meta) if self.is_open(meta));
-        if other || self.save_before_leaving() {
+        if other || self.may_leave() {
             let action = match (copy_open, &self.session.meta) {
                 (true, Some(meta)) => Action::Duplicate(meta.clone()),
                 _ => action,
@@ -635,7 +588,7 @@ impl SyspadApp {
         self.sync_project();
         if asked && !self.allow_close && self.template_blocks_close() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-        } else if asked && !self.allow_close && !self.save_before_leaving() {
+        } else if asked && !self.allow_close && !self.may_leave() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.session.pending = Some(Action::Close);
         }
@@ -682,7 +635,6 @@ impl eframe::App for SyspadApp {
         import::show_file_types(self, &ctx);
         self.poll_import(&ctx);
         self.poll_messages(&ctx);
-        self.autosave(&ctx);
         self.watch_folder(&ctx);
     }
 }

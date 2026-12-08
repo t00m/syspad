@@ -129,14 +129,6 @@ impl Session {
         self.overwrite(store)
     }
 
-    /// Writes the text under the last saved project, while a new one is being typed.
-    pub fn save_text(&mut self, store: &NoteStore) -> Result<(), SaveError> {
-        let typed = std::mem::replace(&mut self.project, self.saved_project.clone());
-        let result = self.save(store);
-        self.project = typed;
-        result
-    }
-
     /// Makes the text a new, unsaved note, so the file it came from stays as it is.
     pub fn detach(&mut self, now: NaiveDateTime) {
         self.meta = None;

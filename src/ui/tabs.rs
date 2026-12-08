@@ -1,4 +1,4 @@
-//! Open notes as tabs. Only the active tab can hold unsaved text; it is saved before another one takes over.
+//! Open notes as tabs. Only the active tab can hold unsaved text: the user saves or discards it before another one takes over.
 
 use std::io::ErrorKind;
 use std::path::Path;
@@ -70,7 +70,7 @@ impl SyspadApp {
 
     /// Drops what belongs to the text that was on screen.
     fn entered(&mut self) {
-        self.dirty_since = None;
+        self.save_failed = false;
         self.preview_menu = None;
         self.kept_cursor = None;
         self.press_selection = None;

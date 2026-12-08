@@ -5,7 +5,7 @@ use eframe::egui;
 use super::SyspadApp;
 use crate::session::Choice;
 
-/// Shown when the note can't be saved before it is left.
+/// Asks what to do with unsaved changes before the note is left.
 pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     if app.session.pending.is_none() || app.conflict {
         return;
@@ -13,8 +13,10 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     let mut choice = None;
     egui::Modal::new(egui::Id::unique("unsaved")).show(ctx, |ui| {
         ui.heading("Unsaved changes");
-        ui.label("This note could not be saved:");
-        ui.label(app.status.as_deref().unwrap_or(""));
+        ui.label("This note has changes that are not saved.");
+        if app.save_failed {
+            ui.label(app.status.as_deref().unwrap_or(""));
+        }
         ui.horizontal(|ui| {
             if ui.button("Save").clicked() {
                 choice = Some(Choice::Save);
