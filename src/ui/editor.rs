@@ -132,6 +132,10 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 insert(app, &ctx, &super::now().format(STAMP_FORMAT).to_string());
                 ui.close();
             }
+            if ui.button("Redact secrets").on_hover_text("Hide passwords, tokens and private keys in this note").clicked() {
+                redact(app, &ctx);
+                ui.close();
+            }
             if ui.button("Select all").clicked() {
                 let mut state = egui::TextEdit::load_state(&ctx, editor_id).unwrap_or_default();
                 let all = egui::text::CCursorRange::select_all_str(&app.session.text);
@@ -193,6 +197,21 @@ fn insert(app: &mut SyspadApp, ctx: &egui::Context, new: &str) {
     set_cursor(app, ctx, range.start + new.chars().count());
     app.session.mark_typing(super::now());
     app.focus_editor = true;
+}
+
+/// Hides the secrets of the note in the editor. The user still saves it.
+fn redact(app: &mut SyspadApp, ctx: &egui::Context) {
+    let (text, hidden) = crate::redact::redact(&app.session.text);
+    if hidden == 0 {
+        app.status = Some("No secrets found".into());
+        return;
+    }
+    let at = cursor(app, ctx).min(text.chars().count());
+    app.session.text = text;
+    set_cursor(app, ctx, at);
+    app.session.mark_typing(super::now());
+    app.focus_editor = true;
+    app.status = Some(format!("{}. Check the note, then Ctrl+S saves it", crate::import::hidden_line(hidden)));
 }
 
 /// Selected editor text, or an empty string.

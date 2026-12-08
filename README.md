@@ -76,8 +76,8 @@ If another program changed the file of the open note, syspad does not overwrite 
 
 ```
 syspad [--notes DIR]                          open the window
-syspad [--notes DIR] [-p PROJECT] -           save standard input as a note
-syspad [--notes DIR] [-p PROJECT] FILE...     copy files into new notes, then open the window
+syspad [--notes DIR] [-p PROJECT] [--redact] -          save standard input as a note
+syspad [--notes DIR] [-p PROJECT] [--redact] FILE...    copy files into new notes, then open the window
 syspad [--notes DIR] [-p PROJECT] --import    open the window and pick files to copy into notes
 syspad --register                             add syspad to "Open with" in Windows Explorer
 syspad --unregister                           remove syspad from "Open with" in Windows Explorer
@@ -93,6 +93,27 @@ journalctl -u nginx | syspad -p infra -
 - The text is saved as it comes. Bytes that are not UTF-8 are replaced.
 - The exit code is 0 if the note was saved, 1 if it was not and 2 for wrong arguments.
 - If the window is open, the new note shows up there within two seconds.
+
+### Hide secrets
+
+`--redact` hides passwords, tokens and private keys before the note is saved. Each one becomes `[REDACTED]`, and syspad prints how many it found:
+
+```bash
+env | syspad --redact -p infra -
+syspad --redact -p app /srv/app/.env
+```
+
+It finds:
+
+- Values after keys such as `password`, `passwd`, `secret`, `token`, `api_key` or `credential`, written as `key=value`, `key: value` or `"key": "value"`. In a config file line such as `password = a b`, the rest of the line is hidden.
+- The word after the scheme of `Authorization` headers: `Authorization: Bearer [REDACTED]`.
+- The password in URLs: `https://user:[REDACTED]@host`.
+- Tokens of GitHub, GitLab, Slack, Stripe, OpenAI and AWS access keys, and JSON web tokens, anywhere in the text.
+- The body of PEM private keys. Certificates and public keys are kept.
+
+Values such as `$DB_PASS`, `{{ vault_pw }}`, `<token>`, `%s` or `****` are not secrets and stay. Redaction is a help, not a guarantee: read the note before you share it.
+
+In the window, right click in the editor and choose **Redact secrets**. The note changes in the editor only; Ctrl+S saves it and Ctrl+Z takes the change back.
 
 Files given as arguments are copied into new notes; see [Import files](#import-files). The exit code is 0, or 1 if any file was not imported. `-` and files can't be used together.
 
@@ -235,7 +256,7 @@ Each note you open gets its own tab above the editor. A note is open only once: 
 
 Text size and font are saved in `notes/.syspad.conf` and used the next time syspad starts.
 
-Right click in the editor for Copy, Paste, Insert timestamp and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
+Right click in the editor for Copy, Paste, Insert timestamp, Redact secrets and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
 
 ## Preview
 

@@ -17,12 +17,12 @@ fn main() -> ExitCode {
         Ok(Command::Help) => say(cli::USAGE, 0),
         Ok(Command::Version) => say(&format!("syspad {}\n", env!("CARGO_PKG_VERSION")), 0),
         Ok(Command::Window { notes }) => start(notes, Message::Show, Start::Plain),
-        Ok(Command::Import { notes, project, files }) => {
+        Ok(Command::Import { notes, project, files, redact }) => {
             let folders = FolderConfig::of_program();
             let dir = notes_dir(notes, &folders);
             let base = std::env::current_dir().unwrap_or_default();
             let files: Vec<_> = files.iter().map(|f| import::absolute(&base, f)).collect();
-            let outcome = import::run(&NoteStore::new(dir.clone()), now(), &project, &files);
+            let outcome = import::run_with(&NoteStore::new(dir.clone()), now(), &project, &files, redact);
             print(&outcome.stdout(), &outcome.stderr());
             let name = |m: &syspad::store::NoteMeta| m.path.file_name().map(|n| n.to_string_lossy().into_owned());
             let notes = outcome.saved.iter().filter_map(name).collect();
@@ -32,10 +32,14 @@ fn main() -> ExitCode {
         Ok(Command::Pick { notes, project }) => start(notes, Message::Pick(project.clone()), Start::Pick(project)),
         Ok(Command::Register) => registration(true),
         Ok(Command::Unregister) => registration(false),
-        Ok(Command::Capture { notes, project }) => {
+        Ok(Command::Capture { notes, project, redact }) => {
             let store = NoteStore::new(notes_dir(notes, &FolderConfig::of_program()));
-            match cli::capture(&store, now(), &project, std::io::stdin().lock()) {
-                Ok(meta) => say(&format!("{}\n", meta.path.display()), 0),
+            match cli::capture(&store, now(), &project, std::io::stdin().lock(), redact) {
+                Ok((meta, hidden)) => {
+                    let warn = if redact { format!("syspad: {}\n", import::hidden_line(hidden)) } else { String::new() };
+                    print(&format!("{}\n", meta.path.display()), &warn);
+                    ExitCode::SUCCESS
+                }
                 Err(e) => say(&format!("syspad: can't save to {}: {e}\n", store.dir().display()), 1),
             }
         }

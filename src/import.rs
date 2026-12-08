@@ -71,6 +71,11 @@ pub fn absolute(base: &Path, path: &Path) -> PathBuf {
 
 /// Saves each file as a new note, in order.
 pub fn run(store: &NoteStore, now: NaiveDateTime, project: &str, files: &[PathBuf]) -> Outcome {
+    run_with(store, now, project, files, false)
+}
+
+/// Like `run`; with `redact`, secrets are hidden in each note and a warning says how many.
+pub fn run_with(store: &NoteStore, now: NaiveDateTime, project: &str, files: &[PathBuf], redact: bool) -> Outcome {
     let project = sanitize_project(project);
     let mut out = Outcome::default();
     for path in files {
@@ -83,6 +88,7 @@ pub fn run(store: &NoteStore, now: NaiveDateTime, project: &str, files: &[PathBu
             }
         };
         let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let (text, hidden) = if redact { crate::redact::redact(&text) } else { (text, 0) };
         match store.save_new(now, &project, &note_text(&name, path, &text)) {
             Ok(meta) => out.saved.push(meta),
             Err(e) => {
@@ -93,8 +99,16 @@ pub fn run(store: &NoteStore, now: NaiveDateTime, project: &str, files: &[PathBu
         if replaced {
             out.reports.push(report("not valid UTF-8, bad bytes replaced".into(), false));
         }
+        if hidden > 0 {
+            out.reports.push(report(format!("{}, check the note", hidden_line(hidden)), false));
+        }
     }
     out
+}
+
+/// "1 secret hidden" or "N secrets hidden".
+pub fn hidden_line(count: usize) -> String {
+    format!("{count} secret{} hidden", if count == 1 { "" } else { "s" })
 }
 
 /// Reads a file for import. Err holds what went wrong, without the path.
@@ -376,6 +390,27 @@ mod tests {
 
     fn lines(out: &Outcome) -> Vec<&str> {
         out.reports.iter().map(|r| r.line.as_str()).collect()
+    }
+
+    #[test]
+    fn redact_hides_secrets_and_warns() {
+        let (_tmp, store, src) = setup();
+        let env = file(&src, "app.env", b"DB_PASSWORD=hunter2\nAPI_TOKEN=abc\nPORT=80\n");
+        let out = run_with(&store, now(), "app", std::slice::from_ref(&env), true);
+        assert_eq!(out.exit_code(), 0);
+        let text = std::fs::read_to_string(&out.saved[0].path).unwrap();
+        assert!(text.contains("DB_PASSWORD=[REDACTED]\nAPI_TOKEN=[REDACTED]\nPORT=80\n"), "{text}");
+        assert_eq!(lines(&out), [format!("{}: 2 secrets hidden, check the note", env.display())]);
+    }
+
+    #[test]
+    fn without_redact_text_is_kept_and_no_warning() {
+        let (_tmp, store, src) = setup();
+        let env = file(&src, "app.env", b"DB_PASSWORD=hunter2\n");
+        let out = run(&store, now(), "app", &[env]);
+        assert!(std::fs::read_to_string(&out.saved[0].path).unwrap().contains("hunter2"));
+        assert!(out.reports.is_empty());
+        assert_eq!(hidden_line(1), "1 secret hidden");
     }
 
     #[test]

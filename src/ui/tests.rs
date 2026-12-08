@@ -1528,6 +1528,34 @@ fn insert_timestamp_from_the_context_menu() {
     assert_eq!(h.state().session.text, "é at ");
 }
 
+#[test]
+fn redact_secrets_from_the_context_menu() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "db password=hunter2 port=5432");
+    wait(&mut h);
+    let pos = h.get_by_role(Role::MultilineTextInput).rect().center();
+    right_click(&mut h, pos);
+    click_step(&mut h, "Redact secrets");
+    h.run();
+    assert_eq!(h.state().session.text, "db password=[REDACTED] port=5432");
+    assert_eq!(h.state().status.as_deref(), Some("1 secret hidden. Check the note, then Ctrl+S saves it"));
+    // Nothing is written until the user saves, and undo brings the text back.
+    assert!(names(tmp.path()).is_empty());
+    press(&mut h, Modifiers::COMMAND, Key::Z);
+    assert_eq!(h.state().session.text, "db password=hunter2 port=5432");
+    right_click(&mut h, pos);
+    click_step(&mut h, "Redact secrets");
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert_eq!(read(tmp.path(), &names(tmp.path())[0]), "db password=[REDACTED] port=5432");
+    // A second time finds nothing.
+    right_click(&mut h, pos);
+    click_step(&mut h, "Redact secrets");
+    h.run();
+    assert_eq!(h.state().status.as_deref(), Some("No secrets found"));
+}
+
 fn template(dir: &Path, name: &str, text: &str) {
     fs::create_dir_all(dir.join(".template")).unwrap();
     fs::write(dir.join(".template").join(name), text).unwrap();
