@@ -304,9 +304,9 @@ Ctrl+P shows the note as Markdown. Text you copy from the preview goes to the cl
 - Plain words inside one paragraph are copied as they are.
 - Otherwise, every block your selection touches is copied whole, from its source.
 
-Task lists such as `- [ ] drain web01` show a check box. A click ticks it and writes `[x]` in the note; Ctrl+S saves it. This makes a note a checklist you can follow during a change.
+Task lists such as `- [ ] drain web01` show a check box. A click ticks it and writes `[x]` in the note; Ctrl+S saves it. This makes a note a checklist you can follow during a change. While a note has task boxes, the editor top bar shows how many are ticked, such as `3/7 done`.
 
-Each code block has a **Copy** button in its top right corner. It copies the code as it is, ready to paste in a terminal.
+Each code block has a **Copy** button in its top right corner. It copies the code as it is, ready to paste in a terminal. In a `console` block, such as the ones `--run` writes, it copies only the commands: the lines after a `$ ` or `# ` prompt, without the prompt and without the output. A line that ends with `\` takes the next line with it.
 
 Tables show as a grid with a bold header row. A table wider than the preview scrolls sideways. Column alignment (`:---:`) is not shown.
 

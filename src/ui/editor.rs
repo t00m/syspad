@@ -33,6 +33,10 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 app.save();
             }
             ui.toggle_value(&mut app.preview, "Preview");
+            let (done, total) = crate::markdown::task_count(&app.session.text);
+            if total > 0 {
+                ui.label(format!("{done}/{total} done")).on_hover_text("Ticked boxes of the task list");
+            }
             if ui.button("Copy").on_hover_text("Copy the selection, or the whole note").clicked() {
                 copy(app, &ctx);
             }

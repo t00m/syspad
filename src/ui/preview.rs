@@ -134,8 +134,10 @@ pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64, mark: Option<(usize,
                     let button = egui::Button::new(egui::RichText::new("Copy").small()).small();
                     let size = egui::vec2(48.0, body);
                     let at = egui::Rect::from_min_size(corner - egui::vec2(size.x, 0.0), size);
-                    if ui.put(at, button).on_hover_text("Copy this code block").clicked() {
-                        ui.ctx().copy_text(text.clone());
+                    let copy = crate::markdown::code_to_copy(&lang, &text);
+                    let tip = if copy == text { "Copy this code block" } else { "Copy the commands, without prompts and output" };
+                    if ui.put(at, button).on_hover_text(tip).clicked() {
+                        ui.ctx().copy_text(copy);
                     }
                 }
                 Block::Table(rows) => table(ui, &rows, i),

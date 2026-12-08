@@ -208,6 +208,7 @@ fn preview_check_boxes_tick_the_note() {
     h.get_all_by_role(Role::CheckBox).nth(1).unwrap().click();
     h.run();
     assert_eq!(h.state().session.text, "# Patch day\n\n- [x] drain web01\n- [ ] snapshot\n");
+    h.get_by_label("1/2 done");
     // Ctrl+S saves the ticks.
     press(&mut h, Modifiers::COMMAND, Key::S);
     assert_eq!(read(tmp.path(), &names(tmp.path())[0]), "# Patch day\n\n- [x] drain web01\n- [ ] snapshot\n");
@@ -225,6 +226,19 @@ fn code_blocks_have_a_copy_button() {
     h.get_all_by_label("Copy").last().unwrap().click();
     h.step();
     assert_eq!(copied(&h), ["systemctl restart nginx\njournalctl -u nginx -n 20"]);
+}
+
+#[test]
+fn console_block_copy_takes_only_the_commands() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().session.text = "```console\n$ uptime\n 22:13 up 1:35\n$ free -m\nMem: 15890\n```\n".into();
+    h.run();
+    assert!(h.query_by_label_contains("done").is_none());
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    h.get_all_by_label("Copy").last().unwrap().click();
+    h.step();
+    assert_eq!(copied(&h), ["uptime\nfree -m"]);
 }
 
 #[test]

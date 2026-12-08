@@ -278,6 +278,66 @@ pub fn toggle_task(text: &mut String, at: usize) -> bool {
     true
 }
 
+/// Ticked and total task list boxes in the note, outside code blocks.
+pub fn task_count(text: &str) -> (usize, usize) {
+    let (mut done, mut total, mut fence) = (0, 0, None::<String>);
+    for line in text.lines() {
+        let t = line.trim_start();
+        let run: String = t.chars().take_while(|c| *c == '`' || *c == '~').collect();
+        if run.len() >= 3 {
+            match &fence {
+                Some(open) if run.starts_with(open.as_str()) && t[run.len()..].trim().is_empty() => fence = None,
+                None => fence = Some(run),
+                _ => {}
+            }
+            continue;
+        }
+        if fence.is_some() {
+            continue;
+        }
+        let item = t.strip_prefix(['-', '*', '+']).or_else(|| {
+            let digits = t.find(|c: char| !c.is_ascii_digit()).filter(|n| *n > 0)?;
+            t[digits..].strip_prefix(['.', ')'])
+        });
+        let Some(rest) = item.and_then(|r| r.strip_prefix([' ', '\t'])) else { continue };
+        let rest = rest.trim_start();
+        let after = |r: &str| r.is_empty() || r.starts_with([' ', '\t']);
+        if let Some(r) = rest.strip_prefix("[ ]")
+            && after(r)
+        {
+            total += 1;
+        } else if let Some(r) = rest.strip_prefix("[x]").or_else(|| rest.strip_prefix("[X]"))
+            && after(r)
+        {
+            total += 1;
+            done += 1;
+        }
+    }
+    (done, total)
+}
+
+/// What the Copy button of a code block copies. In a `console` block, only the
+/// commands after a `$ ` or `# ` prompt, with the prompt taken off; otherwise all.
+pub fn code_to_copy(lang: &str, text: &str) -> String {
+    if !matches!(lang, "console" | "shell-session" | "terminal") {
+        return text.to_string();
+    }
+    let mut commands = Vec::new();
+    let mut continued = false;
+    for line in text.lines() {
+        if continued {
+            commands.push(line);
+        } else if let Some(cmd) = line.strip_prefix("$ ").or_else(|| line.strip_prefix("# ")) {
+            commands.push(cmd);
+        } else {
+            continue;
+        }
+        // A trailing backslash carries the command to the next line.
+        continued = line.ends_with('\\');
+    }
+    if commands.is_empty() { text.to_string() } else { commands.join("\n") }
+}
+
 /// Text the preview shows for a block, list marker included.
 fn shown(block: &Block) -> String {
     let join = |spans: &[Span]| spans.iter().map(|s| s.text.as_str()).collect::<String>();
@@ -404,6 +464,23 @@ mod tests {
         assert_eq!(&text[19..22], "[x]");
         let Block::Item { spans, .. } = &b[0] else { panic!() };
         assert_eq!(spans, &vec![plain("stop nginx")]);
+    }
+
+    #[test]
+    fn task_count_skips_code_and_plain_brackets() {
+        let text = "- [ ] a\n- [x] b\n* [X] c\n1. [ ] d\n- [ ]x not a box\n[ ] no list\n```\n- [ ] in code\n```\n  - [x] nested\n";
+        assert_eq!(task_count(text), (3, 5));
+        assert_eq!(task_count("no tasks"), (0, 0));
+        // An unclosed fence hides the rest, as in the preview.
+        assert_eq!(task_count("~~~\n- [ ] x\n"), (0, 0));
+    }
+
+    #[test]
+    fn console_blocks_copy_only_commands() {
+        let text = "$ df -h /\nFilesystem Size\n/dev/sda2 92G\n# systemctl restart \\\n    nginx\nok";
+        assert_eq!(code_to_copy("console", text), "df -h /\nsystemctl restart \\\n    nginx");
+        assert_eq!(code_to_copy("bash", text), text);
+        assert_eq!(code_to_copy("console", "no prompt here"), "no prompt here");
     }
 
     #[test]
