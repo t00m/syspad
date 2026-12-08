@@ -1562,6 +1562,22 @@ fn template(dir: &Path, name: &str, text: &str) {
 }
 
 #[test]
+fn template_placeholders_are_filled_in_the_new_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    template(tmp.path(), "Check.md", "# {{hostname}} on {{date}}\n{{ ansible_var }}\n");
+    let mut h = harness(tmp.path());
+    h.get_by_label("Templates").click();
+    h.run();
+    h.get_by_label("Check").click();
+    h.run();
+    let vars = crate::templates::Vars::here(super::now());
+    let want = format!("# {} on {}\n{{{{ ansible_var }}}}\n", vars.host, vars.now.format("%Y-%m-%d"));
+    assert_eq!(h.state().session.text, want);
+    // The template file keeps its placeholders.
+    assert_eq!(read(tmp.path(), ".template/Check.md"), "# {{hostname}} on {{date}}\n{{ ansible_var }}\n");
+}
+
+#[test]
 fn template_fills_a_new_note_only() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());

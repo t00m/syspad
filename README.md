@@ -215,6 +215,19 @@ In the **Templates** view:
 
 A note from a template is a new note like any other: Ctrl+S saves it.
 
+A template can hold placeholders. The new note gets their values; the template keeps them:
+
+| Placeholder | Becomes |
+|---|---|
+| `{{date}}` | the date, such as `2026-12-08` |
+| `{{time}}` | the time, such as `22:10` |
+| `{{datetime}}` | both, such as `2026-12-08 22:10` |
+| `{{hostname}}` | the name of this computer |
+| `{{user}}` | your user name |
+| `{{os}}` | `linux` or `windows` |
+
+Write them exactly like this, without spaces. Anything else in braces, such as an Ansible `{{ inventory_hostname }}`, stays as it is.
+
 ## Find in a note
 
 Ctrl+G or 🔍 opens the find bar. It also opens when you click a search result.
