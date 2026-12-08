@@ -47,6 +47,9 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             if ui.button("🔍").on_hover_text("Find in this note (Ctrl+G)").clicked() {
                 app.open_find();
             }
+            if ui.button("Run…").on_hover_text("Run a command and insert its output (Ctrl+R)").clicked() {
+                app.open_command();
+            }
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
             let start = ui.cursor().right();
@@ -141,6 +144,10 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 insert(app, &ctx, &super::now().format(STAMP_FORMAT).to_string());
                 ui.close();
             }
+            if ui.button("Run command…").clicked() {
+                app.open_command();
+                ui.close();
+            }
             if ui.button("Redact secrets").on_hover_text("Hide passwords, tokens and private keys in this note").clicked() {
                 redact(app, &ctx);
                 ui.close();
@@ -206,6 +213,18 @@ fn insert(app: &mut SyspadApp, ctx: &egui::Context, new: &str) {
     set_cursor(app, ctx, range.start + new.chars().count());
     app.session.mark_typing(super::now());
     app.focus_editor = true;
+}
+
+/// Inserts a block of lines at the cursor, on lines of its own.
+pub(super) fn insert_block(app: &mut SyspadApp, ctx: &egui::Context, block: &str) {
+    // After the selection, which stays.
+    let end = selected_range(app, ctx).end;
+    set_cursor(app, ctx, end);
+    let at = byte_at(&app.session.text, end);
+    let before = &app.session.text[..at];
+    let lead = if before.is_empty() || before.ends_with('\n') { "" } else { "\n" };
+    let trail = if app.session.text[at..].is_empty() || block.ends_with('\n') { "" } else { "\n" };
+    insert(app, ctx, &format!("{lead}{block}{trail}"));
 }
 
 /// Hides the secrets of the note in the editor. The user still saves it.

@@ -1605,6 +1605,80 @@ fn redact_secrets_from_the_context_menu() {
     assert_eq!(h.state().status.as_deref(), Some("No secrets found"));
 }
 
+/// Runs frames until the command dialog has a result, for at most ten seconds.
+#[cfg(unix)]
+fn wait_command(h: &mut Harness<'_, SyspadApp>) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while h.query_by_label("Insert into note").is_none() {
+        assert!(std::time::Instant::now() < end, "the command did not end");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        h.step();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn run_a_command_and_insert_its_output() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "Disk check:");
+    wait(&mut h);
+    press(&mut h, Modifiers::COMMAND, Key::R);
+    type_text(&mut h, "echo used 83%; echo warn >&2; exit 3");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    wait_command(&mut h);
+    h.get_by_label_contains("Ended after");
+    h.get_by_label_contains("exit code 3");
+    h.get_by_label("Insert into note").click();
+    h.run();
+    assert!(h.state().command.is_none());
+    let text = h.state().session.text.clone();
+    let body = text.strip_prefix("Disk check:\nRan on ").unwrap_or_else(|| panic!("{text}"));
+    assert!(body.contains(", exit code 3.\n\n```console\n$ echo used 83%; echo warn >&2; exit 3\nused 83%\n```\n"), "{text}");
+    assert!(body.ends_with("\nStandard error:\n\n```\nwarn\n```\n"), "{text}");
+    assert!(h.state().session.is_dirty());
+    // The dialog opens again with the last command.
+    press(&mut h, Modifiers::COMMAND, Key::R);
+    assert_eq!(h.state().command.as_ref().unwrap().command, "echo used 83%; echo warn >&2; exit 3");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_running_command_can_be_stopped_and_closing_keeps_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label("Run…").click();
+    h.run();
+    type_text(&mut h, "echo hi; sleep 30");
+    h.get_by_label("Run").click();
+    h.step();
+    h.step();
+    h.get_by_label("Stop").click();
+    wait_command(&mut h);
+    h.get_by_label_contains("stopped");
+    h.get_by_label("Close").click();
+    h.run();
+    assert!(h.state().command.is_none());
+    assert_eq!(h.state().session.text, "");
+}
+
+#[cfg(unix)]
+#[test]
+fn inserted_output_can_hide_secrets() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::R);
+    type_text(&mut h, "echo DB_PASSWORD=hunter2");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    wait_command(&mut h);
+    h.get_by_label("Hide secrets").click();
+    h.run();
+    h.get_by_label("Insert into note").click();
+    h.run();
+    let text = h.state().session.text.clone();
+    assert!(text.contains("DB_PASSWORD=[REDACTED]") && !text.contains("hunter2"), "{text}");
+}
+
 fn template(dir: &Path, name: &str, text: &str) {
     fs::create_dir_all(dir.join(".template")).unwrap();
     fs::write(dir.join(".template").join(name), text).unwrap();

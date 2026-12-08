@@ -290,13 +290,26 @@ Each note you open gets its own tab above the editor. A note is open only once: 
 - **Copy** copies the selected text, or the whole note when nothing is selected. In the preview it copies the whole note as Markdown.
 - **Paste** pastes the clipboard at the cursor.
 - **🔍** finds text in the note.
+- **Run…** runs a command and inserts its output. See [Run a command](#run-a-command).
 - **A-** and **A+** make the editor and preview text smaller or larger.
 - The font list picks any font installed on your computer for the editor and preview. **Default font** goes back to the built-in fonts.
 - **?** shows what syspad is, where to get it, who makes it and its license.
 
 Text size and font are saved in `notes/.syspad.conf` and used the next time syspad starts.
 
-Right click in the editor for Copy, Paste, Insert timestamp, Redact secrets and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
+Right click in the editor for Copy, Paste, Insert timestamp, Run command…, Redact secrets and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
+
+## Run a command
+
+Ctrl+R, **Run…** or **Run command…** in the editor menu opens a dialog. Type a command and press Enter or **Run**.
+
+- The command runs in `sh` on Linux and `cmd` on Windows, in your home folder. The window keeps working while it runs, and the output shows as it comes.
+- **Stop** ends the command and every program it started.
+- When it ends, the dialog shows how long it took and its exit code. **Insert into note** puts the same text as `--run` at the cursor: where and when it ran, the exit code, the command with its output, and standard error. Tick **Hide secrets** first to redact it.
+- Nothing changes in the note until you choose **Insert into note**, and Ctrl+S saves it as usual. **Close** leaves the note as it was.
+- The dialog opens again with the last command.
+
+There is no terminal. The command gets no input, pagers and colors are turned off, and color codes are removed from the output. So commands that ask for a password or need a terminal, such as `top` or `vim`, can't work here: they end with an error. `sudo` works only where it needs no password, and then the command runs as root: check it before you press Enter. Each stream keeps at most 1 MB of output.
 
 ## Preview
 
@@ -324,6 +337,7 @@ Tables show as a grid with a bold header row. A table wider than the preview scr
 | Ctrl+L | Go to the project picker |
 | Ctrl+F | Search notes, with the old query selected |
 | Ctrl+G | Find in this note |
+| Ctrl+R | Run a command and insert its output |
 | F3, Shift+F3 | Next or previous match |
 | Ctrl+click, Shift+click | Select notes in the list |
 | Esc | Close the find bar, or clear the selection |

@@ -60,7 +60,7 @@ fn main() -> ExitCode {
                         warn.push_str(&format!("syspad: {}\n", import::hidden_line(hidden)));
                     }
                     if ran.code != Some(0) {
-                        warn.push_str(&format!("syspad: the command ended with {}\n", syspad::run::ending(ran.code)));
+                        warn.push_str(&format!("syspad: the command ended with {}\n", syspad::run::ending(&ran)));
                     }
                     print(&format!("{}\n", meta.path.display()), &warn);
                     ExitCode::SUCCESS
