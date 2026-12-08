@@ -67,6 +67,13 @@ pub fn note_text(command: &str, host: &str, now: NaiveDateTime, ran: &Ran) -> St
     out
 }
 
+/// A note of text read from standard input: the title as heading, where and when, then the text.
+pub fn captured_text(title: &str, host: &str, now: NaiveDateTime, text: &str) -> String {
+    let place = if host.is_empty() { String::new() } else { format!(" on {}", code_span(host)) };
+    let heading = escape_heading(title.lines().next().unwrap_or_default().trim());
+    format!("# {heading}\nCaptured{place} at {}.\n\n{}", now.format("%Y-%m-%d %H:%M:%S"), block("", text))
+}
+
 /// A fenced code block that the text can't close.
 fn block(lang: &str, text: &str) -> String {
     let fence = "`".repeat(longest_run(text).max(2) + 1);

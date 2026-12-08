@@ -32,9 +32,9 @@ fn main() -> ExitCode {
         Ok(Command::Pick { notes, project }) => start(notes, Message::Pick(project.clone()), Start::Pick(project)),
         Ok(Command::Register) => registration(true),
         Ok(Command::Unregister) => registration(false),
-        Ok(Command::Capture { notes, project, redact }) => {
+        Ok(Command::Capture { notes, project, redact, title }) => {
             let store = NoteStore::new(notes_dir(notes, &FolderConfig::of_program()));
-            match cli::capture(&store, now(), &project, std::io::stdin().lock(), redact) {
+            match cli::capture(&store, now(), &project, std::io::stdin().lock(), redact, title.as_deref()) {
                 Ok((meta, hidden)) => {
                     let warn = if redact { format!("syspad: {}\n", import::hidden_line(hidden)) } else { String::new() };
                     print(&format!("{}\n", meta.path.display()), &warn);

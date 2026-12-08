@@ -75,13 +75,13 @@ If another program changed the file of the open note, syspad does not overwrite 
 ## Command line
 
 ```
-syspad [--notes DIR]                          open the window
-syspad [--notes DIR] [-p PROJECT] [--redact] -          save standard input as a note
-syspad [--notes DIR] [-p PROJECT] [--redact] FILE...    copy files into new notes, then open the window
-syspad [--notes DIR] [-p PROJECT] [--redact] --run CMD  run a shell command and save its output as a note
-syspad [--notes DIR] [-p PROJECT] --import    open the window and pick files to copy into notes
-syspad --register                             add syspad to "Open with" in Windows Explorer
-syspad --unregister                           remove syspad from "Open with" in Windows Explorer
+syspad [--notes DIR]                                       open the window
+syspad [--notes DIR] [-p PROJECT] [--redact] [-t TITLE] -  save standard input as a note
+syspad [--notes DIR] [-p PROJECT] [--redact] FILE...       copy files into new notes, then open the window
+syspad [--notes DIR] [-p PROJECT] [--redact] --run CMD     run a shell command and save its output as a note
+syspad [--notes DIR] [-p PROJECT] --import                 open the window and pick files to copy into notes
+syspad --register                                          add syspad to "Open with" in Windows Explorer
+syspad --unregister                                        remove syspad from "Open with" in Windows Explorer
 ```
 
 The `-` saves what comes from a pipe, prints the path of the new note and exits. No window opens, so it also works over ssh:
@@ -91,7 +91,8 @@ journalctl -u nginx | syspad -p infra -
 ```
 
 - Without `-p`, the note goes under `unknown`.
-- The text is saved as it comes. Bytes that are not UTF-8 are replaced.
+- The text is saved as it comes, unless you give a title. Bytes that are not UTF-8 are replaced.
+- With `-t TITLE`, the note starts with the title as heading, then where and when it was captured, then the text in a code block. Logs then keep their lines in the preview: `journalctl -u nginx -p err | syspad -p web01 -t "nginx errors" -`
 - The exit code is 0 if the note was saved, 1 if it was not and 2 for wrong arguments.
 - If the window is open, the new note shows up there within two seconds.
 
