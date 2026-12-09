@@ -136,7 +136,7 @@ pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64, mark: Option<(usize,
                     let at = egui::Rect::from_min_size(corner - egui::vec2(size.x, 0.0), size);
                     let copy = crate::markdown::code_to_copy(&lang, &text);
                     let tip = if copy == text { "Copy this code block" } else { "Copy the commands, without prompts and output" };
-                    if ui.put(at, button).on_hover_text(tip).clicked() {
+                    if ui.place(at, button).on_hover_text(tip).clicked() {
                         ui.ctx().copy_text(copy);
                     }
                 }
@@ -213,5 +213,31 @@ fn spans_ui(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>) {
                 ui.label(t);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui;
+    use egui_kittest::kittest::{NodeT, Queryable};
+
+    /// The copy button of a code block must not pull the next block up over the code.
+    #[test]
+    fn text_after_a_long_code_block_starts_below_it() {
+        let lines: String = (1..=12).map(|n| format!("line {n}\n")).collect();
+        let text = format!("```console\n{lines}```\n\nAfter the block.\n");
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(700.0, 900.0)).build_ui(move |ui| {
+            super::show(ui, &text, 1, None);
+        });
+        h.run();
+        let rect = |start: &str| {
+            h.query_all_by_role(egui::accesskit::Role::Label)
+                .find(|n| n.accesskit_node().value().or(n.accesskit_node().label()).is_some_and(|s| s.starts_with(start)))
+                .unwrap_or_else(|| panic!("no label starting with {start:?}"))
+                .rect()
+        };
+        let code = rect("line 1");
+        let after = rect("After the block.");
+        assert!(after.min.y >= code.max.y, "paragraph at {after:?} overlaps code block at {code:?}");
     }
 }
