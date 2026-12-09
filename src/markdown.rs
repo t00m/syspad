@@ -32,6 +32,8 @@ pub enum Block {
     /// Rows of cells, the header row first. A cell holds its spans.
     Table(Vec<Vec<Vec<Span>>>),
     Rule,
+    /// YAML front matter as key and value pairs. A line that is not `key: value` has an empty key.
+    Properties(Vec<(String, String)>),
 }
 
 #[derive(Default)]
@@ -58,6 +60,8 @@ struct Builder {
     table: Option<Vec<Vec<Vec<Span>>>>,
     // Check box of the open item.
     task: Option<Task>,
+    // Text of the open front matter.
+    meta: Option<String>,
 }
 
 impl Builder {
@@ -243,14 +247,20 @@ pub fn block_at(blocks: &[(Block, Range<usize>)], byte: usize) -> Option<usize> 
 /// Blocks with the source range each one comes from.
 pub fn parse(markdown: &str) -> Vec<(Block, Range<usize>)> {
     let mut b = Builder::default();
-    for (event, range) in Parser::new_ext(markdown, Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS).into_offset_iter() {
+    for (event, range) in Parser::new_ext(markdown, Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS).into_offset_iter() {
         b.pos = range;
         match event {
+            Event::Start(Tag::MetadataBlock(_)) => b.meta = Some(String::new()),
+            Event::End(TagEnd::MetadataBlock(_)) => {
+                let text = b.meta.take().unwrap_or_default();
+                b.emit(Block::Properties(properties(&text)), b.pos.start);
+            }
             Event::Start(tag) => b.start(tag),
             Event::End(tag) => b.end(tag),
-            Event::Text(t) => match &mut b.code {
-                Some((_, code)) => code.push_str(&t),
-                None => b.push_text(&t, false),
+            Event::Text(t) => match (&mut b.meta, &mut b.code) {
+                (Some(meta), _) => meta.push_str(&t),
+                (None, Some((_, code))) => code.push_str(&t),
+                (None, None) => b.push_text(&t, false),
             },
             Event::Code(t) => b.push_text(&t, true),
             Event::SoftBreak | Event::HardBreak => b.push_text("\n", false),
@@ -265,6 +275,19 @@ pub fn parse(markdown: &str) -> Vec<(Block, Range<usize>)> {
     }
     b.flush_item(markdown.len());
     b.out
+}
+
+/// Splits front matter into `key: value` pairs, one per line. No YAML parsing: other lines keep their text with no key.
+fn properties(text: &str) -> Vec<(String, String)> {
+    let pair = |line: &str| {
+        let (key, value) = line.split_once(':')?;
+        let simple = !key.is_empty() && !key.starts_with([' ', '\t', '-', '#']) && !key.contains(['"', '\'']);
+        simple.then(|| (key.trim().to_string(), value.trim().to_string()))
+    };
+    text.lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| pair(l).unwrap_or_else(|| (String::new(), l.trim().to_string())))
+        .collect()
 }
 
 /// Ticks or clears the check box whose `[` is at `at`. False if there is none there.
@@ -350,6 +373,7 @@ fn shown(block: &Block) -> String {
             rows.iter().map(row).collect::<Vec<_>>().join("\n")
         }
         Block::Rule => String::new(),
+        Block::Properties(pairs) => pairs.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join("\n"),
     }
 }
 
@@ -381,7 +405,7 @@ pub fn copy_source(markdown: &str, copied: &str) -> String {
             spans.iter().any(|s| s.link.is_some() && (wanted.contains(&s.text) || s.text.contains(wanted)))
         };
         let keep = match block {
-            Block::Code { .. } => true,
+            Block::Code { .. } | Block::Properties(_) => true,
             Block::Heading(_, spans) | Block::Paragraph(spans) | Block::Quote(spans) | Block::Item { spans, .. } => {
                 markdown[range.clone()].contains(wanted) && !has_link(spans)
             }
@@ -569,6 +593,7 @@ mod tests {
                 Block::Quote(_) => format!("Q {}", shown(b)),
                 Block::Table(_) => format!("T {}", shown(b)),
                 Block::Rule => "R".into(),
+                Block::Properties(_) => format!("M {}", shown(b)),
             })
             .collect()
     }
@@ -646,5 +671,27 @@ mod tests {
         assert_eq!(shown_at("deep"), "•deep");
         assert_eq!(shown_at("code"), "code");
         assert_eq!(block_at(&[], 3), None);
+    }
+
+    fn props(pairs: &[(&str, &str)]) -> Block {
+        Block::Properties(pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())
+    }
+
+    #[test]
+    fn front_matter_becomes_properties_not_a_heading() {
+        let md = "---\nAuthor: Tomás\nTag: setup, git\n---\n# Title\n";
+        assert_eq!(blocks(md), vec![props(&[("Author", "Tomás"), ("Tag", "setup, git")]), Block::Heading(1, vec![plain("Title")])]);
+        assert_eq!(&md[parse(md)[0].1.clone()], "---\nAuthor: Tomás\nTag: setup, git\n---");
+    }
+
+    #[test]
+    fn front_matter_may_end_with_dots_and_keep_odd_lines() {
+        let md = "---\ntitle: \"a: b\"\ntags:\n  - one\n...\n\ntext\n";
+        assert_eq!(blocks(md)[0], props(&[("title", "\"a: b\""), ("tags", ""), ("", "- one")]));
+    }
+
+    #[test]
+    fn rules_later_in_the_note_are_not_front_matter() {
+        assert_eq!(blocks("text\n\n---\n\nmore\n")[1], Block::Rule);
     }
 }
