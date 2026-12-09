@@ -1330,6 +1330,24 @@ fn notes_open_in_tabs_and_only_once() {
 }
 
 #[test]
+fn notes_open_in_tabs_are_marked_in_the_list() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    assert!(h.state().open_notes().paths.is_empty());
+    open_note(&mut h, "ALPHA");
+    open_note(&mut h, "BRAVO");
+    let (alpha, bravo) = (tmp.path().join("20261203_090000-aaa.md"), tmp.path().join("20261203_100000-bbb.md"));
+    let open = h.state().open_notes();
+    assert_eq!(open.paths.into_iter().collect::<Vec<_>>(), [alpha.clone(), bravo.clone()]);
+    assert_eq!(open.active, Some(bravo));
+    press(&mut h, Modifiers::COMMAND, Key::W);
+    let open = h.state().open_notes();
+    assert_eq!(open.paths.into_iter().collect::<Vec<_>>(), std::slice::from_ref(&alpha));
+    assert_eq!(open.active, Some(alpha));
+}
+
+#[test]
 fn ctrl_tab_cycles_and_ctrl_w_closes() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());

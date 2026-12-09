@@ -276,7 +276,7 @@ You can type the paths. The buttons that open a system file dialog need a deskto
 
 ## Tabs
 
-Each note you open gets its own tab above the editor. A note is open only once: click its row again to go to its tab.
+Each note you open gets its own tab above the editor. A note is open only once: click its row again to go to its tab. In the notes list, notes open in a tab have a light tint, and the note of the active tab also has an outline.
 
 - Every tab keeps its own undo history and its own preview setting.
 - Close a tab with the × at its right end, a middle click or Ctrl+W. If the note has unsaved changes, syspad asks first.
