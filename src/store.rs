@@ -176,7 +176,48 @@ impl NoteStore {
 
 /// Title of a note with this text.
 pub fn title_in(text: &str) -> String {
-    text.lines().find_map(title_of).unwrap_or_default()
+    let mut finder = TitleFinder::default();
+    text.lines().find_map(|l| finder.push(l)).or_else(|| finder.finish()).unwrap_or_default()
+}
+
+/// Finds the title of a note line by line, after any YAML front matter.
+///
+/// Front matter is a first line of `---` up to a line of `---` or `...`, as in the preview.
+/// If it never ends, it was no front matter, and its lines can hold the title.
+#[derive(Default)]
+pub(crate) struct TitleFinder {
+    lines: usize,
+    // Lines of the open front matter.
+    held: Option<Vec<String>>,
+}
+
+impl TitleFinder {
+    /// The title, once this line gives it.
+    pub(crate) fn push(&mut self, line: &str) -> Option<String> {
+        self.lines += 1;
+        let t = line.trim_end();
+        if self.lines == 1 && t == "---" {
+            self.held = Some(Vec::new());
+            return None;
+        }
+        if let Some(held) = &mut self.held {
+            if held.is_empty() && t.is_empty() {
+                // A blank line right after `---`: a rule, not front matter.
+                self.held = None;
+            } else if !held.is_empty() && (t == "---" || t == "...") {
+                self.held = None;
+            } else {
+                held.push(line.to_string());
+            }
+            return None;
+        }
+        title_of(line)
+    }
+
+    /// The title when the text ends here.
+    pub(crate) fn finish(self) -> Option<String> {
+        self.held?.iter().find_map(|l| title_of(l))
+    }
 }
 
 /// Oldest first, then by project.
@@ -238,16 +279,17 @@ pub(crate) fn title_of(line: &str) -> Option<String> {
     (!rule).then(|| t.chars().take(TITLE_MAX).collect())
 }
 
-/// Reads lines until the first non-empty one, without loading the whole file.
+/// Reads lines until the title, without loading the whole file.
 fn read_title(path: &Path) -> io::Result<String> {
     let mut reader = BufReader::new(fs::File::open(path)?);
     let mut buf = Vec::new();
+    let mut finder = TitleFinder::default();
     loop {
         buf.clear();
         if reader.read_until(b'\n', &mut buf)? == 0 {
-            return Ok(String::new());
+            return Ok(finder.finish().unwrap_or_default());
         }
-        if let Some(t) = title_of(&String::from_utf8_lossy(&buf)) {
+        if let Some(t) = finder.push(&String::from_utf8_lossy(&buf)) {
             return Ok(t);
         }
     }
@@ -416,6 +458,30 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         fs::write(tmp.path().join("20261201_100000-a.md"), "---\n===\n\n  real  \n").unwrap();
         assert_eq!(NoteStore::new(tmp.path().to_path_buf()).scan().unwrap()[0].title, "real");
+    }
+
+    #[test]
+    fn title_skips_front_matter() {
+        let text = "---\nAuthor: Tomás\nTag: git\n---\n\n# Real title\n";
+        assert_eq!(title_in(text), "# Real title");
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join("20261201_100000-a.md"), text).unwrap();
+        assert_eq!(NoteStore::new(tmp.path().to_path_buf()).scan().unwrap()[0].title, "# Real title");
+    }
+
+    #[test]
+    fn front_matter_may_end_with_dots() {
+        assert_eq!(title_in("---\na: 1\n...\nbody\n"), "body");
+    }
+
+    #[test]
+    fn unclosed_front_matter_keeps_its_first_line_as_title() {
+        assert_eq!(title_in("---\nAuthor: Tomás\nno end\n"), "Author: Tomás");
+    }
+
+    #[test]
+    fn note_with_only_front_matter_has_no_title() {
+        assert_eq!(title_in("---\nAuthor: Tomás\n---\n"), "");
     }
 
     #[test]

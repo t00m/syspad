@@ -209,7 +209,7 @@ impl SyspadApp {
 }
 
 fn title(s: &Session) -> String {
-    let line = s.text.lines().find_map(crate::store::title_of).unwrap_or_default();
+    let line = crate::store::title_in(&s.text);
     let line = line.trim_start_matches('#').trim();
     if line.is_empty() { BLANK.into() } else { line.into() }
 }

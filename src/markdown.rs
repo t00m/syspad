@@ -247,7 +247,8 @@ pub fn block_at(blocks: &[(Block, Range<usize>)], byte: usize) -> Option<usize> 
 /// Blocks with the source range each one comes from.
 pub fn parse(markdown: &str) -> Vec<(Block, Range<usize>)> {
     let mut b = Builder::default();
-    for (event, range) in Parser::new_ext(markdown, Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS).into_offset_iter() {
+    let options = Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
+    for (event, range) in Parser::new_ext(markdown, options).into_offset_iter() {
         b.pos = range;
         match event {
             Event::Start(Tag::MetadataBlock(_)) => b.meta = Some(String::new()),
@@ -680,7 +681,8 @@ mod tests {
     #[test]
     fn front_matter_becomes_properties_not_a_heading() {
         let md = "---\nAuthor: Tomás\nTag: setup, git\n---\n# Title\n";
-        assert_eq!(blocks(md), vec![props(&[("Author", "Tomás"), ("Tag", "setup, git")]), Block::Heading(1, vec![plain("Title")])]);
+        let heading = Block::Heading(1, vec![plain("Title")]);
+        assert_eq!(blocks(md), vec![props(&[("Author", "Tomás"), ("Tag", "setup, git")]), heading]);
         assert_eq!(&md[parse(md)[0].1.clone()], "---\nAuthor: Tomás\nTag: setup, git\n---");
     }
 
