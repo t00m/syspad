@@ -289,6 +289,7 @@ mod tests {
         assert_eq!(ran, Ran { stdout: "out\n".into(), stderr: "err\n".into(), code: Some(3), stopped: false });
     }
 
+    #[cfg(unix)]
     fn wait(job: &mut Job) -> Ran {
         let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
