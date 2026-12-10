@@ -90,9 +90,91 @@ fn create(target: &Path, name: &str, text: &str) -> io::Result<()> {
     })
 }
 
+/// Values that fill the `{{name}}` placeholders of a template.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Vars {
+    pub now: chrono::NaiveDateTime,
+    pub host: String,
+    pub user: String,
+}
+
+impl Vars {
+    /// The values of this computer at this time.
+    pub fn here(now: chrono::NaiveDateTime) -> Vars {
+        Vars { now, host: hostname(), user: username() }
+    }
+}
+
+/// Placeholders a template can hold, with what they become.
+pub const PLACEHOLDERS: &[(&str, &str)] = &[
+    ("{{date}}", "date, such as 2026-12-08"),
+    ("{{time}}", "time, such as 22:10"),
+    ("{{datetime}}", "date and time, such as 2026-12-08 22:10"),
+    ("{{hostname}}", "name of this computer"),
+    ("{{user}}", "your user name"),
+    ("{{os}}", "linux or windows"),
+];
+
+/// The template text with each known placeholder replaced. Others, such as Jinja `{{ var }}`, stay.
+pub fn fill(text: &str, vars: &Vars) -> String {
+    if !text.contains("{{") {
+        return text.to_string();
+    }
+    let values = [
+        vars.now.format("%Y-%m-%d").to_string(),
+        vars.now.format("%H:%M").to_string(),
+        vars.now.format("%Y-%m-%d %H:%M").to_string(),
+        vars.host.clone(),
+        vars.user.clone(),
+        std::env::consts::OS.to_string(),
+    ];
+    let mut out = text.to_string();
+    for ((name, _), value) in PLACEHOLDERS.iter().zip(values) {
+        out = out.replace(name, &value);
+    }
+    out
+}
+
+/// Name of this computer, or an empty string.
+fn hostname() -> String {
+    let from_env = ["COMPUTERNAME", "HOSTNAME"].iter().find_map(|k| std::env::var(k).ok());
+    let name = from_env.or_else(|| fs::read_to_string("/proc/sys/kernel/hostname").ok()).or_else(|| fs::read_to_string("/etc/hostname").ok());
+    name.map(|n| n.trim().to_string()).unwrap_or_default()
+}
+
+/// Name of the user running syspad, or an empty string.
+fn username() -> String {
+    ["USER", "USERNAME", "LOGNAME"].iter().find_map(|k| std::env::var(k).ok()).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn vars() -> Vars {
+        let now = chrono::NaiveDate::from_ymd_opt(2026, 12, 8).unwrap().and_hms_opt(9, 5, 0).unwrap();
+        Vars { now, host: "web01".into(), user: "root".into() }
+    }
+
+    #[test]
+    fn fill_replaces_known_placeholders() {
+        let text = "# {{hostname}} {{date}}\n{{user}}@{{hostname}} at {{time}}, {{datetime}} on {{os}}\n";
+        let want = format!("# web01 2026-12-08\nroot@web01 at 09:05, 2026-12-08 09:05 on {}\n", std::env::consts::OS);
+        assert_eq!(fill(text, &vars()), want);
+    }
+
+    #[test]
+    fn fill_keeps_other_braces() {
+        let text = "{{ inventory_hostname }} {{date }} {{unknown}} {date}";
+        assert_eq!(fill(text, &vars()), text);
+        assert_eq!(fill("plain", &vars()), "plain");
+    }
+
+    #[test]
+    fn here_reads_this_computer() {
+        let v = Vars::here(vars().now);
+        assert!(!v.host.contains('\n'));
+    }
 
     fn read(dir: &Path, name: &str) -> String {
         fs::read_to_string(path(dir, name)).unwrap()

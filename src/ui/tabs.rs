@@ -55,6 +55,12 @@ impl SyspadApp {
         self.tabs.iter().position(|t| t.id == id)
     }
 
+    /// Notes open in tabs, and the one in the active tab.
+    pub(super) fn open_notes(&self) -> super::sidebar::OpenNotes {
+        let path = |i: usize| self.tab_session(i).meta.as_ref().map(|m| m.path.clone());
+        super::sidebar::OpenNotes { paths: (0..self.tabs.len()).filter_map(path).collect(), active: path(self.active) }
+    }
+
     /// Tab that shows the note at this path.
     pub(super) fn tab_of(&self, path: &Path) -> Option<usize> {
         (0..self.tabs.len()).find(|&i| holds(self.tab_session(i), path))
@@ -203,7 +209,7 @@ impl SyspadApp {
 }
 
 fn title(s: &Session) -> String {
-    let line = s.text.lines().find_map(crate::store::title_of).unwrap_or_default();
+    let line = crate::store::title_in(&s.text);
     let line = line.trim_start_matches('#').trim();
     if line.is_empty() { BLANK.into() } else { line.into() }
 }

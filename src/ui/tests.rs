@@ -193,6 +193,55 @@ fn f5_picks_up_new_files() {
 }
 
 #[test]
+fn preview_check_boxes_tick_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().session.text = "# Patch day\n\n- [ ] drain web01\n- [x] snapshot\n".into();
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    let boxes: Vec<_> = h.get_all_by_role(Role::CheckBox).map(|n| n.rect().center()).collect();
+    assert_eq!(boxes.len(), 2);
+    h.get_all_by_role(Role::CheckBox).next().unwrap().click();
+    h.run();
+    assert_eq!(h.state().session.text, "# Patch day\n\n- [x] drain web01\n- [x] snapshot\n");
+    assert!(h.state().session.is_dirty());
+    h.get_all_by_role(Role::CheckBox).nth(1).unwrap().click();
+    h.run();
+    assert_eq!(h.state().session.text, "# Patch day\n\n- [x] drain web01\n- [ ] snapshot\n");
+    h.get_by_label("1/2 done");
+    // Ctrl+S saves the ticks.
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert_eq!(read(tmp.path(), &names(tmp.path())[0]), "# Patch day\n\n- [x] drain web01\n- [ ] snapshot\n");
+}
+
+#[test]
+fn code_blocks_have_a_copy_button() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().session.text = "Restart:\n\n```bash\nsystemctl restart nginx\njournalctl -u nginx -n 20\n```\n".into();
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    // The toolbar has a Copy button too; the one of the code block comes last.
+    assert_eq!(h.get_all_by_label("Copy").count(), 2);
+    h.get_all_by_label("Copy").last().unwrap().click();
+    h.step();
+    assert_eq!(copied(&h), ["systemctl restart nginx\njournalctl -u nginx -n 20"]);
+}
+
+#[test]
+fn console_block_copy_takes_only_the_commands() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().session.text = "```console\n$ uptime\n 22:13 up 1:35\n$ free -m\nMem: 15890\n```\n".into();
+    h.run();
+    assert!(h.query_by_label_contains("done").is_none());
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    h.get_all_by_label("Copy").last().unwrap().click();
+    h.step();
+    assert_eq!(copied(&h), ["uptime\nfree -m"]);
+}
+
+#[test]
 fn ctrl_p_toggles_preview_and_keeps_text() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
@@ -1281,6 +1330,24 @@ fn notes_open_in_tabs_and_only_once() {
 }
 
 #[test]
+fn notes_open_in_tabs_are_marked_in_the_list() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    assert!(h.state().open_notes().paths.is_empty());
+    open_note(&mut h, "ALPHA");
+    open_note(&mut h, "BRAVO");
+    let (alpha, bravo) = (tmp.path().join("20261203_090000-aaa.md"), tmp.path().join("20261203_100000-bbb.md"));
+    let open = h.state().open_notes();
+    assert_eq!(open.paths.into_iter().collect::<Vec<_>>(), [alpha.clone(), bravo.clone()]);
+    assert_eq!(open.active, Some(bravo));
+    press(&mut h, Modifiers::COMMAND, Key::W);
+    let open = h.state().open_notes();
+    assert_eq!(open.paths.into_iter().collect::<Vec<_>>(), std::slice::from_ref(&alpha));
+    assert_eq!(open.active, Some(alpha));
+}
+
+#[test]
 fn ctrl_tab_cycles_and_ctrl_w_closes() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());
@@ -1528,9 +1595,127 @@ fn insert_timestamp_from_the_context_menu() {
     assert_eq!(h.state().session.text, "é at ");
 }
 
+#[test]
+fn redact_secrets_from_the_context_menu() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "db password=hunter2 port=5432");
+    wait(&mut h);
+    let pos = h.get_by_role(Role::MultilineTextInput).rect().center();
+    right_click(&mut h, pos);
+    click_step(&mut h, "Redact secrets");
+    h.run();
+    assert_eq!(h.state().session.text, "db password=[REDACTED] port=5432");
+    assert_eq!(h.state().status.as_deref(), Some("1 secret hidden. Check the note, then Ctrl+S saves it"));
+    // Nothing is written until the user saves, and undo brings the text back.
+    assert!(names(tmp.path()).is_empty());
+    press(&mut h, Modifiers::COMMAND, Key::Z);
+    assert_eq!(h.state().session.text, "db password=hunter2 port=5432");
+    right_click(&mut h, pos);
+    click_step(&mut h, "Redact secrets");
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert_eq!(read(tmp.path(), &names(tmp.path())[0]), "db password=[REDACTED] port=5432");
+    // A second time finds nothing.
+    right_click(&mut h, pos);
+    click_step(&mut h, "Redact secrets");
+    h.run();
+    assert_eq!(h.state().status.as_deref(), Some("No secrets found"));
+}
+
+/// Runs frames until the command dialog has a result, for at most ten seconds.
+#[cfg(unix)]
+fn wait_command(h: &mut Harness<'_, SyspadApp>) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while h.query_by_label("Insert into note").is_none() {
+        assert!(std::time::Instant::now() < end, "the command did not end");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        h.step();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn run_a_command_and_insert_its_output() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "Disk check:");
+    wait(&mut h);
+    press(&mut h, Modifiers::COMMAND, Key::R);
+    type_text(&mut h, "echo used 83%; echo warn >&2; exit 3");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    wait_command(&mut h);
+    h.get_by_label_contains("Ended after");
+    h.get_by_label_contains("exit code 3");
+    h.get_by_label("Insert into note").click();
+    h.run();
+    assert!(h.state().command.is_none());
+    let text = h.state().session.text.clone();
+    let body = text.strip_prefix("Disk check:\nRan on ").unwrap_or_else(|| panic!("{text}"));
+    assert!(body.contains(", exit code 3.\n\n```console\n$ echo used 83%; echo warn >&2; exit 3\nused 83%\n```\n"), "{text}");
+    assert!(body.ends_with("\nStandard error:\n\n```\nwarn\n```\n"), "{text}");
+    assert!(h.state().session.is_dirty());
+    // The dialog opens again with the last command.
+    press(&mut h, Modifiers::COMMAND, Key::R);
+    assert_eq!(h.state().command.as_ref().unwrap().command, "echo used 83%; echo warn >&2; exit 3");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_running_command_can_be_stopped_and_closing_keeps_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label("Run…").click();
+    h.run();
+    type_text(&mut h, "echo hi; sleep 30");
+    h.get_by_label("Run").click();
+    h.step();
+    h.step();
+    h.get_by_label("Stop").click();
+    wait_command(&mut h);
+    h.get_by_label_contains("stopped");
+    h.get_by_label("Close").click();
+    h.run();
+    assert!(h.state().command.is_none());
+    assert_eq!(h.state().session.text, "");
+}
+
+#[cfg(unix)]
+#[test]
+fn inserted_output_can_hide_secrets() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::R);
+    type_text(&mut h, "echo DB_PASSWORD=hunter2");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    wait_command(&mut h);
+    h.get_by_label("Hide secrets").click();
+    h.run();
+    h.get_by_label("Insert into note").click();
+    h.run();
+    let text = h.state().session.text.clone();
+    assert!(text.contains("DB_PASSWORD=[REDACTED]") && !text.contains("hunter2"), "{text}");
+}
+
 fn template(dir: &Path, name: &str, text: &str) {
     fs::create_dir_all(dir.join(".template")).unwrap();
     fs::write(dir.join(".template").join(name), text).unwrap();
+}
+
+#[test]
+fn template_placeholders_are_filled_in_the_new_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    template(tmp.path(), "Check.md", "# {{hostname}} on {{date}}\n{{ ansible_var }}\n");
+    let mut h = harness(tmp.path());
+    h.get_by_label("Templates").click();
+    h.run();
+    h.get_by_label("Check").click();
+    h.run();
+    let vars = crate::templates::Vars::here(super::now());
+    let want = format!("# {} on {}\n{{{{ ansible_var }}}}\n", vars.host, vars.now.format("%Y-%m-%d"));
+    assert_eq!(h.state().session.text, want);
+    // The template file keeps its placeholders.
+    assert_eq!(read(tmp.path(), ".template/Check.md"), "# {{hostname}} on {{date}}\n{{ ansible_var }}\n");
 }
 
 #[test]

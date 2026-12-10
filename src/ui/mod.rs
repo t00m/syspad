@@ -1,5 +1,6 @@
 //! The syspad window.
 
+mod command;
 mod dialog;
 mod editor;
 mod files;
@@ -100,6 +101,9 @@ pub struct SyspadApp {
     /// Listens for later starts on this notes folder, and what they sent.
     instance: Option<crate::instance::Server>,
     messages: Option<std::sync::mpsc::Receiver<crate::instance::Message>>,
+    /// Open `Run a command` dialog, and the last command it ran.
+    command: Option<command::CommandDialog>,
+    last_command: String,
 }
 
 /// Picker for a project. `unknown` shows as empty, so a name can be typed right away.
@@ -160,6 +164,8 @@ impl SyspadApp {
             next_watch: 0.0,
             instance: None,
             messages: None,
+            command: None,
+            last_command: String::new(),
         };
         app.rescan();
         app
@@ -540,6 +546,9 @@ impl SyspadApp {
                 i.consume_key(cmd, egui::Key::F),
             )
         });
+        if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::R)) {
+            self.open_command();
+        }
         let (in_note, back, next, escape) = ctx.input_mut(|i| {
             (
                 i.consume_key(cmd, egui::Key::G),
@@ -608,7 +617,8 @@ impl eframe::App for SyspadApp {
             || self.template.is_some()
             || self.template_delete.is_some()
             || !self.import_reports.is_empty()
-            || self.file_types_result.is_some();
+            || self.file_types_result.is_some()
+            || self.command.is_some();
         if !asking && !dialog {
             self.shortcuts(&ctx);
         }
@@ -633,6 +643,7 @@ impl eframe::App for SyspadApp {
         templates::show(self, &ctx);
         import::show(self, &ctx);
         import::show_file_types(self, &ctx);
+        command::show(self, &ctx);
         self.poll_import(&ctx);
         self.poll_messages(&ctx);
         self.watch_folder(&ctx);

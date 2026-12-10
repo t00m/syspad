@@ -75,12 +75,13 @@ If another program changed the file of the open note, syspad does not overwrite 
 ## Command line
 
 ```
-syspad [--notes DIR]                          open the window
-syspad [--notes DIR] [-p PROJECT] -           save standard input as a note
-syspad [--notes DIR] [-p PROJECT] FILE...     copy files into new notes, then open the window
-syspad [--notes DIR] [-p PROJECT] --import    open the window and pick files to copy into notes
-syspad --register                             add syspad to "Open with" in Windows Explorer
-syspad --unregister                           remove syspad from "Open with" in Windows Explorer
+syspad [--notes DIR]                                       open the window
+syspad [--notes DIR] [-p PROJECT] [--redact] [-t TITLE] -  save standard input as a note
+syspad [--notes DIR] [-p PROJECT] [--redact] FILE...       copy files into new notes, then open the window
+syspad [--notes DIR] [-p PROJECT] [--redact] --run CMD     run a shell command and save its output as a note
+syspad [--notes DIR] [-p PROJECT] --import                 open the window and pick files to copy into notes
+syspad --register                                          add syspad to "Open with" in Windows Explorer
+syspad --unregister                                        remove syspad from "Open with" in Windows Explorer
 ```
 
 The `-` saves what comes from a pipe, prints the path of the new note and exits. No window opens, so it also works over ssh:
@@ -90,9 +91,56 @@ journalctl -u nginx | syspad -p infra -
 ```
 
 - Without `-p`, the note goes under `unknown`.
-- The text is saved as it comes. Bytes that are not UTF-8 are replaced.
+- The text is saved as it comes, unless you give a title. Bytes that are not UTF-8 are replaced.
+- With `-t TITLE`, the note starts with the title as heading, then where and when it was captured, then the text in a code block. Logs then keep their lines in the preview: `journalctl -u nginx -p err | syspad -p web01 -t "nginx errors" -`
 - The exit code is 0 if the note was saved, 1 if it was not and 2 for wrong arguments.
 - If the window is open, the new note shows up there within two seconds.
+
+### Save the output of a command
+
+`--run` runs a command in the shell (`sh` on Linux, `cmd` on Windows), waits for it, saves a note and prints its path. No window opens.
+
+```bash
+syspad -p web01 --run "df -h; free -m"
+```
+
+The note looks like this:
+
+````markdown
+# df -h; free -m
+Ran on `web01` at 2026-12-08 22:15:03, exit code 0.
+
+```console
+$ df -h; free -m
+Filesystem      Size  Used Avail Use% Mounted on
+...
+```
+````
+
+- What the command writes to standard error follows in its own block.
+- The command gets no input, so it can't ask for a password.
+- The exit code of syspad is 0 when the note is saved, whatever the command returned. A command that fails is reported on standard error.
+
+### Hide secrets
+
+`--redact` hides passwords, tokens and private keys before the note is saved. Each one becomes `[REDACTED]`, and syspad prints how many it found:
+
+```bash
+env | syspad --redact -p infra -
+syspad --redact -p app /srv/app/.env
+```
+
+It finds:
+
+- Values after keys such as `password`, `passwd`, `secret`, `token`, `api_key` or `credential`, written as `key=value`, `key: value` or `"key": "value"`. In a config file line such as `password = a b`, the rest of the line is hidden.
+- The word after the scheme of `Authorization` headers: `Authorization: Bearer [REDACTED]`.
+- The password in URLs: `https://user:[REDACTED]@host`.
+- Tokens of GitHub, GitLab, Slack, Stripe, OpenAI and AWS access keys, and JSON web tokens, anywhere in the text.
+- The body of PEM private keys. Certificates and public keys are kept.
+
+Values such as `$DB_PASS`, `{{ vault_pw }}`, `<token>`, `%s` or `****` are not secrets and stay. Redaction is a help, not a guarantee: read the note before you share it.
+
+In the window, right click in the editor and choose **Redact secrets**. The note changes in the editor only; Ctrl+S saves it and Ctrl+Z takes the change back.
 
 Files given as arguments are copied into new notes; see [Import files](#import-files). The exit code is 0, or 1 if any file was not imported. `-` and files can't be used together.
 
@@ -194,6 +242,19 @@ In the **Templates** view:
 
 A note from a template is a new note like any other: Ctrl+S saves it.
 
+A template can hold placeholders. The new note gets their values; the template keeps them:
+
+| Placeholder | Becomes |
+|---|---|
+| `{{date}}` | the date, such as `2026-12-08` |
+| `{{time}}` | the time, such as `22:10` |
+| `{{datetime}}` | both, such as `2026-12-08 22:10` |
+| `{{hostname}}` | the name of this computer |
+| `{{user}}` | your user name |
+| `{{os}}` | `linux` or `windows` |
+
+Write them exactly like this, without spaces. Anything else in braces, such as an Ansible `{{ inventory_hostname }}`, stays as it is.
+
 ## Find in a note
 
 Ctrl+G or 🔍 opens the find bar. It also opens when you click a search result.
@@ -215,7 +276,7 @@ You can type the paths. The buttons that open a system file dialog need a deskto
 
 ## Tabs
 
-Each note you open gets its own tab above the editor. A note is open only once: click its row again to go to its tab.
+Each note you open gets its own tab above the editor. A note is open only once: click its row again to go to its tab. In the notes list, notes open in a tab have a light tint, and the note of the active tab also has an outline.
 
 - Every tab keeps its own undo history and its own preview setting.
 - Close a tab with the × at its right end, a middle click or Ctrl+W. If the note has unsaved changes, syspad asks first.
@@ -229,13 +290,26 @@ Each note you open gets its own tab above the editor. A note is open only once: 
 - **Copy** copies the selected text, or the whole note when nothing is selected. In the preview it copies the whole note as Markdown.
 - **Paste** pastes the clipboard at the cursor.
 - **🔍** finds text in the note.
+- **Run…** runs a command and inserts its output. See [Run a command](#run-a-command).
 - **A-** and **A+** make the editor and preview text smaller or larger.
 - The font list picks any font installed on your computer for the editor and preview. **Default font** goes back to the built-in fonts.
 - **?** shows what syspad is, where to get it, who makes it and its license.
 
 Text size and font are saved in `notes/.syspad.conf` and used the next time syspad starts.
 
-Right click in the editor for Copy, Paste, Insert timestamp and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
+Right click in the editor for Copy, Paste, Insert timestamp, Run command…, Redact secrets and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
+
+## Run a command
+
+Ctrl+R, **Run…** or **Run command…** in the editor menu opens a dialog. Type a command and press Enter or **Run**.
+
+- The command runs in `sh` on Linux and `cmd` on Windows, in your home folder. The window keeps working while it runs, and the output shows as it comes.
+- **Stop** ends the command and every program it started.
+- When it ends, the dialog shows how long it took and its exit code. **Insert into note** puts the same text as `--run` at the cursor: where and when it ran, the exit code, the command with its output, and standard error. Tick **Hide secrets** first to redact it.
+- Nothing changes in the note until you choose **Insert into note**, and Ctrl+S saves it as usual. **Close** leaves the note as it was.
+- The dialog opens again with the last command.
+
+There is no terminal. The command gets no input, pagers and colors are turned off, and color codes are removed from the output. So commands that ask for a password or need a terminal, such as `top` or `vim`, can't work here: they end with an error. `sudo` works only where it needs no password, and then the command runs as root: check it before you press Enter. Each stream keeps at most 1 MB of output.
 
 ## Preview
 
@@ -243,6 +317,10 @@ Ctrl+P shows the note as Markdown. Text you copy from the preview goes to the cl
 
 - Plain words inside one paragraph are copied as they are.
 - Otherwise, every block your selection touches is copied whole, from its source.
+
+Task lists such as `- [ ] drain web01` show a check box. A click ticks it and writes `[x]` in the note; Ctrl+S saves it. This makes a note a checklist you can follow during a change. While a note has task boxes, the editor top bar shows how many are ticked, such as `3/7 done`.
+
+Each code block has a **Copy** button in its top right corner. It copies the code as it is, ready to paste in a terminal. In a `console` block, such as the ones `--run` writes, it copies only the commands: the lines after a `$ ` or `# ` prompt, without the prompt and without the output. A line that ends with `\` takes the next line with it.
 
 Tables show as a grid with a bold header row. A table wider than the preview scrolls sideways. Column alignment (`:---:`) is not shown.
 
@@ -259,6 +337,7 @@ Tables show as a grid with a bold header row. A table wider than the preview scr
 | Ctrl+L | Go to the project picker |
 | Ctrl+F | Search notes, with the old query selected |
 | Ctrl+G | Find in this note |
+| Ctrl+R | Run a command and insert its output |
 | F3, Shift+F3 | Next or previous match |
 | Ctrl+click, Shift+click | Select notes in the list |
 | Esc | Close the find bar, or clear the selection |

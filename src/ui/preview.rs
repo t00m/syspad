@@ -68,16 +68,17 @@ impl egui::Plugin for MarkdownCopy {
     }
 }
 
-/// Draws the note as Markdown. Returns the area it covers.
+/// Draws the note as Markdown. Returns the area it covers, and the task box clicked, if any.
 /// `mark` is the source byte of a match, and whether to scroll to it: its block gets a tint.
-pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64, mark: Option<(usize, bool)>) -> egui::Rect {
+pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64, mark: Option<(usize, bool)>) -> (egui::Rect, Option<usize>) {
+    let mut toggled = None;
     let copying = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy | egui::Event::Cut)));
     if copying {
         ui.ctx().data_mut(|d| d.insert_temp(source_id(), Arc::new(text.to_string())));
     }
     let theme = CodeTheme::from_memory(ui.ctx(), ui.style());
     let body = ui.text_style_height(&egui::TextStyle::Body);
-    egui::ScrollArea::vertical().id_salt(("preview", tab)).show(ui, |ui| {
+    let area = egui::ScrollArea::vertical().id_salt(("preview", tab)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         let blocks = parse(text);
         let marked = mark.and_then(|(byte, _)| block_at(&blocks, byte));
@@ -96,11 +97,17 @@ pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64, mark: Option<(usize,
                     inline(ui, &spans, Some(size));
                 }
                 Block::Paragraph(spans) => inline(ui, &spans, None),
-                Block::Item { depth, marker, spans } => {
+                Block::Item { depth, marker, task, spans } => {
                     ui.horizontal_wrapped(|ui| {
                         ui.add_space(16.0 * depth as f32);
                         // Later text of an item has no marker and lines up with its first line.
-                        if marker.is_empty() {
+                        if let Some(task) = task {
+                            let mut done = task.done;
+                            let tip = if done { "Mark as not done" } else { "Mark as done" };
+                            if ui.checkbox(&mut done, "").on_hover_text(tip).clicked() {
+                                toggled = Some(task.at);
+                            }
+                        } else if marker.is_empty() {
                             ui.add_space(16.0);
                         } else {
                             ui.label(marker);
@@ -115,18 +122,29 @@ pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64, mark: Option<(usize,
                         .show(ui, |ui| inline(ui, &spans, None));
                 }
                 Block::Code { lang, text } => {
-                    egui::Frame::new()
+                    let frame = egui::Frame::new()
                         .fill(ui.visuals().extreme_bg_color)
                         .inner_margin(6.0)
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             code_view_ui(ui, &theme, &text, &lang);
                         });
+                    // A small button in the top right corner copies the code as it is, ready to paste in a shell.
+                    let corner = frame.response.rect.right_top() + egui::vec2(-4.0, 4.0);
+                    let button = egui::Button::new(egui::RichText::new("Copy").small()).small();
+                    let size = egui::vec2(48.0, body);
+                    let at = egui::Rect::from_min_size(corner - egui::vec2(size.x, 0.0), size);
+                    let copy = crate::markdown::code_to_copy(&lang, &text);
+                    let tip = if copy == text { "Copy this code block" } else { "Copy the commands, without prompts and output" };
+                    if ui.place(at, button).on_hover_text(tip).clicked() {
+                        ui.ctx().copy_text(copy);
+                    }
                 }
                 Block::Table(rows) => table(ui, &rows, i),
                 Block::Rule => {
                     ui.separator();
                 }
+                Block::Properties(pairs) => properties(ui, &pairs, tab, marked == Some(i)),
             }
             if marked == Some(i) {
                 let rect = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.min_rect().bottom());
@@ -142,8 +160,27 @@ pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64, mark: Option<(usize,
             }
             ui.add_space(4.0);
         }
-    })
-    .inner_rect
+    });
+    (area.inner_rect, toggled)
+}
+
+/// Front matter: closed by default, so the note itself comes first. A find match inside opens it.
+fn properties(ui: &mut egui::Ui, pairs: &[(String, String)], tab: u64, found: bool) {
+    let weak = ui.visuals().weak_text_color();
+    let title = egui::RichText::new(format!("Properties ({})", pairs.len())).small().color(weak);
+    egui::CollapsingHeader::new(title)
+        .id_salt(("properties", tab))
+        .default_open(false)
+        .open(found.then_some(true))
+        .show(ui, |ui| {
+            egui::Grid::new(("properties grid", tab)).num_columns(2).spacing([12.0, 2.0]).show(ui, |ui| {
+                for (key, value) in pairs {
+                    ui.label(egui::RichText::new(key).small().color(weak));
+                    ui.add(egui::Label::new(egui::RichText::new(value).small()).wrap());
+                    ui.end_row();
+                }
+            });
+        });
 }
 
 /// A grid with a bold header row. A wide table scrolls sideways instead of squeezing the note.
@@ -196,5 +233,62 @@ fn spans_ui(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>) {
                 ui.label(t);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui;
+    use egui_kittest::kittest::{NodeT, Queryable};
+
+    fn labels(h: &egui_kittest::Harness<'_>) -> Vec<String> {
+        h.query_all_by_role(egui::accesskit::Role::Label)
+            .filter_map(|n| n.accesskit_node().value().or(n.accesskit_node().label()).map(|s| s.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn front_matter_is_a_closed_properties_section() {
+        let text = "---\nAuthor: Tomás\nStatus: Completed\n---\n# Title\n".to_string();
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(700.0, 400.0)).build_ui(move |ui| {
+            super::show(ui, &text, 1, None);
+        });
+        h.run();
+        assert!(h.query_by_label("Properties (2)").is_some());
+        assert!(!labels(&h).iter().any(|l| l.contains("Completed")), "{:?}", labels(&h));
+        h.get_by_label("Properties (2)").click();
+        h.run();
+        assert!(labels(&h).iter().any(|l| l == "Completed"), "{:?}", labels(&h));
+    }
+
+    #[test]
+    fn a_find_match_in_front_matter_opens_it() {
+        let text = "---\nAuthor: Tomás\nStatus: Completed\n---\n# Title\n".to_string();
+        let at = text.find("Completed").unwrap();
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(700.0, 400.0)).build_ui(move |ui| {
+            super::show(ui, &text, 1, Some((at, false)));
+        });
+        h.run();
+        assert!(labels(&h).iter().any(|l| l == "Completed"), "{:?}", labels(&h));
+    }
+
+    /// The copy button of a code block must not pull the next block up over the code.
+    #[test]
+    fn text_after_a_long_code_block_starts_below_it() {
+        let lines: String = (1..=12).map(|n| format!("line {n}\n")).collect();
+        let text = format!("```console\n{lines}```\n\nAfter the block.\n");
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(700.0, 900.0)).build_ui(move |ui| {
+            super::show(ui, &text, 1, None);
+        });
+        h.run();
+        let rect = |start: &str| {
+            h.query_all_by_role(egui::accesskit::Role::Label)
+                .find(|n| n.accesskit_node().value().or(n.accesskit_node().label()).is_some_and(|s| s.starts_with(start)))
+                .unwrap_or_else(|| panic!("no label starting with {start:?}"))
+                .rect()
+        };
+        let code = rect("line 1");
+        let after = rect("After the block.");
+        assert!(after.min.y >= code.max.y, "paragraph at {after:?} overlaps code block at {code:?}");
     }
 }

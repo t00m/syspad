@@ -33,6 +33,10 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 app.save();
             }
             ui.toggle_value(&mut app.preview, "Preview");
+            let (done, total) = crate::markdown::task_count(&app.session.text);
+            if total > 0 {
+                ui.label(format!("{done}/{total} done")).on_hover_text("Ticked boxes of the task list");
+            }
             if ui.button("Copy").on_hover_text("Copy the selection, or the whole note").clicked() {
                 copy(app, &ctx);
             }
@@ -42,6 +46,9 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             }
             if ui.button("🔍").on_hover_text("Find in this note (Ctrl+G)").clicked() {
                 app.open_find();
+            }
+            if ui.button("Run…").on_hover_text("Run a command and insert its output (Ctrl+R)").clicked() {
+                app.open_command();
             }
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
@@ -69,7 +76,12 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     if app.preview {
         let scroll = std::mem::take(&mut app.find.scroll);
         let mark = app.find.current.as_ref().map(|c| (byte_at(&app.session.text, c.start), scroll));
-        let rect = super::preview::show(ui, &app.session.text, app.tabs[app.active].editor, mark);
+        let (rect, toggled) = super::preview::show(ui, &app.session.text, app.tabs[app.active].editor, mark);
+        if let Some(at) = toggled
+            && crate::markdown::toggle_task(&mut app.session.text, at)
+        {
+            app.session.mark_typing(super::now());
+        }
         preview_menu(app, ui, rect);
         return;
     }
@@ -130,6 +142,14 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             }
             if ui.button("Insert timestamp").clicked() {
                 insert(app, &ctx, &super::now().format(STAMP_FORMAT).to_string());
+                ui.close();
+            }
+            if ui.button("Run command…").clicked() {
+                app.open_command();
+                ui.close();
+            }
+            if ui.button("Redact secrets").on_hover_text("Hide passwords, tokens and private keys in this note").clicked() {
+                redact(app, &ctx);
                 ui.close();
             }
             if ui.button("Select all").clicked() {
@@ -193,6 +213,33 @@ fn insert(app: &mut SyspadApp, ctx: &egui::Context, new: &str) {
     set_cursor(app, ctx, range.start + new.chars().count());
     app.session.mark_typing(super::now());
     app.focus_editor = true;
+}
+
+/// Inserts a block of lines at the cursor, on lines of its own.
+pub(super) fn insert_block(app: &mut SyspadApp, ctx: &egui::Context, block: &str) {
+    // After the selection, which stays.
+    let end = selected_range(app, ctx).end;
+    set_cursor(app, ctx, end);
+    let at = byte_at(&app.session.text, end);
+    let before = &app.session.text[..at];
+    let lead = if before.is_empty() || before.ends_with('\n') { "" } else { "\n" };
+    let trail = if app.session.text[at..].is_empty() || block.ends_with('\n') { "" } else { "\n" };
+    insert(app, ctx, &format!("{lead}{block}{trail}"));
+}
+
+/// Hides the secrets of the note in the editor. The user still saves it.
+fn redact(app: &mut SyspadApp, ctx: &egui::Context) {
+    let (text, hidden) = crate::redact::redact(&app.session.text);
+    if hidden == 0 {
+        app.status = Some("No secrets found".into());
+        return;
+    }
+    let at = cursor(app, ctx).min(text.chars().count());
+    app.session.text = text;
+    set_cursor(app, ctx, at);
+    app.session.mark_typing(super::now());
+    app.focus_editor = true;
+    app.status = Some(format!("{}. Check the note, then Ctrl+S saves it", crate::import::hidden_line(hidden)));
 }
 
 /// Selected editor text, or an empty string.

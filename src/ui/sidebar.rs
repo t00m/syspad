@@ -82,6 +82,13 @@ impl Selection {
     }
 }
 
+/// Notes open in tabs, so the list can mark them.
+#[derive(Default)]
+pub(super) struct OpenNotes {
+    pub paths: BTreeSet<PathBuf>,
+    pub active: Option<PathBuf>,
+}
+
 /// What the user did on a row of the note list.
 pub(super) enum RowAction {
     Open(NoteMeta),
@@ -192,6 +199,7 @@ fn bookmark_label(marked: bool) -> &'static str {
 
 /// Search box, project and period filters, a calendar for short periods, then the notes.
 fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
+    let open = app.open_notes();
     let s = &mut app.sidebar;
     let resp = ui.add(egui::TextEdit::singleline(&mut s.query).hint_text("Search notes").desired_width(f32::INFINITY));
     if std::mem::take(&mut s.focus_search) {
@@ -229,7 +237,7 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     let found = s.cache.rows(&app.index, app.index_gen, &s.query, s.project.as_deref(), s.period);
     note_count(ui, found.len());
     let rows: Vec<_> = found.iter().map(|(m, line)| (m, line.as_str())).collect();
-    note_list(ui, &rows, &app.bookmarks, &mut s.selection)
+    note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open)
 }
 
 /// Bookmarked notes, newest first.
@@ -238,7 +246,8 @@ fn bookmarks(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     list.sort_by_key(|n| std::cmp::Reverse(n.timestamp));
     note_count(ui, list.len());
     let rows: Vec<_> = list.iter().map(|n| (*n, n.title.as_str())).collect();
-    note_list(ui, &rows, &app.bookmarks, &mut app.sidebar.selection)
+    let open = app.open_notes();
+    note_list(ui, &rows, &app.bookmarks, &mut app.sidebar.selection, &open)
 }
 
 fn period_kind(p: Period) -> &'static str {
@@ -380,12 +389,13 @@ fn note_menu(ui: &mut egui::Ui, note: &NoteMeta, marked: bool, clicked: &mut Opt
     item("Move to trash", RowAction::Delete);
 }
 
-/// One row per note with a menu. Updates the selection; returns any other action.
+/// One row per note with a menu. Notes open in tabs are tinted. Updates the selection; returns any other action.
 fn note_list(
     ui: &mut egui::Ui,
     list: &[(&NoteMeta, &str)],
     bookmarks: &Bookmarks,
     selection: &mut Selection,
+    open: &OpenNotes,
 ) -> Option<RowAction> {
     if !selection.paths.is_empty() {
         // Drop notes a filter hides, so no action reaches a note that is not on screen.
@@ -407,7 +417,21 @@ fn note_list(
                 egui::containers::menu::MenuButton::from_button(dots).ui(ui, |ui| note_menu(ui, n, marked, &mut clicked));
                 let selected = selection.paths.contains(&n.path);
                 let label = row_text(ui, n, text, marked, selected);
+                // Painted behind the row afterwards, so the hover effect still shows on top.
+                let behind = ui.painter().add(egui::Shape::Noop);
                 let resp = ui.add(egui::Button::selectable(selected, label).truncate());
+                if !selected && open.paths.contains(&n.path) {
+                    // A light tint for every open note, plus an outline for the one being edited.
+                    let visuals = ui.visuals();
+                    let radius = visuals.widgets.inactive.corner_radius;
+                    let stroke = match open.active.as_ref() == Some(&n.path) {
+                        true => visuals.selection.stroke,
+                        false => egui::Stroke::NONE,
+                    };
+                    let fill = visuals.selection.bg_fill.gamma_multiply(0.3);
+                    let shape = egui::epaint::RectShape::new(resp.rect, radius, fill, stroke, egui::StrokeKind::Inside);
+                    ui.painter().set(behind, shape);
+                }
                 resp.context_menu(|ui| note_menu(ui, n, marked, &mut clicked));
                 if resp.clicked() {
                     let modifiers = ui.input(|i| i.modifiers);

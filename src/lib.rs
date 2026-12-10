@@ -15,5 +15,7 @@ pub mod templates;
 pub mod backup;
 pub mod import;
 pub mod instance;
+pub mod redact;
+pub mod run;
 #[cfg(windows)]
 pub mod register;

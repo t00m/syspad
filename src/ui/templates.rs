@@ -38,7 +38,7 @@ impl SyspadApp {
         match self.store.load(&templates::path(self.store.dir(), name)) {
             Ok(text) => {
                 self.new_note();
-                self.session.start_from(text);
+                self.session.start_from(templates::fill(&text, &templates::Vars::here(super::now())));
             }
             Err(e) => self.status = Some(format!("Can't open template {name}: {e}")),
         }
@@ -132,6 +132,9 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
                 .hint_text("Text a new note starts with");
             ui.add(edit);
         });
+        let names: Vec<_> = templates::PLACEHOLDERS.iter().map(|(n, _)| *n).collect();
+        let help: Vec<_> = templates::PLACEHOLDERS.iter().map(|(n, what)| format!("{n}: {what}")).collect();
+        ui.label(egui::RichText::new(format!("A new note fills in {}", names.join(" "))).weak()).on_hover_text(help.join("\n"));
         if let Some(e) = &d.error {
             ui.colored_label(ui.visuals().error_fg_color, e);
         }

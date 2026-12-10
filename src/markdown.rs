@@ -13,16 +13,27 @@ pub struct Span {
     pub link: Option<String>,
 }
 
+/// Check box of a task list item.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Task {
+    pub done: bool,
+    /// Source byte of its `[`.
+    pub at: usize,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
     Heading(u8, Vec<Span>),
     Paragraph(Vec<Span>),
     Code { lang: String, text: String },
-    Item { depth: usize, marker: String, spans: Vec<Span> },
+    /// `task` is set for `- [ ]` and `- [x]` items.
+    Item { depth: usize, marker: String, task: Option<Task>, spans: Vec<Span> },
     Quote(Vec<Span>),
     /// Rows of cells, the header row first. A cell holds its spans.
     Table(Vec<Vec<Vec<Span>>>),
     Rule,
+    /// YAML front matter as key and value pairs. A line that is not `key: value` has an empty key.
+    Properties(Vec<(String, String)>),
 }
 
 #[derive(Default)]
@@ -47,6 +58,10 @@ struct Builder {
     code: Option<(String, String)>,
     // Rows of the open table.
     table: Option<Vec<Vec<Vec<Span>>>>,
+    // Check box of the open item.
+    task: Option<Task>,
+    // Text of the open front matter.
+    meta: Option<String>,
 }
 
 impl Builder {
@@ -73,8 +88,9 @@ impl Builder {
     fn flush_item(&mut self, end: usize) {
         if let Some((depth, marker)) = self.item.take() {
             let spans = self.take_spans();
+            let task = self.task.take().filter(|_| !marker.is_empty());
             if !marker.is_empty() || !spans.is_empty() {
-                self.out.push((Block::Item { depth, marker, spans }, self.item_start..end));
+                self.out.push((Block::Item { depth, marker, task, spans }, self.item_start..end));
             }
         }
     }
@@ -231,14 +247,21 @@ pub fn block_at(blocks: &[(Block, Range<usize>)], byte: usize) -> Option<usize> 
 /// Blocks with the source range each one comes from.
 pub fn parse(markdown: &str) -> Vec<(Block, Range<usize>)> {
     let mut b = Builder::default();
-    for (event, range) in Parser::new_ext(markdown, Options::ENABLE_TABLES).into_offset_iter() {
+    let options = Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
+    for (event, range) in Parser::new_ext(markdown, options).into_offset_iter() {
         b.pos = range;
         match event {
+            Event::Start(Tag::MetadataBlock(_)) => b.meta = Some(String::new()),
+            Event::End(TagEnd::MetadataBlock(_)) => {
+                let text = b.meta.take().unwrap_or_default();
+                b.emit(Block::Properties(properties(&text)), b.pos.start);
+            }
             Event::Start(tag) => b.start(tag),
             Event::End(tag) => b.end(tag),
-            Event::Text(t) => match &mut b.code {
-                Some((_, code)) => code.push_str(&t),
-                None => b.push_text(&t, false),
+            Event::Text(t) => match (&mut b.meta, &mut b.code) {
+                (Some(meta), _) => meta.push_str(&t),
+                (None, Some((_, code))) => code.push_str(&t),
+                (None, None) => b.push_text(&t, false),
             },
             Event::Code(t) => b.push_text(&t, true),
             Event::SoftBreak | Event::HardBreak => b.push_text("\n", false),
@@ -247,11 +270,96 @@ pub fn parse(markdown: &str) -> Vec<(Block, Range<usize>)> {
                 b.emit(Block::Rule, b.pos.start);
             }
             Event::Html(t) | Event::InlineHtml(t) => b.push_text(&t, false),
+            Event::TaskListMarker(done) if b.item.is_some() => b.task = Some(Task { done, at: b.pos.start }),
             _ => {}
         }
     }
     b.flush_item(markdown.len());
     b.out
+}
+
+/// Splits front matter into `key: value` pairs, one per line. No YAML parsing: other lines keep their text with no key.
+fn properties(text: &str) -> Vec<(String, String)> {
+    let pair = |line: &str| {
+        let (key, value) = line.split_once(':')?;
+        let simple = !key.is_empty() && !key.starts_with([' ', '\t', '-', '#']) && !key.contains(['"', '\'']);
+        simple.then(|| (key.trim().to_string(), value.trim().to_string()))
+    };
+    text.lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| pair(l).unwrap_or_else(|| (String::new(), l.trim().to_string())))
+        .collect()
+}
+
+/// Ticks or clears the check box whose `[` is at `at`. False if there is none there.
+pub fn toggle_task(text: &mut String, at: usize) -> bool {
+    let new = match text.get(at..at + 3) {
+        Some("[ ]") => "[x]",
+        Some("[x]" | "[X]") => "[ ]",
+        _ => return false,
+    };
+    text.replace_range(at..at + 3, new);
+    true
+}
+
+/// Ticked and total task list boxes in the note, outside code blocks.
+pub fn task_count(text: &str) -> (usize, usize) {
+    let (mut done, mut total, mut fence) = (0, 0, None::<String>);
+    for line in text.lines() {
+        let t = line.trim_start();
+        let run: String = t.chars().take_while(|c| *c == '`' || *c == '~').collect();
+        if run.len() >= 3 {
+            match &fence {
+                Some(open) if run.starts_with(open.as_str()) && t[run.len()..].trim().is_empty() => fence = None,
+                None => fence = Some(run),
+                _ => {}
+            }
+            continue;
+        }
+        if fence.is_some() {
+            continue;
+        }
+        let item = t.strip_prefix(['-', '*', '+']).or_else(|| {
+            let digits = t.find(|c: char| !c.is_ascii_digit()).filter(|n| *n > 0)?;
+            t[digits..].strip_prefix(['.', ')'])
+        });
+        let Some(rest) = item.and_then(|r| r.strip_prefix([' ', '\t'])) else { continue };
+        let rest = rest.trim_start();
+        let after = |r: &str| r.is_empty() || r.starts_with([' ', '\t']);
+        if let Some(r) = rest.strip_prefix("[ ]")
+            && after(r)
+        {
+            total += 1;
+        } else if let Some(r) = rest.strip_prefix("[x]").or_else(|| rest.strip_prefix("[X]"))
+            && after(r)
+        {
+            total += 1;
+            done += 1;
+        }
+    }
+    (done, total)
+}
+
+/// What the Copy button of a code block copies. In a `console` block, only the
+/// commands after a `$ ` or `# ` prompt, with the prompt taken off; otherwise all.
+pub fn code_to_copy(lang: &str, text: &str) -> String {
+    if !matches!(lang, "console" | "shell-session" | "terminal") {
+        return text.to_string();
+    }
+    let mut commands = Vec::new();
+    let mut continued = false;
+    for line in text.lines() {
+        if continued {
+            commands.push(line);
+        } else if let Some(cmd) = line.strip_prefix("$ ").or_else(|| line.strip_prefix("# ")) {
+            commands.push(cmd);
+        } else {
+            continue;
+        }
+        // A trailing backslash carries the command to the next line.
+        continued = line.ends_with('\\');
+    }
+    if commands.is_empty() { text.to_string() } else { commands.join("\n") }
 }
 
 /// Text the preview shows for a block, list marker included.
@@ -266,6 +374,7 @@ fn shown(block: &Block) -> String {
             rows.iter().map(row).collect::<Vec<_>>().join("\n")
         }
         Block::Rule => String::new(),
+        Block::Properties(pairs) => pairs.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join("\n"),
     }
 }
 
@@ -297,7 +406,7 @@ pub fn copy_source(markdown: &str, copied: &str) -> String {
             spans.iter().any(|s| s.link.is_some() && (wanted.contains(&s.text) || s.text.contains(wanted)))
         };
         let keep = match block {
-            Block::Code { .. } => true,
+            Block::Code { .. } | Block::Properties(_) => true,
             Block::Heading(_, spans) | Block::Paragraph(spans) | Block::Quote(spans) | Block::Item { spans, .. } => {
                 markdown[range.clone()].contains(wanted) && !has_link(spans)
             }
@@ -359,10 +468,56 @@ mod tests {
     #[test]
     fn bullet_and_numbered_lists() {
         let b = blocks("- one\n- two\n  - nested\n\n3. three");
-        assert_eq!(b[0], Block::Item { depth: 0, marker: "•".into(), spans: vec![plain("one")] });
-        assert_eq!(b[1], Block::Item { depth: 0, marker: "•".into(), spans: vec![plain("two")] });
-        assert_eq!(b[2], Block::Item { depth: 1, marker: "•".into(), spans: vec![plain("nested")] });
-        assert_eq!(b[3], Block::Item { depth: 0, marker: "3.".into(), spans: vec![plain("three")] });
+        assert_eq!(b[0], Block::Item { depth: 0, marker: "•".into(), task: None, spans: vec![plain("one")] });
+        assert_eq!(b[1], Block::Item { depth: 0, marker: "•".into(), task: None, spans: vec![plain("two")] });
+        assert_eq!(b[2], Block::Item { depth: 1, marker: "•".into(), task: None, spans: vec![plain("nested")] });
+        assert_eq!(b[3], Block::Item { depth: 0, marker: "3.".into(), task: None, spans: vec![plain("three")] });
+    }
+
+    #[test]
+    fn task_lists_keep_their_box() {
+        let text = "- [ ] stop nginx\n- [x] backup\n  - [X] nested\n- plain\n";
+        let b = blocks(text);
+        let task = |b: &Block| match b {
+            Block::Item { task, .. } => *task,
+            _ => panic!("{b:?}"),
+        };
+        assert_eq!(task(&b[0]), Some(Task { done: false, at: 2 }));
+        assert_eq!(task(&b[1]), Some(Task { done: true, at: 19 }));
+        assert_eq!(task(&b[2]).map(|t| t.done), Some(true));
+        assert_eq!(task(&b[3]), None);
+        assert_eq!(&text[19..22], "[x]");
+        let Block::Item { spans, .. } = &b[0] else { panic!() };
+        assert_eq!(spans, &vec![plain("stop nginx")]);
+    }
+
+    #[test]
+    fn task_count_skips_code_and_plain_brackets() {
+        let text = "- [ ] a\n- [x] b\n* [X] c\n1. [ ] d\n- [ ]x not a box\n[ ] no list\n```\n- [ ] in code\n```\n  - [x] nested\n";
+        assert_eq!(task_count(text), (3, 5));
+        assert_eq!(task_count("no tasks"), (0, 0));
+        // An unclosed fence hides the rest, as in the preview.
+        assert_eq!(task_count("~~~\n- [ ] x\n"), (0, 0));
+    }
+
+    #[test]
+    fn console_blocks_copy_only_commands() {
+        let text = "$ df -h /\nFilesystem Size\n/dev/sda2 92G\n# systemctl restart \\\n    nginx\nok";
+        assert_eq!(code_to_copy("console", text), "df -h /\nsystemctl restart \\\n    nginx");
+        assert_eq!(code_to_copy("bash", text), text);
+        assert_eq!(code_to_copy("console", "no prompt here"), "no prompt here");
+    }
+
+    #[test]
+    fn toggle_task_flips_only_a_box() {
+        let mut text = "- [ ] a\n- [X] b\n".to_string();
+        assert!(toggle_task(&mut text, 2));
+        assert_eq!(text, "- [x] a\n- [X] b\n");
+        assert!(toggle_task(&mut text, 10));
+        assert_eq!(text, "- [x] a\n- [ ] b\n");
+        assert!(!toggle_task(&mut text, 0));
+        assert!(!toggle_task(&mut text, 100));
+        assert_eq!(text, "- [x] a\n- [ ] b\n");
     }
 
     #[test]
@@ -439,6 +594,7 @@ mod tests {
                 Block::Quote(_) => format!("Q {}", shown(b)),
                 Block::Table(_) => format!("T {}", shown(b)),
                 Block::Rule => "R".into(),
+                Block::Properties(_) => format!("M {}", shown(b)),
             })
             .collect()
     }
@@ -516,5 +672,28 @@ mod tests {
         assert_eq!(shown_at("deep"), "•deep");
         assert_eq!(shown_at("code"), "code");
         assert_eq!(block_at(&[], 3), None);
+    }
+
+    fn props(pairs: &[(&str, &str)]) -> Block {
+        Block::Properties(pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())
+    }
+
+    #[test]
+    fn front_matter_becomes_properties_not_a_heading() {
+        let md = "---\nAuthor: Tomás\nTag: setup, git\n---\n# Title\n";
+        let heading = Block::Heading(1, vec![plain("Title")]);
+        assert_eq!(blocks(md), vec![props(&[("Author", "Tomás"), ("Tag", "setup, git")]), heading]);
+        assert_eq!(&md[parse(md)[0].1.clone()], "---\nAuthor: Tomás\nTag: setup, git\n---");
+    }
+
+    #[test]
+    fn front_matter_may_end_with_dots_and_keep_odd_lines() {
+        let md = "---\ntitle: \"a: b\"\ntags:\n  - one\n...\n\ntext\n";
+        assert_eq!(blocks(md)[0], props(&[("title", "\"a: b\""), ("tags", ""), ("", "- one")]));
+    }
+
+    #[test]
+    fn rules_later_in_the_note_are_not_front_matter() {
+        assert_eq!(blocks("text\n\n---\n\nmore\n")[1], Block::Rule);
     }
 }
