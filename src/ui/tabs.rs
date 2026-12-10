@@ -82,6 +82,7 @@ impl SyspadApp {
         self.press_selection = None;
         self.right_press_selection.clear();
         self.find.new_text();
+        self.goto = None;
         self.focus_editor = true;
         self.show_active_tab = true;
     }
@@ -214,45 +215,50 @@ fn title(s: &Session) -> String {
     if line.is_empty() { BLANK.into() } else { line.into() }
 }
 
-/// One button per open note, each with a close icon. Middle click closes too.
+/// New note icon, then one button per open note, each with a close icon. Middle click closes too.
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let mut action = None;
     let scroll_to_active = std::mem::take(&mut app.show_active_tab);
-    egui::ScrollArea::horizontal().id_salt("tabs").show(ui, |ui| {
-        ui.horizontal(|ui| {
-            for (i, tab) in app.tabs.iter().enumerate() {
-                let session = app.tab_session(i);
-                let name = session.meta.as_ref().and_then(|m| m.path.file_name());
-                let hint = name.map_or_else(|| "Not saved yet".into(), |n| n.to_string_lossy().into_owned());
-                ui.push_id(tab.id, |ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    // The close icon goes in a slot at the right end of the tab, inside its highlight.
-                    let slot = egui::IdSalt::new("close");
-                    let size = egui::vec2(TAB_WIDTH, ui.spacing().interact_size.y);
-                    let button = egui::Button::selectable(i == app.active, title(session))
-                        .truncate()
-                        .right_text(egui::Atom::custom(slot, egui::vec2(CLOSE_WIDTH, size.y)))
-                        .min_size(size);
-                    let tab_ui = |ui: &mut egui::Ui| {
-                        ui.set_max_width(TAB_WIDTH);
-                        button.atom_ui(ui)
-                    };
-                    let shown = ui.scope(tab_ui).inner;
-                    let resp = shown.response.clone().on_hover_text(hint);
-                    if resp.clicked() {
-                        action = Some(Action::Switch(tab.id));
-                    }
-                    let icon = egui::Button::new(egui::RichText::new("×").size(18.0)).frame(false);
-                    let place = shown.rect(slot).unwrap_or(resp.rect);
-                    let close = ui.place(place, icon).on_hover_text("Close tab");
-                    if i == app.active && scroll_to_active {
-                        ui.scroll_to_rect(resp.rect.union(close.rect), None);
-                    }
-                    if close.clicked() || resp.middle_clicked() {
-                        action = Some(Action::CloseTab(tab.id));
-                    }
-                });
-            }
+    ui.horizontal(|ui| {
+        if ui.button("➕").on_hover_text("New note (Ctrl+N)").clicked() {
+            action = Some(Action::New);
+        }
+        egui::ScrollArea::horizontal().id_salt("tabs").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for (i, tab) in app.tabs.iter().enumerate() {
+                    let session = app.tab_session(i);
+                    let name = session.meta.as_ref().and_then(|m| m.path.file_name());
+                    let hint = name.map_or_else(|| "Not saved yet".into(), |n| n.to_string_lossy().into_owned());
+                    ui.push_id(tab.id, |ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        // The close icon goes in a slot at the right end of the tab, inside its highlight.
+                        let slot = egui::IdSalt::new("close");
+                        let size = egui::vec2(TAB_WIDTH, ui.spacing().interact_size.y);
+                        let button = egui::Button::selectable(i == app.active, title(session))
+                            .truncate()
+                            .right_text(egui::Atom::custom(slot, egui::vec2(CLOSE_WIDTH, size.y)))
+                            .min_size(size);
+                        let tab_ui = |ui: &mut egui::Ui| {
+                            ui.set_max_width(TAB_WIDTH);
+                            button.atom_ui(ui)
+                        };
+                        let shown = ui.scope(tab_ui).inner;
+                        let resp = shown.response.clone().on_hover_text(hint);
+                        if resp.clicked() {
+                            action = Some(Action::Switch(tab.id));
+                        }
+                        let icon = egui::Button::new(egui::RichText::new("×").size(18.0)).frame(false);
+                        let place = shown.rect(slot).unwrap_or(resp.rect);
+                        let close = ui.place(place, icon).on_hover_text("Close tab");
+                        if i == app.active && scroll_to_active {
+                            ui.scroll_to_rect(resp.rect.union(close.rect), None);
+                        }
+                        if close.clicked() || resp.middle_clicked() {
+                            action = Some(Action::CloseTab(tab.id));
+                        }
+                    });
+                }
+            });
         });
     });
     if let Some(action) = action {

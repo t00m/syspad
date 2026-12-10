@@ -250,14 +250,14 @@ fn ctrl_p_toggles_preview_and_keeps_text() {
     h.run();
     press(&mut h, Modifiers::COMMAND, Key::P);
     assert!(h.state().preview);
-    // The tab title and the heading.
-    assert_eq!(h.get_all_by_label("Disk report").count(), 2);
+    // The tab title, the outline entry and the heading.
+    assert_eq!(h.get_all_by_label("Disk report").count(), 3);
     h.get_by_label("df -h");
     h.get_by_label_contains("du -sh /var");
     press(&mut h, Modifiers::COMMAND, Key::P);
     assert!(!h.state().preview);
-    // Only the tab title is left.
-    assert_eq!(h.get_all_by_label("Disk report").count(), 1);
+    // The tab title and the outline entry are left.
+    assert_eq!(h.get_all_by_label("Disk report").count(), 2);
     assert_eq!(h.state().session.text, text);
 }
 
@@ -1035,8 +1035,12 @@ fn sidebar_labels_sit_left_of_their_widgets() {
     let combos: Vec<_> = h.get_all_by_role(Role::ComboBox).map(|n| n.rect()).filter(|r| r.right() < third).collect();
     for label in ["Project:", "Period:"] {
         let l = h.get_all_by_value(label).map(|n| n.rect()).find(|r| r.right() < third).unwrap();
-        let combo = combos.iter().find(|c| c.center().y > l.top() && c.center().y < l.bottom()).unwrap();
-        assert!(l.right() <= combo.left(), "{label}: {l:?} {combo:?}");
+        // The nearest combo on the same row, to the right of the label.
+        let combo = combos
+            .iter()
+            .filter(|c| c.center().y > l.top() && c.center().y < l.bottom() && c.left() >= l.right())
+            .min_by(|a, b| a.left().total_cmp(&b.left()));
+        assert!(combo.is_some_and(|c| c.left() - l.right() < 20.0), "{label}: {l:?} {combo:?}");
     }
 }
 
@@ -2609,4 +2613,91 @@ fn another_notes_folder_takes_the_lock_along() {
     h.run();
     assert!(matches!(claim(&locks, &two, &Message::Show), Claim::Sent));
     assert!(matches!(claim(&locks, &one, &Message::Show), Claim::First(_)));
+}
+
+#[test]
+fn project_and_period_filters_share_one_row() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let h = harness(tmp.path());
+    let third = h.ctx.content_rect().width() / 3.0;
+    let label = |text: &str| h.get_all_by_value(text).map(|n| n.rect()).find(|r| r.right() < third).unwrap();
+    let (project, period) = (label("Project:"), label("Period:"));
+    assert!((project.center().y - period.center().y).abs() < 2.0, "{project:?} {period:?}");
+    let combo = h.get_by_role_and_label(Role::ComboBox, "Project:").rect();
+    // A gap with a separator keeps the two filters apart.
+    assert!(period.left() - combo.right() > 8.0, "{combo:?} {period:?}");
+}
+
+#[test]
+fn menu_icon_comes_first_in_the_sidebar() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    let menu = h.get_by_label("☰").rect();
+    let notes = h.get_by_label("Notes").rect();
+    assert!(menu.right() <= notes.left(), "{menu:?} {notes:?}");
+    assert!((menu.center().y - notes.center().y).abs() < 2.0);
+}
+
+#[test]
+fn new_note_icon_sits_left_of_the_tabs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    let third = h.ctx.content_rect().width() / 3.0;
+    let new = h.get_by_label("➕").rect();
+    let tab = h.get_all_by_label("New note").next().unwrap().rect();
+    assert!(new.left() > third.min(300.0) - 1.0, "{new:?}");
+    assert!(new.right() <= tab.left(), "{new:?} {tab:?}");
+    assert!((new.center().y - tab.center().y).abs() < 3.0, "{new:?} {tab:?}");
+}
+
+fn with_headings(h: &mut Harness<'_, SyspadApp>) -> String {
+    let filler = "line\n".repeat(80);
+    let text = format!("# Alpha\n\n{filler}\n## Beta\n\nend\n");
+    h.state_mut().session.text = text.clone();
+    h.run();
+    text
+}
+
+#[test]
+fn outline_click_puts_cursor_on_the_heading() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let text = with_headings(&mut h);
+    h.get_by_label("Beta").click();
+    h.run();
+    h.run();
+    let want = text[..text.find("## Beta").unwrap()].chars().count();
+    let ctx = h.ctx.clone();
+    assert_eq!(super::editor::cursor(h.state(), &ctx), want);
+    assert_eq!(h.state().goto, None);
+}
+
+#[test]
+fn outline_works_in_the_preview() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    with_headings(&mut h);
+    h.state_mut().preview = true;
+    h.run();
+    h.get_all_by_label("Beta").next().unwrap().click();
+    h.run();
+    h.run();
+    assert_eq!(h.state().goto, None);
+    assert!(h.state().preview);
+}
+
+#[test]
+fn outline_toggle_hides_and_shows_the_panel() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    with_headings(&mut h);
+    assert!(h.query_by_label("Beta").is_some());
+    h.get_by_label("Outline").click();
+    h.run();
+    assert!(h.query_by_label("Beta").is_none());
+    assert!(!h.state().settings.outline);
+    h.get_by_label("Outline").click();
+    h.run();
+    assert!(h.query_by_label("Beta").is_some());
 }

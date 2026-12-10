@@ -63,12 +63,16 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             if ui.button("A-").on_hover_text("Smaller text").clicked() {
                 app.change_font_size(-1.0);
             }
+            if ui.toggle_value(&mut app.settings.outline, "Outline").on_hover_text("Headings of the note").changed() {
+                app.save_settings();
+            }
             let used = start - ui.cursor().right();
             ui.data_mut(|d| d.insert_temp(right_id, used));
         });
     });
     ui.separator();
     super::find::show(app, ui);
+    outline(app, ui);
     // Font size and family apply to this area only.
     if ui.ctx().cumulative_pass_nr() > app.fonts_pass && app.style_ready {
         crate::fonts::editor_style(ui.style_mut(), app.settings.font_size);
@@ -76,7 +80,8 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     if app.preview {
         let scroll = std::mem::take(&mut app.find.scroll);
         let mark = app.find.current.as_ref().map(|c| (byte_at(&app.session.text, c.start), scroll));
-        let (rect, toggled) = super::preview::show(ui, &app.session.text, app.tabs[app.active].editor, mark);
+        let goto = app.goto.take();
+        let (rect, toggled) = super::preview::show(ui, &app.session.text, app.tabs[app.active].editor, mark, goto);
         if let Some(at) = toggled
             && crate::markdown::toggle_task(&mut app.session.text, at)
         {
@@ -90,6 +95,12 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     // egui keeps undo texts for each text box; drop those of closed notes.
     for id in app.dead_editors.drain(..) {
         egui::text_edit::TextEditState::default().store(ui.ctx(), text_box_id(id));
+    }
+    // A heading picked in the outline: the cursor goes to its start, and the view scrolls to it.
+    let goto = app.goto.take().map(|at| app.session.text.get(..at).map_or(0, |t| t.chars().count()));
+    if let Some(at) = goto {
+        set_cursor(app, ui.ctx(), at);
+        app.focus_editor = true;
     }
     egui::ScrollArea::vertical().id_salt(editor_id).show(ui, |ui| {
         let edit = egui::TextEdit::multiline(&mut app.session.text)
@@ -120,6 +131,10 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         {
             let at = out.galley.pos_from_cursor(egui::text::CCursor::new(m.start));
             ui.scroll_to_rect(at.translate(out.galley_pos.to_vec2()), Some(egui::Align::Center));
+        }
+        if let Some(at) = goto {
+            let pos = out.galley.pos_from_cursor(egui::text::CCursor::new(at));
+            ui.scroll_to_rect(pos.translate(out.galley_pos.to_vec2()), Some(egui::Align::Min));
         }
         if let Some(state) = app.kept_cursor.clone() {
             state.store(ui.ctx(), editor_id);
@@ -164,6 +179,35 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     });
     if std::mem::take(&mut app.focus_editor) {
         ui.memory_mut(|m| m.request_focus(editor_id));
+    }
+}
+
+/// Collapsible panel at the right with the headings of the note. A click goes to the heading.
+fn outline(app: &mut SyspadApp, ui: &mut egui::Ui) {
+    let mut open = app.settings.outline;
+    let panel = egui::Panel::right("outline").resizable(true).default_size(180.0).min_size(100.0);
+    panel.show_collapsible(ui, &mut open, |ui| {
+        let headings = crate::markdown::outline(&app.session.text);
+        egui::ScrollArea::vertical().id_salt("outline").show(ui, |ui| {
+            if headings.is_empty() {
+                ui.weak("No headings");
+            }
+            for (level, text, at) in headings {
+                ui.horizontal(|ui| {
+                    ui.add_space(f32::from(level.saturating_sub(1)) * 12.0);
+                    let label = if text.trim().is_empty() { "(empty)" } else { text.as_str() };
+                    let button = egui::Button::new(label).frame(false).truncate();
+                    if ui.add(button).on_hover_text(&text).clicked() {
+                        app.goto = Some(at);
+                    }
+                });
+            }
+        });
+    });
+    // Dragging the edge can close or open it too.
+    if open != app.settings.outline {
+        app.settings.outline = open;
+        app.save_settings();
     }
 }
 

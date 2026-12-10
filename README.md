@@ -186,7 +186,7 @@ Each new note opens in its own tab; the last one is active. Files that were not 
 
 ## Browse
 
-The left panel has three views.
+The left panel starts with the ☰ menu (backup, restore, notes folder, import), then its three views.
 
 **Notes** lists every note, newest first. Narrow it down with:
 
@@ -195,7 +195,7 @@ The left panel has three views.
   - Several words find notes that contain all of them, anywhere. Put a phrase in quotes to match it exactly: `"disk full"`.
   - The note text, its project and its filename are searched. Each result shows the first line that matches. Click it to open the note at that line.
 - **Project**: All, or one project. The list shows how many notes each project has.
-- **Period**: All, Year, Month, Week (Monday to Sunday) or Day. Use `<` and `>` to step to the previous or next period. For Month, Week and Day a calendar shows; days with notes are underlined, and a click shows that day (or its week, in week view).
+- **Period**, next to Project: All, Year, Month, Week (Monday to Sunday) or Day. Use `<` and `>` to step to the previous or next period. For Month, Week and Day a calendar shows; days with notes are underlined, and a click shows that day (or its week, in week view).
 
 **Bookmarks** lists the notes you bookmarked, newest first. They have a ★ in every list.
 
@@ -204,8 +204,6 @@ The left panel has three views.
 Each row shows the time, the project in blue, then the title. Click a row to open the note in a tab. Change its project and save to rename the file.
 
 The lists follow the notes folder: a note that another program, or another syspad, adds, renames or removes shows up within two seconds. F5 reads the folder at once.
-
-- ➕ starts a new note.
 
 The left panel takes at most a third of the window.
 
@@ -280,7 +278,7 @@ Each note you open gets its own tab above the editor. A note is open only once: 
 
 - Every tab keeps its own undo history and its own preview setting.
 - Close a tab with the × at its right end, a middle click or Ctrl+W. If the note has unsaved changes, syspad asks first.
-- ➕ and Ctrl+N use a tab that is still empty, if there is one.
+- ➕, left of the tabs, and Ctrl+N start a new note. They use a tab that is still empty, if there is one.
 - When you go to a tab whose file was changed by another program, syspad loads the new text.
 - Tabs are not remembered: syspad always starts with one empty note.
 
@@ -291,11 +289,12 @@ Each note you open gets its own tab above the editor. A note is open only once: 
 - **Paste** pastes the clipboard at the cursor.
 - **🔍** finds text in the note.
 - **Run…** runs a command and inserts its output. See [Run a command](#run-a-command).
+- **Outline** shows or hides the list of headings at the right of the note. Click a heading to go to it, in the editor or the preview. Drag the panel edge to make it wider, or to close it.
 - **A-** and **A+** make the editor and preview text smaller or larger.
 - The font list picks any font installed on your computer for the editor and preview. **Default font** goes back to the built-in fonts.
 - **?** shows what syspad is, where to get it, who makes it and its license.
 
-Text size and font are saved in `notes/.syspad.conf` and used the next time syspad starts.
+Text size, font and whether the outline shows are saved in `notes/.syspad.conf` and used the next time syspad starts.
 
 Right click in the editor for Copy, Paste, Insert timestamp, Run command…, Redact secrets and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
 

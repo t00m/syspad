@@ -291,6 +291,17 @@ fn properties(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Headings of the note, for the outline: level, plain text and source byte where each starts.
+pub fn outline(markdown: &str) -> Vec<(u8, String, usize)> {
+    parse(markdown)
+        .into_iter()
+        .filter_map(|(block, range)| match block {
+            Block::Heading(level, spans) => Some((level, spans.iter().map(|s| s.text.as_str()).collect(), range.start)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Ticks or clears the check box whose `[` is at `at`. False if there is none there.
 pub fn toggle_task(text: &mut String, at: usize) -> bool {
     let new = match text.get(at..at + 3) {
@@ -429,6 +440,18 @@ mod tests {
 
     fn plain(s: &str) -> Span {
         Span { text: s.into(), ..Span::default() }
+    }
+
+    #[test]
+    fn outline_lists_headings_with_level_and_start() {
+        let text = "---\ntitle: x\n---\n# Disk **full**\n\ntext\n\n```\n# not a heading\n```\n\n## Fix\n";
+        let o = outline(text);
+        assert_eq!(o, vec![(1, "Disk full".to_string(), text.find("# Disk").unwrap()), (2, "Fix".to_string(), text.find("## Fix").unwrap())]);
+    }
+
+    #[test]
+    fn outline_of_text_without_headings_is_empty() {
+        assert!(outline("just text\n\n- item\n").is_empty());
     }
 
     #[test]
