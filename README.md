@@ -284,23 +284,25 @@ Each note you open gets its own tab above the editor. A note is open only once: 
 
 ## Editor top bar
 
-- **Project**, **Save** and **Preview**.
-- **Copy** copies the selected text, or the whole note when nothing is selected. In the preview it copies the whole note as Markdown.
-- **Paste** pastes the clipboard at the cursor.
-- **🔍** finds text in the note.
-- **Run…** runs a command and inserts its output. See [Run a command](#run-a-command).
-- **Outline** shows or hides the list of headings at the right of the note. Click a heading to go to it, in the editor or the preview. Drag the panel edge to make it wider, or to close it.
-- **A-** and **A+** make the editor and preview text smaller or larger.
-- The font list picks any font installed on your computer for the editor and preview. **Default font** goes back to the built-in fonts.
+All actions fit on one line. Hover an icon to see its name and shortcut.
+
+- **Project** picks the project of the note.
+- 💾 saves (Ctrl+S). 🖹 shows the preview (Ctrl+P).
+- 🗐 copies the selected text, or the whole note when nothing is selected. In the preview it copies the whole note as Markdown.
+- 🗊 pastes the clipboard at the cursor.
+- 🔍 finds text in the note (Ctrl+G).
+- ▶ runs a command and inserts its output (Ctrl+R). See [Run a command](#run-a-command).
+- **TOC** shows or hides the list of headings at the right of the note. Click a heading to go to it, in the editor or the preview. Drag the panel edge to make it wider, or to close it.
+- **Aa** opens a menu with **A-** and **A+** for the text size, and a list of all fonts installed on your computer for the editor and preview. **Default font** goes back to the built-in fonts.
 - **?** shows what syspad is, where to get it, who makes it and its license.
 
-Text size, font and whether the outline shows are saved in `notes/.syspad.conf` and used the next time syspad starts.
+Text size, font and whether the TOC shows are saved in `notes/.syspad.conf` and used the next time syspad starts.
 
 Right click in the editor for Copy, Paste, Insert timestamp, Run command…, Redact secrets and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
 
 ## Run a command
 
-Ctrl+R, **Run…** or **Run command…** in the editor menu opens a dialog. Type a command and press Enter or **Run**.
+Ctrl+R, ▶ in the top bar or **Run command…** in the editor menu opens a dialog. Type a command and press Enter or **Run**.
 
 - The command runs in `sh` on Linux and `cmd` on Windows, in your home folder. The window keeps working while it runs, and the output shows as it comes.
 - **Stop** ends the command and every program it started.

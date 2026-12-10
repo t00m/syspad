@@ -221,9 +221,8 @@ fn code_blocks_have_a_copy_button() {
     h.state_mut().session.text = "Restart:\n\n```bash\nsystemctl restart nginx\njournalctl -u nginx -n 20\n```\n".into();
     h.run();
     press(&mut h, Modifiers::COMMAND, Key::P);
-    // The toolbar has a Copy button too; the one of the code block comes last.
-    assert_eq!(h.get_all_by_label("Copy").count(), 2);
-    h.get_all_by_label("Copy").last().unwrap().click();
+    assert_eq!(h.get_all_by_label("Copy").count(), 1);
+    h.get_by_label("Copy").click();
     h.step();
     assert_eq!(copied(&h), ["systemctl restart nginx\njournalctl -u nginx -n 20"]);
 }
@@ -265,7 +264,7 @@ fn ctrl_p_toggles_preview_and_keeps_text() {
 fn preview_button_toggles_preview() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("Preview").click();
+    h.get_by_label(super::editor::PREVIEW).click();
     h.run();
     assert!(h.state().preview);
 }
@@ -418,7 +417,8 @@ fn icon_glyphs_are_in_fonts() {
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
     let font = eframe::egui::FontId::proportional(14.0);
-    for icon in ["➕", "✏", "🗑", "★", "•", "×"] {
+    use super::editor::{COPY, FIND, PASTE, PREVIEW, RUN, SAVE};
+    for icon in ["➕", "✏", "🗑", "★", "•", "×", "☰", SAVE, PREVIEW, COPY, PASTE, FIND, RUN] {
         assert!(h.ctx.fonts_mut(|f| f.has_glyphs(&font, icon)), "missing glyph {icon}");
     }
 }
@@ -728,6 +728,8 @@ fn larger_text_changes_only_the_editor_and_is_restored() {
     type_text(&mut h, "# Big title");
     press(&mut h, Modifiers::COMMAND, Key::P);
     let (body, heading, help) = (body_size(&h), heading_height(&h), h.get_by_label("?").rect().height());
+    h.get_by_label(super::editor::TEXT).click();
+    h.run();
     for _ in 0..3 {
         h.get_by_label("A+").click();
         h.run();
@@ -749,13 +751,13 @@ fn choosing_a_font_family_is_saved() {
     let mut h = harness(tmp.path());
     let hack = eframe::egui::FontDefinitions::default().font_data["Hack"].font.as_ref().as_ref().to_vec();
     h.state_mut().set_system_fonts(crate::fonts::SystemFonts::from_data(vec![hack]));
-    h.get_by_label("Font family").click();
+    h.get_by_label(super::editor::TEXT).click();
     h.run();
     h.get_by_label("Hack").click();
     h.run();
     let conf = fs::read_to_string(crate::settings::path(tmp.path())).unwrap();
     assert!(conf.contains("font_family = Hack"), "{conf}");
-    h.get_by_label("Font family").click();
+    h.get_by_label(super::editor::TEXT).click();
     h.run();
     h.get_by_label("Default font").click();
     h.run();
@@ -806,7 +808,7 @@ fn copy_button_copies_editor_selection() {
     for _ in 0..5 {
         press(&mut h, Modifiers::SHIFT, Key::ArrowLeft);
     }
-    click_step(&mut h, "Copy");
+    click_step(&mut h, super::editor::COPY);
     assert_eq!(copied(&h), ["world"]);
 }
 
@@ -815,7 +817,7 @@ fn copy_button_without_selection_copies_note() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     type_text(&mut h, "hello world");
-    click_step(&mut h, "Copy");
+    click_step(&mut h, super::editor::COPY);
     assert_eq!(copied(&h), ["hello world"]);
 }
 
@@ -825,7 +827,7 @@ fn copy_button_in_preview_copies_markdown_note() {
     let mut h = harness(tmp.path());
     type_text(&mut h, "See [docs](https://x.org)");
     press(&mut h, Modifiers::COMMAND, Key::P);
-    click_step(&mut h, "Copy");
+    click_step(&mut h, super::editor::COPY);
     assert_eq!(copied(&h), ["See [docs](https://x.org)"]);
 }
 
@@ -835,7 +837,7 @@ fn paste_button_inserts_clipboard_at_cursor() {
     let mut h = harness(tmp.path());
     type_text(&mut h, "ab");
     press(&mut h, Modifiers::NONE, Key::ArrowLeft);
-    click_step(&mut h, "Paste");
+    click_step(&mut h, super::editor::PASTE);
     let asked = h.output().viewport_output.values().any(|v| {
         v.commands.iter().any(|c| matches!(c, eframe::egui::ViewportCommand::RequestPaste))
     });
@@ -856,7 +858,7 @@ fn editor_context_menu_copies_selection() {
     }
     let at = h.get_by_role(eframe::egui::accesskit::Role::MultilineTextInput).rect().center();
     right_click(&mut h, at);
-    click_step(&mut h, "Copy");
+    click_step(&mut h, super::editor::COPY);
     assert_eq!(copied(&h), ["world"]);
 }
 
@@ -1669,7 +1671,7 @@ fn run_a_command_and_insert_its_output() {
 fn a_running_command_can_be_stopped_and_closing_keeps_the_note() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("Run…").click();
+    h.get_by_label(super::editor::RUN).click();
     h.run();
     type_text(&mut h, "echo hi; sleep 30");
     h.get_by_label("Run").click();
@@ -2693,11 +2695,23 @@ fn outline_toggle_hides_and_shows_the_panel() {
     let mut h = harness(tmp.path());
     with_headings(&mut h);
     assert!(h.query_by_label("Beta").is_some());
-    h.get_by_label("Outline").click();
+    h.get_by_label(super::editor::OUTLINE).click();
     h.run();
     assert!(h.query_by_label("Beta").is_none());
     assert!(!h.state().settings.outline);
-    h.get_by_label("Outline").click();
+    h.get_by_label(super::editor::OUTLINE).click();
     h.run();
     assert!(h.query_by_label("Beta").is_some());
+}
+
+#[test]
+fn editor_toolbar_fits_one_line() {
+    use super::editor::{COPY, FIND, OUTLINE, PASTE, PREVIEW, RUN, SAVE, TEXT};
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    let row = h.get_by_label(SAVE).rect().center().y;
+    for icon in [PREVIEW, COPY, PASTE, FIND, RUN, OUTLINE, TEXT, "?"] {
+        let y = h.get_by_label(icon).rect().center().y;
+        assert!((y - row).abs() < 2.0, "{icon} at {y}, row at {row}");
+    }
 }
