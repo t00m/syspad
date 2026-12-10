@@ -70,7 +70,14 @@ impl egui::Plugin for MarkdownCopy {
 
 /// Draws the note as Markdown. Returns the area it covers, and the task box clicked, if any.
 /// `mark` is the source byte of a match, and whether to scroll to it: its block gets a tint.
-pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64, mark: Option<(usize, bool)>) -> (egui::Rect, Option<usize>) {
+/// `goto` is the source byte of a block to scroll to the top, such as a heading.
+pub(super) fn show(
+    ui: &mut egui::Ui,
+    text: &str,
+    tab: u64,
+    mark: Option<(usize, bool)>,
+    goto: Option<usize>,
+) -> (egui::Rect, Option<usize>) {
     let mut toggled = None;
     let copying = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy | egui::Event::Cut)));
     if copying {
@@ -82,6 +89,7 @@ pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64, mark: Option<(usize,
         ui.set_width(ui.available_width());
         let blocks = parse(text);
         let marked = mark.and_then(|(byte, _)| block_at(&blocks, byte));
+        let target = goto.and_then(|byte| block_at(&blocks, byte));
         for (i, (block, range)) in blocks.into_iter().enumerate() {
             let top = ui.cursor().top();
             match block {
@@ -145,6 +153,10 @@ pub(super) fn show(ui: &mut egui::Ui, text: &str, tab: u64, mark: Option<(usize,
                     ui.separator();
                 }
                 Block::Properties(pairs) => properties(ui, &pairs, tab, marked == Some(i)),
+            }
+            if target == Some(i) {
+                let rect = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.min_rect().bottom());
+                ui.scroll_to_rect(rect, Some(egui::Align::Min));
             }
             if marked == Some(i) {
                 let rect = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.min_rect().bottom());
@@ -251,7 +263,7 @@ mod tests {
     fn front_matter_is_a_closed_properties_section() {
         let text = "---\nAuthor: Tomás\nStatus: Completed\n---\n# Title\n".to_string();
         let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(700.0, 400.0)).build_ui(move |ui| {
-            super::show(ui, &text, 1, None);
+            super::show(ui, &text, 1, None, None);
         });
         h.run();
         assert!(h.query_by_label("Properties (2)").is_some());
@@ -266,7 +278,7 @@ mod tests {
         let text = "---\nAuthor: Tomás\nStatus: Completed\n---\n# Title\n".to_string();
         let at = text.find("Completed").unwrap();
         let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(700.0, 400.0)).build_ui(move |ui| {
-            super::show(ui, &text, 1, Some((at, false)));
+            super::show(ui, &text, 1, Some((at, false)), None);
         });
         h.run();
         assert!(labels(&h).iter().any(|l| l == "Completed"), "{:?}", labels(&h));
@@ -278,7 +290,7 @@ mod tests {
         let lines: String = (1..=12).map(|n| format!("line {n}\n")).collect();
         let text = format!("```console\n{lines}```\n\nAfter the block.\n");
         let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(700.0, 900.0)).build_ui(move |ui| {
-            super::show(ui, &text, 1, None);
+            super::show(ui, &text, 1, None, None);
         });
         h.run();
         let rect = |start: &str| {

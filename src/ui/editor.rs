@@ -10,6 +10,15 @@ const EDITOR_ID: &str = "note-editor";
 const STAMP_FORMAT: &str = "%Y%m%d %H:%M:%S";
 /// The picker and its list keep this width whatever they hold.
 const PICKER_WIDTH: f32 = 130.0;
+// Toolbar icons. Each has a hover text with its name and shortcut.
+pub(super) const SAVE: &str = "💾";
+pub(super) const PREVIEW: &str = "🖹";
+pub(super) const COPY: &str = "🗐";
+pub(super) const PASTE: &str = "🗊";
+pub(super) const FIND: &str = "🔍";
+pub(super) const RUN: &str = "▶";
+pub(super) const OUTLINE: &str = "TOC";
+pub(super) const TEXT: &str = "Aa";
 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     super::tabs::show(app, ui);
@@ -29,26 +38,26 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         ui.allocate_ui_with_layout(egui::vec2(left_width, 0.0), left, |ui| {
             ui.label("Project:");
             picker(app, ui);
-            if ui.button("Save").clicked() {
+            if ui.button(SAVE).on_hover_text("Save (Ctrl+S)").clicked() {
                 app.save();
             }
-            ui.toggle_value(&mut app.preview, "Preview");
-            let (done, total) = crate::markdown::task_count(&app.session.text);
-            if total > 0 {
-                ui.label(format!("{done}/{total} done")).on_hover_text("Ticked boxes of the task list");
-            }
-            if ui.button("Copy").on_hover_text("Copy the selection, or the whole note").clicked() {
+            ui.toggle_value(&mut app.preview, PREVIEW).on_hover_text("Preview (Ctrl+P)");
+            if ui.button(COPY).on_hover_text("Copy the selection, or the whole note").clicked() {
                 copy(app, &ctx);
             }
-            let paste_button = egui::Button::new("Paste");
+            let paste_button = egui::Button::new(PASTE);
             if ui.add_enabled(!app.preview, paste_button).on_hover_text("Paste at the cursor").clicked() {
                 paste(app, &ctx);
             }
-            if ui.button("🔍").on_hover_text("Find in this note (Ctrl+G)").clicked() {
+            if ui.button(FIND).on_hover_text("Find in this note (Ctrl+G)").clicked() {
                 app.open_find();
             }
-            if ui.button("Run…").on_hover_text("Run a command and insert its output (Ctrl+R)").clicked() {
+            if ui.button(RUN).on_hover_text("Run a command and insert its output (Ctrl+R)").clicked() {
                 app.open_command();
+            }
+            let (done, total) = crate::markdown::task_count(&app.session.text);
+            if total > 0 {
+                ui.label(format!("{done}/{total} done")).on_hover_text("Ticked boxes of the task list");
             }
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
@@ -56,12 +65,12 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             if ui.button("?").on_hover_text("Help").clicked() {
                 app.show_help = true;
             }
-            font_family(app, ui);
-            if ui.button("A+").on_hover_text("Larger text").clicked() {
-                app.change_font_size(1.0);
-            }
-            if ui.button("A-").on_hover_text("Smaller text").clicked() {
-                app.change_font_size(-1.0);
+            // Stays open on A- and A+, so the size can change in several steps.
+            let stay = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+            let menu = egui::containers::menu::MenuButton::new(TEXT).config(stay);
+            menu.ui(ui, |ui| text_menu(app, ui)).0.on_hover_text("Text size and font");
+            if ui.toggle_value(&mut app.settings.outline, OUTLINE).on_hover_text("Outline: headings of the note").changed() {
+                app.save_settings();
             }
             let used = start - ui.cursor().right();
             ui.data_mut(|d| d.insert_temp(right_id, used));
@@ -69,6 +78,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     });
     ui.separator();
     super::find::show(app, ui);
+    outline(app, ui);
     // Font size and family apply to this area only.
     if ui.ctx().cumulative_pass_nr() > app.fonts_pass && app.style_ready {
         crate::fonts::editor_style(ui.style_mut(), app.settings.font_size);
@@ -76,7 +86,8 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     if app.preview {
         let scroll = std::mem::take(&mut app.find.scroll);
         let mark = app.find.current.as_ref().map(|c| (byte_at(&app.session.text, c.start), scroll));
-        let (rect, toggled) = super::preview::show(ui, &app.session.text, app.tabs[app.active].editor, mark);
+        let goto = app.goto.take();
+        let (rect, toggled) = super::preview::show(ui, &app.session.text, app.tabs[app.active].editor, mark, goto);
         if let Some(at) = toggled
             && crate::markdown::toggle_task(&mut app.session.text, at)
         {
@@ -90,6 +101,12 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     // egui keeps undo texts for each text box; drop those of closed notes.
     for id in app.dead_editors.drain(..) {
         egui::text_edit::TextEditState::default().store(ui.ctx(), text_box_id(id));
+    }
+    // A heading picked in the outline: the cursor goes to its start, and the view scrolls to it.
+    let goto = app.goto.take().map(|at| app.session.text.get(..at).map_or(0, |t| t.chars().count()));
+    if let Some(at) = goto {
+        set_cursor(app, ui.ctx(), at);
+        app.focus_editor = true;
     }
     egui::ScrollArea::vertical().id_salt(editor_id).show(ui, |ui| {
         let edit = egui::TextEdit::multiline(&mut app.session.text)
@@ -120,6 +137,10 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         {
             let at = out.galley.pos_from_cursor(egui::text::CCursor::new(m.start));
             ui.scroll_to_rect(at.translate(out.galley_pos.to_vec2()), Some(egui::Align::Center));
+        }
+        if let Some(at) = goto {
+            let pos = out.galley.pos_from_cursor(egui::text::CCursor::new(at));
+            ui.scroll_to_rect(pos.translate(out.galley_pos.to_vec2()), Some(egui::Align::Min));
         }
         if let Some(state) = app.kept_cursor.clone() {
             state.store(ui.ctx(), editor_id);
@@ -164,6 +185,35 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     });
     if std::mem::take(&mut app.focus_editor) {
         ui.memory_mut(|m| m.request_focus(editor_id));
+    }
+}
+
+/// Collapsible panel at the right with the headings of the note. A click goes to the heading.
+fn outline(app: &mut SyspadApp, ui: &mut egui::Ui) {
+    let mut open = app.settings.outline;
+    let panel = egui::Panel::right("outline").resizable(true).default_size(180.0).min_size(100.0);
+    panel.show_collapsible(ui, &mut open, |ui| {
+        let headings = crate::markdown::outline(&app.session.text);
+        egui::ScrollArea::vertical().id_salt("outline").show(ui, |ui| {
+            if headings.is_empty() {
+                ui.weak("No headings");
+            }
+            for (level, text, at) in headings {
+                ui.horizontal(|ui| {
+                    ui.add_space(f32::from(level.saturating_sub(1)) * 12.0);
+                    let label = if text.trim().is_empty() { "(empty)" } else { text.as_str() };
+                    let button = egui::Button::new(label).frame(false).truncate();
+                    if ui.add(button).on_hover_text(&text).clicked() {
+                        app.goto = Some(at);
+                    }
+                });
+            }
+        });
+    });
+    // Dragging the edge can close or open it too.
+    if open != app.settings.outline {
+        app.settings.outline = open;
+        app.save_settings();
     }
 }
 
@@ -366,28 +416,35 @@ fn picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
 const DEFAULT_FONT: &str = "Default font";
 
 /// Font family list. System fonts are scanned when it first opens.
-fn font_family(app: &mut SyspadApp, ui: &mut egui::Ui) {
+/// Menu with the text size and the font of the editor and preview.
+fn text_menu(app: &mut SyspadApp, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        if ui.button("A-").on_hover_text("Smaller text").clicked() {
+            app.change_font_size(-1.0);
+        }
+        ui.label(format!("{} pt", app.settings.font_size));
+        if ui.button("A+").on_hover_text("Larger text").clicked() {
+            app.change_font_size(1.0);
+        }
+    });
+    ui.separator();
     let current = app.settings.font_family.clone();
     let mut chosen = None;
-    egui::ComboBox::from_id_salt("font-family")
-        .selected_text(current.as_deref().unwrap_or(DEFAULT_FONT))
-        .height(400.0)
-        .width(110.0)
-        .truncate()
-        .show_ui(ui, |ui| {
-            if ui.selectable_label(current.is_none(), DEFAULT_FONT).clicked() {
-                chosen = Some(None);
+    egui::ScrollArea::vertical().id_salt("font-family").max_height(300.0).show(ui, |ui| {
+        if ui.selectable_label(current.is_none(), DEFAULT_FONT).clicked() {
+            chosen = Some(None);
+        }
+        for name in app.font_families() {
+            if ui.selectable_label(current.as_ref() == Some(name), name).clicked() {
+                chosen = Some(Some(name.clone()));
             }
-            for name in app.font_families() {
-                if ui.selectable_label(current.as_ref() == Some(name), name).clicked() {
-                    chosen = Some(Some(name.clone()));
-                }
-            }
-        })
-        .response
-        .on_hover_text("Font family");
-    if let Some(family) = chosen.filter(|f| *f != current) {
-        let ctx = ui.ctx().clone();
-        app.set_font_family(family, &ctx);
+        }
+    });
+    if let Some(family) = chosen {
+        if family != current {
+            let ctx = ui.ctx().clone();
+            app.set_font_family(family, &ctx);
+        }
+        ui.close();
     }
 }

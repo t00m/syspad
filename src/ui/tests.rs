@@ -221,9 +221,8 @@ fn code_blocks_have_a_copy_button() {
     h.state_mut().session.text = "Restart:\n\n```bash\nsystemctl restart nginx\njournalctl -u nginx -n 20\n```\n".into();
     h.run();
     press(&mut h, Modifiers::COMMAND, Key::P);
-    // The toolbar has a Copy button too; the one of the code block comes last.
-    assert_eq!(h.get_all_by_label("Copy").count(), 2);
-    h.get_all_by_label("Copy").last().unwrap().click();
+    assert_eq!(h.get_all_by_label("Copy").count(), 1);
+    h.get_by_label("Copy").click();
     h.step();
     assert_eq!(copied(&h), ["systemctl restart nginx\njournalctl -u nginx -n 20"]);
 }
@@ -250,14 +249,14 @@ fn ctrl_p_toggles_preview_and_keeps_text() {
     h.run();
     press(&mut h, Modifiers::COMMAND, Key::P);
     assert!(h.state().preview);
-    // The tab title and the heading.
-    assert_eq!(h.get_all_by_label("Disk report").count(), 2);
+    // The tab title, the outline entry and the heading.
+    assert_eq!(h.get_all_by_label("Disk report").count(), 3);
     h.get_by_label("df -h");
     h.get_by_label_contains("du -sh /var");
     press(&mut h, Modifiers::COMMAND, Key::P);
     assert!(!h.state().preview);
-    // Only the tab title is left.
-    assert_eq!(h.get_all_by_label("Disk report").count(), 1);
+    // The tab title and the outline entry are left.
+    assert_eq!(h.get_all_by_label("Disk report").count(), 2);
     assert_eq!(h.state().session.text, text);
 }
 
@@ -265,7 +264,7 @@ fn ctrl_p_toggles_preview_and_keeps_text() {
 fn preview_button_toggles_preview() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("Preview").click();
+    h.get_by_label(super::editor::PREVIEW).click();
     h.run();
     assert!(h.state().preview);
 }
@@ -418,7 +417,8 @@ fn icon_glyphs_are_in_fonts() {
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
     let font = eframe::egui::FontId::proportional(14.0);
-    for icon in ["➕", "✏", "🗑", "★", "•", "×"] {
+    use super::editor::{COPY, FIND, PASTE, PREVIEW, RUN, SAVE};
+    for icon in ["➕", "✏", "🗑", "★", "•", "×", "☰", SAVE, PREVIEW, COPY, PASTE, FIND, RUN] {
         assert!(h.ctx.fonts_mut(|f| f.has_glyphs(&font, icon)), "missing glyph {icon}");
     }
 }
@@ -728,6 +728,8 @@ fn larger_text_changes_only_the_editor_and_is_restored() {
     type_text(&mut h, "# Big title");
     press(&mut h, Modifiers::COMMAND, Key::P);
     let (body, heading, help) = (body_size(&h), heading_height(&h), h.get_by_label("?").rect().height());
+    h.get_by_label(super::editor::TEXT).click();
+    h.run();
     for _ in 0..3 {
         h.get_by_label("A+").click();
         h.run();
@@ -749,13 +751,13 @@ fn choosing_a_font_family_is_saved() {
     let mut h = harness(tmp.path());
     let hack = eframe::egui::FontDefinitions::default().font_data["Hack"].font.as_ref().as_ref().to_vec();
     h.state_mut().set_system_fonts(crate::fonts::SystemFonts::from_data(vec![hack]));
-    h.get_by_label("Font family").click();
+    h.get_by_label(super::editor::TEXT).click();
     h.run();
     h.get_by_label("Hack").click();
     h.run();
     let conf = fs::read_to_string(crate::settings::path(tmp.path())).unwrap();
     assert!(conf.contains("font_family = Hack"), "{conf}");
-    h.get_by_label("Font family").click();
+    h.get_by_label(super::editor::TEXT).click();
     h.run();
     h.get_by_label("Default font").click();
     h.run();
@@ -806,7 +808,7 @@ fn copy_button_copies_editor_selection() {
     for _ in 0..5 {
         press(&mut h, Modifiers::SHIFT, Key::ArrowLeft);
     }
-    click_step(&mut h, "Copy");
+    click_step(&mut h, super::editor::COPY);
     assert_eq!(copied(&h), ["world"]);
 }
 
@@ -815,7 +817,7 @@ fn copy_button_without_selection_copies_note() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     type_text(&mut h, "hello world");
-    click_step(&mut h, "Copy");
+    click_step(&mut h, super::editor::COPY);
     assert_eq!(copied(&h), ["hello world"]);
 }
 
@@ -825,7 +827,7 @@ fn copy_button_in_preview_copies_markdown_note() {
     let mut h = harness(tmp.path());
     type_text(&mut h, "See [docs](https://x.org)");
     press(&mut h, Modifiers::COMMAND, Key::P);
-    click_step(&mut h, "Copy");
+    click_step(&mut h, super::editor::COPY);
     assert_eq!(copied(&h), ["See [docs](https://x.org)"]);
 }
 
@@ -835,7 +837,7 @@ fn paste_button_inserts_clipboard_at_cursor() {
     let mut h = harness(tmp.path());
     type_text(&mut h, "ab");
     press(&mut h, Modifiers::NONE, Key::ArrowLeft);
-    click_step(&mut h, "Paste");
+    click_step(&mut h, super::editor::PASTE);
     let asked = h.output().viewport_output.values().any(|v| {
         v.commands.iter().any(|c| matches!(c, eframe::egui::ViewportCommand::RequestPaste))
     });
@@ -856,7 +858,7 @@ fn editor_context_menu_copies_selection() {
     }
     let at = h.get_by_role(eframe::egui::accesskit::Role::MultilineTextInput).rect().center();
     right_click(&mut h, at);
-    click_step(&mut h, "Copy");
+    click_step(&mut h, super::editor::COPY);
     assert_eq!(copied(&h), ["world"]);
 }
 
@@ -1035,8 +1037,12 @@ fn sidebar_labels_sit_left_of_their_widgets() {
     let combos: Vec<_> = h.get_all_by_role(Role::ComboBox).map(|n| n.rect()).filter(|r| r.right() < third).collect();
     for label in ["Project:", "Period:"] {
         let l = h.get_all_by_value(label).map(|n| n.rect()).find(|r| r.right() < third).unwrap();
-        let combo = combos.iter().find(|c| c.center().y > l.top() && c.center().y < l.bottom()).unwrap();
-        assert!(l.right() <= combo.left(), "{label}: {l:?} {combo:?}");
+        // The nearest combo on the same row, to the right of the label.
+        let combo = combos
+            .iter()
+            .filter(|c| c.center().y > l.top() && c.center().y < l.bottom() && c.left() >= l.right())
+            .min_by(|a, b| a.left().total_cmp(&b.left()));
+        assert!(combo.is_some_and(|c| c.left() - l.right() < 20.0), "{label}: {l:?} {combo:?}");
     }
 }
 
@@ -1665,7 +1671,7 @@ fn run_a_command_and_insert_its_output() {
 fn a_running_command_can_be_stopped_and_closing_keeps_the_note() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("Run…").click();
+    h.get_by_label(super::editor::RUN).click();
     h.run();
     type_text(&mut h, "echo hi; sleep 30");
     h.get_by_label("Run").click();
@@ -2609,4 +2615,103 @@ fn another_notes_folder_takes_the_lock_along() {
     h.run();
     assert!(matches!(claim(&locks, &two, &Message::Show), Claim::Sent));
     assert!(matches!(claim(&locks, &one, &Message::Show), Claim::First(_)));
+}
+
+#[test]
+fn project_and_period_filters_share_one_row() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let h = harness(tmp.path());
+    let third = h.ctx.content_rect().width() / 3.0;
+    let label = |text: &str| h.get_all_by_value(text).map(|n| n.rect()).find(|r| r.right() < third).unwrap();
+    let (project, period) = (label("Project:"), label("Period:"));
+    assert!((project.center().y - period.center().y).abs() < 2.0, "{project:?} {period:?}");
+    let combo = h.get_by_role_and_label(Role::ComboBox, "Project:").rect();
+    // A gap with a separator keeps the two filters apart.
+    assert!(period.left() - combo.right() > 8.0, "{combo:?} {period:?}");
+}
+
+#[test]
+fn menu_icon_comes_first_in_the_sidebar() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    let menu = h.get_by_label("☰").rect();
+    let notes = h.get_by_label("Notes").rect();
+    assert!(menu.right() <= notes.left(), "{menu:?} {notes:?}");
+    assert!((menu.center().y - notes.center().y).abs() < 2.0);
+}
+
+#[test]
+fn new_note_icon_sits_left_of_the_tabs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    let third = h.ctx.content_rect().width() / 3.0;
+    let new = h.get_by_label("➕").rect();
+    let tab = h.get_all_by_label("New note").next().unwrap().rect();
+    assert!(new.left() > third.min(300.0) - 1.0, "{new:?}");
+    assert!(new.right() <= tab.left(), "{new:?} {tab:?}");
+    assert!((new.center().y - tab.center().y).abs() < 3.0, "{new:?} {tab:?}");
+}
+
+fn with_headings(h: &mut Harness<'_, SyspadApp>) -> String {
+    let filler = "line\n".repeat(80);
+    let text = format!("# Alpha\n\n{filler}\n## Beta\n\nend\n");
+    h.state_mut().session.text = text.clone();
+    h.run();
+    text
+}
+
+#[test]
+fn outline_click_puts_cursor_on_the_heading() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let text = with_headings(&mut h);
+    h.get_by_label("Beta").click();
+    h.run();
+    h.run();
+    let want = text[..text.find("## Beta").unwrap()].chars().count();
+    let ctx = h.ctx.clone();
+    assert_eq!(super::editor::cursor(h.state(), &ctx), want);
+    assert_eq!(h.state().goto, None);
+}
+
+#[test]
+fn outline_works_in_the_preview() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    with_headings(&mut h);
+    h.state_mut().preview = true;
+    h.run();
+    h.get_all_by_label("Beta").next().unwrap().click();
+    h.run();
+    h.run();
+    assert_eq!(h.state().goto, None);
+    assert!(h.state().preview);
+}
+
+#[test]
+fn outline_toggle_hides_and_shows_the_panel() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    with_headings(&mut h);
+    assert!(h.query_by_label("Beta").is_some());
+    h.get_by_label(super::editor::OUTLINE).click();
+    h.run();
+    assert!(h.query_by_label("Beta").is_none());
+    assert!(!h.state().settings.outline);
+    h.get_by_label(super::editor::OUTLINE).click();
+    h.run();
+    assert!(h.query_by_label("Beta").is_some());
+}
+
+#[test]
+fn editor_toolbar_fits_one_line() {
+    use super::editor::{COPY, FIND, OUTLINE, PASTE, PREVIEW, RUN, SAVE, TEXT};
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    let row = h.get_by_label(SAVE).rect().center().y;
+    for icon in [PREVIEW, COPY, PASTE, FIND, RUN, OUTLINE, TEXT, "?"] {
+        let y = h.get_by_label(icon).rect().center().y;
+        assert!((y - row).abs() < 2.0, "{icon} at {y}, row at {row}");
+    }
 }

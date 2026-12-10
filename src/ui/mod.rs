@@ -47,6 +47,8 @@ pub struct SyspadApp {
     index: SearchIndex,
     index_gen: u64,
     show_help: bool,
+    /// Source byte of a heading picked in the outline, to show on the next frame.
+    goto: Option<usize>,
     bookmarks: Bookmarks,
     settings: Settings,
     style_ready: bool,
@@ -132,6 +134,7 @@ impl SyspadApp {
             index: SearchIndex::default(),
             index_gen: 0,
             show_help: false,
+            goto: None,
             bookmarks,
             settings,
             style_ready: false,

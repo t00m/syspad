@@ -1,4 +1,4 @@
-//! Left panel: New button, the Notes view (search, project, period, calendar) and Bookmarks.
+//! Left panel: menu, the Notes view (search, project, period, calendar) and Bookmarks.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -100,20 +100,14 @@ pub(super) enum RowAction {
 }
 
 const TIME_FORMAT: &str = "%Y-%m-%d %H:%M";
+/// Width of the project filter, so both filters fit one row of the default panel.
+const PROJECT_WIDTH: f32 = 90.0;
 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     // Wraps so a narrow panel never grows past its maximum width.
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        if ui.button("➕").on_hover_text("New note").clicked() {
-            app.request(Action::New, &ctx);
-        }
-        ui.selectable_value(&mut app.sidebar.tab, Tab::Notes, "Notes");
-        ui.selectable_value(&mut app.sidebar.tab, Tab::Bookmarks, "Bookmarks");
-        if ui.selectable_value(&mut app.sidebar.tab, Tab::Templates, "Templates").clicked() {
-            app.reload_templates();
-        }
         ui.menu_button("☰", |ui| {
             for (label, kind) in
                 [("Back up…", files::Kind::Backup), ("Restore…", files::Kind::Restore), ("Notes folder…", files::Kind::Folder)]
@@ -131,6 +125,11 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         })
         .response
         .on_hover_text("Backup, restore, notes folder and import");
+        ui.selectable_value(&mut app.sidebar.tab, Tab::Notes, "Notes");
+        ui.selectable_value(&mut app.sidebar.tab, Tab::Bookmarks, "Bookmarks");
+        if ui.selectable_value(&mut app.sidebar.tab, Tab::Templates, "Templates").clicked() {
+            app.reload_templates();
+        }
     });
     ui.separator();
     if app.sidebar.tab == Tab::Templates {
@@ -209,11 +208,12 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
         state.cursor.set_char_range(Some(egui::text::CCursorRange::select_all_str(&s.query)));
         state.store(ui.ctx(), resp.id);
     }
-    // Labels on the left, widgets on the right.
-    egui::Grid::new("filters").num_columns(2).show(ui, |ui| {
+    // Both filters on one row, a separator between them. A narrow panel wraps it.
+    ui.horizontal_wrapped(|ui| {
         let label = ui.label("Project:");
         let current = s.project.clone().unwrap_or_else(|| "All".into());
         egui::ComboBox::from_id_salt("project-filter")
+            .width(PROJECT_WIDTH)
             .selected_text(current)
             .truncate()
             .show_ui(ui, |ui| {
@@ -224,10 +224,11 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
             })
             .response
             .labelled_by(label.id);
-        ui.end_row();
+        ui.add_space(4.0);
+        ui.separator();
+        ui.add_space(4.0);
         let label = ui.label("Period:");
         period_kind_picker(ui, &mut s.period).labelled_by(label.id);
-        ui.end_row();
     });
     period_stepper(ui, &mut s.period);
     if matches!(s.period, Period::Month(..) | Period::Week(..) | Period::Day(_)) {
@@ -266,6 +267,7 @@ fn period_kind_picker(ui: &mut egui::Ui, period: &mut Period) -> egui::Response 
     let kind = period_kind(*period);
     let choices = [Period::All, Period::year_of(day), Period::month_of(day), Period::week_of(day), Period::day_of(day)];
     egui::ComboBox::from_id_salt("period")
+        .width(60.0)
         .selected_text(kind)
         .show_ui(ui, |ui| {
             for choice in choices {
