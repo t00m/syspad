@@ -646,10 +646,12 @@ fn copy_in_preview_gives_markdown_source() {
 }
 
 #[test]
-fn help_button_shows_about_and_closes() {
+fn about_shows_and_closes() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("?").click();
+    h.get_by_label("☰").click();
+    h.run();
+    h.get_by_label("About syspad…").click();
     h.run();
     h.get_by_label_contains("notepad for system administrators");
     h.get_by_label(&format!("Version {}", env!("CARGO_PKG_VERSION")));
@@ -3348,4 +3350,130 @@ fn keep_local_rename_is_committed_later() {
     settle_commit(&mut h, &r, "syspad: rename 20261201_090000-infra.md to 20261201_090000-web.md");
     assert_eq!(r.git().run(&["ls-files"]).unwrap().stdout, "20261201_090000-web.md\n");
     assert_eq!(r.git().run(&["status", "--porcelain", "--", "*.md"]).unwrap().stdout, "");
+}
+
+// Settings window.
+
+fn open_settings(h: &mut Harness<'_, SyspadApp>) {
+    h.get_by_label("☰").click();
+    h.run();
+    h.get_by_label("Settings…").click();
+    h.run();
+}
+
+#[test]
+fn settings_window_saves_a_change_at_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    open_settings(&mut h);
+    h.get_by_label_contains(".syspad.conf, for this notes folder only.");
+    h.get_by_label("Show the headings of the note at the right").click();
+    h.run();
+    assert!(!h.state().settings.outline);
+    assert!(conf(tmp.path()).contains("outline = false"));
+    h.get_by_label("Close").click();
+    h.run();
+    assert!(!h.state().show_settings);
+}
+
+#[test]
+fn settings_restore_defaults_keeps_sync_on() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(crate::settings::path(tmp.path()), "font_size = 20\ngit_sync_interval = 30\ngit_sync = true\noutline = false\n").unwrap();
+    let mut h = harness(tmp.path());
+    open_settings(&mut h);
+    h.get_by_label("Restore defaults").click();
+    h.run();
+    let s = &h.state().settings;
+    assert_eq!((s.font_size, s.git_sync_interval, s.outline, s.git_sync), (13.0, 5, true, true));
+    assert!(conf(tmp.path()).contains("git_sync_interval = 5"));
+}
+
+#[test]
+fn settings_lead_to_the_sync_window() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = git_harness(&r);
+    open_settings(&mut h);
+    h.get_by_label("Off");
+    h.get_by_label("Sync with git…").click();
+    let _ = h.try_run();
+    assert!(!h.state().show_settings);
+    assert!(h.state().sync.window.open);
+}
+
+#[test]
+fn shorter_interval_brings_the_next_sync_closer() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = synced_harness(&r);
+    let before = h.state().settings.clone();
+    h.state_mut().sync.next_sync = 1e9;
+    h.state_mut().settings.git_sync_interval = 1;
+    let ctx = h.ctx.clone();
+    h.state_mut().apply_settings(&before, None, &ctx);
+    let now = ctx.input(|i| i.time);
+    assert!(h.state().sync.next_sync <= now + 60.0);
+    assert!(conf(&r.notes).contains("git_sync_interval = 1"));
+}
+
+// Help.
+
+#[test]
+fn help_button_opens_the_guide() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label("?").click();
+    h.run();
+    assert!(h.state().help.open);
+    h.get_by_label_contains("Type in the editor. The note is new until you save it.");
+    // The section list jumps to a section.
+    h.get_by_role_and_label(Role::Button, "Quick start");
+    h.get_by_role_and_label(Role::Button, "Sync with git").click();
+    h.run();
+    assert!(h.state().help.open);
+}
+
+#[test]
+fn help_from_the_menu_and_f1() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label("☰").click();
+    h.run();
+    h.get_by_label("Help…").click();
+    h.run();
+    assert!(h.state().help.open);
+    h.state_mut().help.open = false;
+    h.run();
+    press(&mut h, Modifiers::NONE, Key::F1);
+    h.run();
+    assert!(h.state().help.open);
+}
+
+#[test]
+fn help_names_what_the_window_shows() {
+    let help = super::help::HELP;
+    for text in [
+        "☰ > Sync with git…",
+        "Check again",
+        "Connect",
+        "Turn on sync",
+        "Turn off sync",
+        "Sync now",
+        "✔ Synced",
+        "🔄 Syncing…",
+        "⚠ Not synced",
+        "Redact and commit",
+        "Commit anyway",
+        "Keep local",
+        "☰ > Settings…",
+        "Restore defaults",
+        "☰ > Back up…",
+        "☰ > Restore…",
+        "☰ > Notes folder…",
+        "☰ > Import files…",
+    ] {
+        assert!(help.contains(text), "help lacks {text}");
+    }
+    assert!(!help.contains('\u{2014}'), "help has an em dash");
 }

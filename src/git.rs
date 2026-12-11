@@ -466,6 +466,8 @@ pub enum Request {
     /// Commit these files; `file` names them in an error.
     Commit { paths: Vec<String>, message: String, file: String },
     Sync,
+    /// The longest a git command may run from now on.
+    SetTimeout(Duration),
 }
 
 /// What the git thread did.
@@ -612,7 +614,7 @@ fn local_now() -> chrono::NaiveDateTime {
 
 impl Worker {
     /// Starts the thread. `wake` is called after each event, to repaint the window.
-    pub fn start(git: Git, wake: impl Fn() + Send + 'static) -> Worker {
+    pub fn start(mut git: Git, wake: impl Fn() + Send + 'static) -> Worker {
         let (tx, requests) = std::sync::mpsc::channel::<Request>();
         let (events, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -632,6 +634,7 @@ impl Worker {
                 let Some(request) = queue.pop_front() else { continue };
                 match request {
                     Request::Inspect => send(Event::Inspected(git.inspect())),
+                    Request::SetTimeout(timeout) => git.timeout = timeout,
                     Request::Check => send(Event::Checked(git.check())),
                     Request::Connect { url, identity, skip } => {
                         let identity = identity.as_ref().map(|(n, e)| (n.as_str(), e.as_str()));
@@ -1120,6 +1123,17 @@ pub(crate) mod tests {
         assert_eq!(events[1], Event::Committed { file: "x".into(), result: Ok(true) });
         assert_eq!(events[2], Event::Syncing);
         assert!(matches!(events[3], Event::Synced { .. }), "{events:?}");
+    }
+
+    #[test]
+    fn new_timeout_applies_to_the_next_request() {
+        let r = repo();
+        with_upstream(&r);
+        let worker = Worker::start(r.git(), || {});
+        worker.send(Request::SetTimeout(Duration::ZERO));
+        worker.send(Request::Sync);
+        let events = wait_for(&worker, |e| matches!(e, Event::Synced { .. } | Event::NotSynced(_)));
+        assert!(matches!(events.last(), Some(Event::NotSynced(GitError::TimedOut(_)))), "{events:?}");
     }
 
     #[test]

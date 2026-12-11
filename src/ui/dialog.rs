@@ -1,4 +1,4 @@
-//! Modal dialogs: failed save, outside change, delete and help.
+//! Modal dialogs: failed save, outside change, delete and about.
 
 use eframe::egui;
 
@@ -148,8 +148,8 @@ const RELEASES: &str = "https://github.com/t00m/syspad/releases";
 const LICENSE: &str = "https://github.com/t00m/syspad/blob/main/LICENSE";
 
 /// What syspad is, where to get it, who makes it and its license.
-pub(super) fn show_help(app: &mut SyspadApp, ctx: &egui::Context) {
-    if !app.show_help {
+pub(super) fn show_about(app: &mut SyspadApp, ctx: &egui::Context) {
+    if !app.show_about {
         return;
     }
     let mut close = false;
@@ -187,6 +187,6 @@ pub(super) fn show_help(app: &mut SyspadApp, ctx: &egui::Context) {
         });
     });
     if close || modal.should_close() {
-        app.show_help = false;
+        app.show_about = false;
     }
 }
