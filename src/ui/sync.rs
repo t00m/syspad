@@ -242,6 +242,81 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     }
 }
 
+/// What the user picked for a possible secret.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Secret {
+    Redact,
+    Commit,
+    KeepLocal,
+}
+
+impl SyspadApp {
+    fn resolve_secret(&mut self, choice: Secret) {
+        if self.sync.secrets.is_empty() {
+            return;
+        }
+        let held = self.sync.secrets.remove(0);
+        let name = file_name(&held.file).to_string();
+        match choice {
+            Secret::KeepLocal => {
+                self.status = Some(format!("{name} stays on this computer until its next save"));
+                return;
+            }
+            Secret::Redact => {
+                if let Err(e) = self.redact_file(&held.file) {
+                    self.status = Some(format!("Can't redact {name}: {e}"));
+                    return;
+                }
+            }
+            Secret::Commit => {}
+        }
+        self.send(Request::Commit { paths: held.paths, message: held.message, file: name });
+    }
+
+    /// Replaces each secret in the file with `[REDACTED]`, and shows the new text if the note is open.
+    fn redact_file(&mut self, rel: &str) -> Result<(), String> {
+        let path = self.store.dir().join(rel);
+        let text = self.store.load(&path).map_err(|e| e.to_string())?;
+        let (redacted, _) = crate::redact::redact(&text);
+        match self.notes.iter().find(|n| n.path == path).cloned() {
+            Some(meta) => {
+                self.store.save_existing(&meta, &meta.project, &redacted).map_err(|e| e.to_string())?;
+            }
+            None => std::fs::write(&path, redacted).map_err(|e| e.to_string())?,
+        }
+        if self.session.meta.as_ref().is_some_and(|m| m.path == path) {
+            self.reload_active();
+        }
+        self.rescan();
+        Ok(())
+    }
+}
+
+/// Asks what to do with a note that may hold a secret.
+pub(super) fn show_secret(app: &mut SyspadApp, ctx: &egui::Context) {
+    let Some(held) = app.sync.secrets.first() else { return };
+    let name = file_name(&held.file).to_string();
+    let mut choice = None;
+    egui::Modal::new(egui::Id::unique("sync-secret")).show(ctx, |ui| {
+        ui.heading(format!("Possible secret in {name}: not committed"));
+        ui.label("A pushed secret reaches the server and every copy of the repository.");
+        ui.horizontal(|ui| {
+            if ui.button("Redact and commit").on_hover_text("Replace each secret with [REDACTED], then commit").clicked() {
+                choice = Some(Secret::Redact);
+            }
+            if ui.button("Commit anyway").clicked() {
+                choice = Some(Secret::Commit);
+            }
+            if ui.button("Keep local").on_hover_text("Don't commit; ask again at the next save").clicked() {
+                choice = Some(Secret::KeepLocal);
+            }
+        });
+    });
+    if let Some(choice) = choice {
+        app.resolve_secret(choice);
+    }
+}
+
 /// The ☰ menu item.
 pub(super) fn menu_item(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let hover = if app.settings.git_sync { "Sync is on: click to turn it off" } else { "Commit, pull and push the notes with git" };

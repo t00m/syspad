@@ -640,7 +640,8 @@ impl eframe::App for SyspadApp {
             || !self.import_reports.is_empty()
             || self.file_types_result.is_some()
             || self.command.is_some()
-            || self.sync.confirm.is_some();
+            || self.sync.confirm.is_some()
+            || !self.sync.secrets.is_empty();
         if !asking && !dialog {
             self.shortcuts(&ctx);
         }
@@ -667,6 +668,7 @@ impl eframe::App for SyspadApp {
         import::show_file_types(self, &ctx);
         command::show(self, &ctx);
         sync::show(self, &ctx);
+        sync::show_secret(self, &ctx);
         self.poll_import(&ctx);
         self.poll_sync(&ctx);
         self.poll_messages(&ctx);

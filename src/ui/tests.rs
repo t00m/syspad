@@ -3014,3 +3014,73 @@ fn import_is_committed() {
     h.run();
     settle(&mut h, |_| commits(&r).lines().next().is_some_and(|s| s.starts_with("syspad: save ") && s.ends_with("-unknown.md")));
 }
+
+/// Saves a new note with a secret and waits for the prompt. Returns its file name.
+fn save_secret(h: &mut Harness<'_, SyspadApp>) -> String {
+    type_text(h, "password=hunter2");
+    press(h, Modifiers::COMMAND, Key::S);
+    let name = saved_name(h);
+    h.run();
+    h.get_by_label(&format!("Possible secret in {name}: not committed"));
+    name
+}
+
+fn committed_text(r: &TestRepo, name: &str) -> String {
+    r.git().run(&["show", &format!("HEAD:{name}")]).unwrap().stdout
+}
+
+#[test]
+fn secret_blocks_the_commit() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = sync_harness(&r);
+    save_secret(&mut h);
+    for label in ["Redact and commit", "Commit anyway", "Keep local"] {
+        h.get_by_label(label);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    h.run();
+    assert_eq!(commits(&r).lines().next(), Some("first"));
+}
+
+#[test]
+fn redact_and_commit() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = sync_harness(&r);
+    let name = save_secret(&mut h);
+    h.get_by_label("Redact and commit").click();
+    h.run();
+    settle_commit(&mut h, &r, &format!("syspad: save {name}"));
+    assert_eq!(committed_text(&r, &name), "password=[REDACTED]");
+    assert_eq!(h.state().session.text, "password=[REDACTED]");
+    assert!(!h.state().session.is_dirty());
+}
+
+#[test]
+fn commit_anyway() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = sync_harness(&r);
+    let name = save_secret(&mut h);
+    h.get_by_label("Commit anyway").click();
+    h.run();
+    settle_commit(&mut h, &r, &format!("syspad: save {name}"));
+    assert_eq!(committed_text(&r, &name), "password=hunter2");
+}
+
+#[test]
+fn keep_local_asks_again() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = sync_harness(&r);
+    let name = save_secret(&mut h);
+    h.get_by_label("Keep local").click();
+    h.run();
+    assert!(h.query_by_label_contains("Possible secret").is_none());
+    type_text(&mut h, " more");
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    h.run();
+    h.get_by_label(&format!("Possible secret in {name}: not committed"));
+    assert_eq!(commits(&r).lines().next(), Some("first"));
+}
