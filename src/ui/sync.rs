@@ -31,6 +31,8 @@ pub(super) struct SyncState {
     pub(super) checked: bool,
     /// Commits held back because a note may hold a secret, first one asked about.
     pub(super) secrets: Vec<Held>,
+    /// Commits the user kept local; they join the next commit of the same file.
+    pub(super) kept: Vec<Held>,
     /// A sync is asked for or running.
     pub(super) running: bool,
     /// Time of the last good sync, and why the last one failed.
@@ -73,6 +75,16 @@ impl SyspadApp {
     pub(super) fn commit_paths(&mut self, paths: Vec<String>, message: String) {
         if !self.sync_on() {
             return;
+        }
+        let (mut paths, mut message) = (paths, message);
+        // A rename kept local goes in with the next commit of the note, so the old name is not left behind.
+        while let Some(i) = self.sync.kept.iter().position(|k| paths.contains(&k.file)) {
+            let kept = self.sync.kept.remove(i);
+            if paths.len() == 1 && kept.paths.len() > 1 {
+                message = kept.message;
+            }
+            let new: Vec<String> = kept.paths.into_iter().filter(|p| !paths.contains(p)).collect();
+            paths.splice(0..0, new);
         }
         let secret = paths.iter().find(|p| {
             p.ends_with(".md")
@@ -321,6 +333,7 @@ impl SyspadApp {
         let name = file_name(&held.file).to_string();
         match choice {
             Secret::KeepLocal => {
+                self.sync.kept.push(held);
                 self.status = Some(format!("{name} stays on this computer until its next save"));
                 return;
             }

@@ -3209,3 +3209,30 @@ fn sync_state_hides_with_sync_off() {
     assert!(h.query_by_label("Sync now").is_none());
     assert!(h.query_by_label_contains("Synced").is_none());
 }
+
+#[test]
+fn keep_local_rename_is_committed_later() {
+    let r = repo();
+    with_upstream(&r);
+    fs::write(r.notes.join("20261201_090000-infra.md"), "password=hunter2").unwrap();
+    r.git().run(&["commit", "-q", "-am", "secret"]).unwrap();
+    r.git().run(&["push", "-q"]).unwrap();
+    let mut h = sync_harness(&r);
+    at_dec_2026(&mut h);
+    h.get_by_label_contains("password").click();
+    h.run();
+    h.state_mut().picker.input = "web".into();
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    h.run();
+    h.get_by_label("Possible secret in 20261201_090000-web.md: not committed");
+    h.get_by_label("Keep local").click();
+    h.run();
+    type_text(&mut h, " ");
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    h.run();
+    h.get_by_label("Commit anyway").click();
+    h.run();
+    settle_commit(&mut h, &r, "syspad: rename 20261201_090000-infra.md to 20261201_090000-web.md");
+    assert_eq!(r.git().run(&["ls-files"]).unwrap().stdout, "20261201_090000-web.md\n");
+    assert_eq!(r.git().run(&["status", "--porcelain", "--", "*.md"]).unwrap().stdout, "");
+}
