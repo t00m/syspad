@@ -280,6 +280,44 @@ impl Git {
     }
 }
 
+/// Lines syspad needs in `.gitignore`: per-machine settings and deleted notes stay home.
+pub const IGNORE: &[&str] = &[".syspad.conf", ".trash/"];
+/// Lines syspad needs in `.gitattributes`: bookmarks of two machines merge, notes keep LF.
+pub const ATTRIBUTES: &[&str] = &[".bookmarks merge=union", "*.md text eol=lf"];
+
+/// Adds the missing lines to a file, keeping what is in it. True when it changed.
+fn complete(file: &Path, lines: &[&str]) -> io::Result<bool> {
+    let mut text = match std::fs::read_to_string(file) {
+        Ok(t) => t,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
+    let missing: Vec<&str> = lines.iter().copied().filter(|l| !text.lines().any(|t| t.trim() == *l)).collect();
+    if missing.is_empty() {
+        return Ok(false);
+    }
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    for line in missing {
+        text.push_str(line);
+        text.push('\n');
+    }
+    std::fs::write(file, text)?;
+    Ok(true)
+}
+
+impl Git {
+    /// Makes sure `.gitignore` and `.gitattributes` hold syspad's lines, and commits them.
+    pub fn setup(&self) -> Result<(), GitError> {
+        for (name, lines) in [(".gitignore", IGNORE), (".gitattributes", ATTRIBUTES)] {
+            complete(&self.dir.join(name), lines).map_err(|e| GitError::Failed(format!("Can't write {name}: {e}")))?;
+        }
+        self.commit(&[".gitignore".into(), ".gitattributes".into()], "syspad: set up sync")?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -466,6 +504,29 @@ pub(crate) mod tests {
         let file = crate::bookmarks::FILE_NAME.to_string();
         assert_eq!(git.commit(std::slice::from_ref(&file), &update_message(&file)), Ok(true));
         assert_eq!(last_commit(&git), ("syspad: update .bookmarks".into(), vec![file]));
+    }
+
+    #[test]
+    fn repo_files_are_completed() {
+        let r = repo();
+        let git = r.git();
+        std::fs::write(r.notes.join(".gitignore"), "*.bak").unwrap();
+        std::fs::write(r.notes.join(".gitattributes"), "*.md text eol=lf\n").unwrap();
+        git.setup().unwrap();
+        assert_eq!(std::fs::read_to_string(r.notes.join(".gitignore")).unwrap(), "*.bak\n.syspad.conf\n.trash/\n");
+        assert_eq!(std::fs::read_to_string(r.notes.join(".gitattributes")).unwrap(), "*.md text eol=lf\n.bookmarks merge=union\n");
+        let (subject, mut files) = last_commit(&git);
+        files.sort();
+        assert_eq!((subject.as_str(), files), ("syspad: set up sync", vec![".gitattributes".to_string(), ".gitignore".to_string()]));
+        // A second time adds nothing and commits nothing.
+        let head = git.run(&["rev-parse", "HEAD"]).unwrap().stdout;
+        git.setup().unwrap();
+        assert_eq!(git.run(&["rev-parse", "HEAD"]).unwrap().stdout, head);
+        // Settings and the trash are ignored now.
+        std::fs::write(r.notes.join(".syspad.conf"), "font_size = 14\n").unwrap();
+        std::fs::create_dir(r.notes.join(".trash")).unwrap();
+        std::fs::write(r.notes.join(".trash/x.md"), "x").unwrap();
+        assert_eq!(git.run(&["status", "--porcelain"]).unwrap().stdout, "");
     }
 
     #[test]
