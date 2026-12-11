@@ -369,7 +369,7 @@ impl Git {
             if unmerged.is_empty() {
                 return Err(GitError::Failed(first_line(&out, &pull)));
             }
-            synced.conflicts = self.keep_both(&up, &unmerged, now)?;
+            synced.conflicts = self.keep_both(&up, now)?;
         }
         if let Some(before) = &before {
             synced.changed = self.run(&["diff", "--name-only", "--relative", before, "HEAD"]).map(lines)?;
@@ -379,32 +379,71 @@ impl Git {
         Ok(synced)
     }
 
-    /// Takes the conflict apart; done in `sync` with a merge.
-    fn keep_both(&self, _up: &Upstream, unmerged: &[String], _now: chrono::NaiveDateTime) -> Result<Vec<(String, String)>, GitError> {
-        Err(GitError::Stopped(unmerged[0].clone()))
+    /// After an aborted rebase: merges the upstream, keeps the local text of each note with a
+    /// conflict as a new note, and takes the upstream text for the note itself. A conflict in any
+    /// other file aborts the merge and stops the sync.
+    fn keep_both(&self, up: &Upstream, now: chrono::NaiveDateTime) -> Result<Vec<(String, String)>, GitError> {
+        let theirs = format!("refs/remotes/{}/{}", up.remote, up.branch);
+        let merge = ["merge", "-q", "--no-edit", theirs.as_str()];
+        let out = self.output(&merge)?;
+        if out.ok() {
+            return Ok(Vec::new());
+        }
+        let unmerged = self.unmerged()?;
+        let abort = || -> Result<(), GitError> {
+            if self.busy()? == Some("merge") {
+                self.run(&["merge", "--abort"])?;
+            }
+            Ok(())
+        };
+        if unmerged.is_empty() {
+            abort()?;
+            return Err(GitError::Failed(first_line(&out, &merge)));
+        }
+        if let Some(file) = unmerged.iter().find(|f| !is_note(f)) {
+            abort()?;
+            return Err(GitError::Stopped(file.clone()));
+        }
+        let store = crate::store::NoteStore::new(self.dir.clone());
+        let mut kept = Vec::new();
+        for name in &unmerged {
+            let path = self.dir.join(name);
+            // The local side, if this machine did not delete the note.
+            let copy = if self.output(&["checkout", "--ours", "--", name])?.ok() {
+                let text = String::from_utf8_lossy(&std::fs::read(&path).map_err(|e| GitError::Failed(format!("Can't read {name}: {e}")))?).into_owned();
+                let project = crate::naming::parse_filename(name).map(|(_, _, p)| p).unwrap_or_default();
+                let meta = store.save_new(now, &project, &text).map_err(|e| GitError::Failed(format!("Can't save the local text of {name}: {e}")))?;
+                let copy = meta.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                self.run(&["add", "--", &copy])?;
+                copy
+            } else {
+                String::new()
+            };
+            // The upstream side, or its removal.
+            if self.output(&["checkout", "--theirs", "--", name])?.ok() {
+                self.run(&["add", "--", name])?;
+            } else {
+                self.run(&["rm", "-q", "--", name])?;
+            }
+            kept.push((name.clone(), copy));
+        }
+        let names: Vec<&str> = unmerged.iter().map(String::as_str).collect();
+        self.run(&["commit", "-q", "--no-edit", "-m", &keep_both_message(&names.join(", "))])?;
+        Ok(kept)
     }
 
     /// Copies notes the pull removed into `.trash/`, from their text before the pull.
     fn trash_deleted(&self, before: &str) -> Result<Vec<String>, GitError> {
         let deleted = self.run(&["diff", "--name-only", "--relative", "--diff-filter=D", before, "HEAD"]).map(lines)?;
+        let store = crate::store::NoteStore::new(self.dir.clone());
         let mut trashed = Vec::new();
         for name in deleted.into_iter().filter(|n| is_note(n)) {
-            let text = self.run(&["show", &format!("{before}:./{name}")])?.stdout;
-            self.to_trash(&name, &text).map_err(|e| GitError::Failed(format!("Can't put {name} in the trash: {e}")))?;
+            // Back on disk byte for byte, then moved like a local delete.
+            self.run(&["restore", "--source", before, "--worktree", "--", &name])?;
+            store.trash(&self.dir.join(&name)).map_err(|e| GitError::Failed(format!("Can't put {name} in the trash: {e}")))?;
             trashed.push(name);
         }
         Ok(trashed)
-    }
-
-    /// Puts a text in `.trash/` under this name, numbered like a local delete if the name is taken.
-    fn to_trash(&self, name: &str, text: &str) -> io::Result<()> {
-        let tmp = self.dir.join(".trash").join(".syspad-pulled");
-        std::fs::create_dir_all(&tmp)?;
-        let file = tmp.join(name);
-        std::fs::write(&file, text)?;
-        let moved = crate::store::NoteStore::new(self.dir.clone()).trash(&file);
-        let _ = std::fs::remove_dir(&tmp);
-        moved.map(|_| ())
     }
 }
 
@@ -735,6 +774,85 @@ pub(crate) mod tests {
         let bad: Vec<_> = log.iter().filter(|a| destructive(a)).collect();
         assert!(bad.is_empty(), "{bad:?}");
         assert!(destructive(&["push".into(), "--force".into()]) && destructive(&["remote".into(), "add".into()]));
+    }
+
+    /// The same note changed on both clones; the other one pushed first.
+    fn conflict(r: &TestRepo, file: &str) -> PathBuf {
+        let server = with_upstream(r);
+        let other = clone(r, &server, "other");
+        std::fs::write(other.join(file), "remote text\n").unwrap();
+        commit_all(&r.git_in(&other), "remote change");
+        r.git_in(&other).run(&["push", "-q"]).unwrap();
+        std::fs::write(r.notes.join(file), "local text\n").unwrap();
+        commit_all(&r.git(), "local change");
+        server
+    }
+
+    const NOTE: &str = "20261201_090000-infra.md";
+
+    #[test]
+    fn conflict_aborts_rebase() {
+        let r = repo();
+        conflict(&r, NOTE);
+        let git = r.git();
+        git.sync(now()).unwrap();
+        assert_eq!(git.busy(), Ok(None));
+        assert!(git.log.borrow().iter().any(|a| a[..2] == ["rebase".to_string(), "--abort".to_string()]));
+        assert_eq!(git.run(&["status", "--porcelain"]).unwrap().stdout, "");
+    }
+
+    #[test]
+    fn conflict_keeps_both() {
+        let r = repo();
+        let server = conflict(&r, NOTE);
+        let git = r.git();
+        let synced = git.sync(now()).unwrap();
+        let copy = "20261211_120000-infra.md";
+        assert_eq!(synced.conflicts, vec![(NOTE.to_string(), copy.to_string())]);
+        assert_eq!(std::fs::read_to_string(r.notes.join(NOTE)).unwrap(), "remote text\n");
+        assert_eq!(std::fs::read_to_string(r.notes.join(copy)).unwrap(), "local text\n");
+        let server_files = r.git_in(&server).run(&["ls-tree", "--name-only", "main"]).unwrap().stdout;
+        assert_eq!(server_files, format!("{NOTE}\n{copy}\n"));
+        let bad: Vec<_> = git.log.borrow().iter().filter(|a| destructive(a)).cloned().collect();
+        assert!(bad.is_empty(), "{bad:?}");
+    }
+
+    #[test]
+    fn conflict_commit_message() {
+        let r = repo();
+        conflict(&r, NOTE);
+        let git = r.git();
+        git.sync(now()).unwrap();
+        assert_eq!(last_commit(&git).0, format!("syspad: keep both {NOTE}"));
+        assert_eq!(git.run(&["rev-list", "--count", "--merges", "HEAD"]).unwrap().stdout.trim(), "1");
+    }
+
+    #[test]
+    fn deleted_here_changed_there_takes_their_text() {
+        let r = repo();
+        let server = with_upstream(&r);
+        let other = clone(&r, &server, "other");
+        std::fs::write(other.join(NOTE), "remote text\n").unwrap();
+        commit_all(&r.git_in(&other), "remote change");
+        r.git_in(&other).run(&["push", "-q"]).unwrap();
+        let git = r.git();
+        git.run(&["rm", "-q", NOTE]).unwrap();
+        git.run(&["commit", "-q", "-m", "local delete"]).unwrap();
+        let synced = git.sync(now()).unwrap();
+        assert_eq!(synced.conflicts, vec![(NOTE.to_string(), String::new())]);
+        assert_eq!(std::fs::read_to_string(r.notes.join(NOTE)).unwrap(), "remote text\n");
+    }
+
+    #[test]
+    fn conflict_outside_notes_stops() {
+        let r = repo();
+        conflict(&r, ".gitignore");
+        let git = r.git();
+        let err = git.sync(now()).unwrap_err();
+        assert_eq!(err.to_string(), "Sync stopped: resolve the conflict in .gitignore with git");
+        assert_eq!(git.busy(), Ok(None));
+        assert_eq!(last_commit(&git).0, "local change");
+        assert_eq!(std::fs::read_to_string(r.notes.join(".gitignore")).unwrap(), "local text\n");
     }
 
     #[test]
