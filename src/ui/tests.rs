@@ -2867,3 +2867,91 @@ fn new_folder_does_not_take_over_sync() {
     assert!(!h.state().settings.git_sync);
     assert!(h.state().sync.worker.is_none());
 }
+
+/// A window with sync on, after its start-up check.
+fn sync_harness(r: &TestRepo) -> Harness<'static, SyspadApp> {
+    fs::write(crate::settings::path(&r.notes), "git_sync = true\n").unwrap();
+    let mut h = git_harness(r);
+    settle(&mut h, |a| a.sync.inspecting.is_none() && a.sync.worker.is_some());
+    h
+}
+
+fn commits(r: &TestRepo) -> String {
+    r.git().output(&["log", "--format=%s"]).unwrap().stdout
+}
+
+/// Runs frames until the last commit has this subject.
+fn settle_commit(h: &mut Harness<'_, SyspadApp>, r: &TestRepo, expected: &str) {
+    settle(h, |_| commits(r).lines().next() == Some(expected));
+}
+
+fn saved_name(h: &Harness<'_, SyspadApp>) -> String {
+    h.state().session.meta.as_ref().unwrap().path.file_name().unwrap().to_string_lossy().into_owned()
+}
+
+#[test]
+fn sync_off_runs_no_git() {
+    let r = repo();
+    let mut h = git_harness(&r);
+    type_text(&mut h, "df -h");
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    h.run();
+    assert!(h.state().sync.worker.is_none());
+    assert_eq!(commits(&r), "");
+}
+
+#[test]
+fn clean_note_is_checked_and_committed() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = sync_harness(&r);
+    type_text(&mut h, "df -h");
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    let name = saved_name(&h);
+    settle_commit(&mut h, &r, &format!("syspad: save {name}"));
+    assert_eq!(crate::git::tests::last_commit(&r.git()).1, vec![name]);
+}
+
+#[test]
+fn project_change_in_the_window_commits_rename() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = sync_harness(&r);
+    at_dec_2026(&mut h);
+    h.get_by_label_contains("first").click();
+    h.run();
+    h.state_mut().picker.input = "web".into();
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    settle_commit(&mut h, &r, "syspad: rename 20261201_090000-infra.md to 20261201_090000-web.md");
+}
+
+#[test]
+fn trash_in_the_window_commits_removal() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = sync_harness(&r);
+    at_dec_2026(&mut h);
+    row_menu(&mut h, 0, "Move to trash");
+    h.get_by_label("Move to trash").click();
+    h.run();
+    settle_commit(&mut h, &r, "syspad: delete 20261201_090000-infra.md");
+    assert!(r.git().run(&["ls-files"]).unwrap().stdout.is_empty());
+}
+
+#[test]
+fn failed_commit_is_shown() {
+    let r = repo();
+    let git = r.git();
+    git.run(&["config", "--unset", "user.name"]).unwrap();
+    git.run(&["config", "--unset", "user.email"]).unwrap();
+    git.run(&["config", "user.useConfigOnly", "true"]).unwrap();
+    let mut h = sync_harness(&r);
+    type_text(&mut h, "df -h");
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    let name = saved_name(&h);
+    settle(&mut h, |a| a.status.as_deref().is_some_and(|s| s.starts_with("Not committed")));
+    let line = status(&h);
+    assert!(line.starts_with(&format!("Not committed {name}: ")), "{line}");
+    assert!(line.len() > format!("Not committed {name}: ").len());
+    assert_eq!(fs::read_to_string(r.notes.join(&name)).unwrap(), "df -h");
+}

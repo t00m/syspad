@@ -29,9 +29,86 @@ pub(super) struct SyncState {
     pub(super) confirm: Option<String>,
     /// The start-up check of this notes folder is done.
     pub(super) checked: bool,
+    /// Commits held back because a note may hold a secret, first one asked about.
+    pub(super) secrets: Vec<Held>,
+}
+
+/// A commit held back for a possible secret in `file`.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Held {
+    pub(super) paths: Vec<String>,
+    pub(super) message: String,
+    /// Path of the file with the secret, relative to the notes folder.
+    pub(super) file: String,
+}
+
+/// File name of a path relative to the notes folder.
+fn file_name(rel: &str) -> &str {
+    rel.rsplit('/').next().unwrap_or(rel)
 }
 
 impl SyspadApp {
+    /// True while saves are committed: sync is on and not waiting for the user's yes.
+    pub(super) fn sync_on(&self) -> bool {
+        self.settings.git_sync && self.sync.worker.is_some() && self.sync.confirm.is_none() && self.sync.inspecting != Some(Inspecting::TurnOn)
+    }
+
+    /// Path of a file in the notes folder as git takes it: relative, with `/`.
+    pub(super) fn rel(&self, path: &std::path::Path) -> String {
+        let rel = path.strip_prefix(self.store.dir()).unwrap_or(path);
+        rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
+    }
+
+    /// Commits these files with sync on. A note or template that may hold a secret holds the
+    /// commit back and asks the user first.
+    pub(super) fn commit_paths(&mut self, paths: Vec<String>, message: String) {
+        if !self.sync_on() {
+            return;
+        }
+        let secret = paths.iter().find(|p| {
+            p.ends_with(".md")
+                && std::fs::read_to_string(self.store.dir().join(p)).is_ok_and(|text| !crate::redact::find(&text).is_empty())
+        });
+        if let Some(file) = secret.cloned() {
+            self.sync.secrets.retain(|h| h.file != file);
+            self.sync.secrets.push(Held { paths, message, file });
+            return;
+        }
+        let file = paths.last().map(|p| file_name(p).to_string()).unwrap_or_default();
+        self.send(Request::Commit { paths, message, file });
+    }
+
+    /// Commits a saved note, or its rename when the project changed.
+    pub(super) fn commit_saved(&mut self, old: Option<&std::path::Path>, new: &std::path::Path) {
+        let new = self.rel(new);
+        match old.map(|o| self.rel(o)).filter(|o| *o != new) {
+            Some(old) => {
+                let message = crate::git::rename_message(file_name(&old), file_name(&new));
+                self.commit_paths(vec![old, new], message);
+                self.commit_bookmarks();
+            }
+            None => {
+                let message = crate::git::save_message(file_name(&new));
+                self.commit_paths(vec![new], message);
+            }
+        }
+    }
+
+    /// Commits notes moved to the trash.
+    pub(super) fn commit_deleted(&mut self, paths: &[std::path::PathBuf]) {
+        for path in paths {
+            let rel = self.rel(path);
+            let message = crate::git::delete_message(file_name(&rel));
+            self.commit_paths(vec![rel], message);
+        }
+    }
+
+    /// Commits `.bookmarks`; nothing happens when it did not change.
+    pub(super) fn commit_bookmarks(&mut self) {
+        let name = crate::bookmarks::FILE_NAME;
+        self.commit_paths(vec![name.to_string()], crate::git::update_message(name));
+    }
+
     fn start_worker(&mut self, ctx: &egui::Context) {
         let timeout = Duration::from_secs(self.settings.git_timeout.into());
         let git = Git::new(self.store.dir().to_path_buf(), self.git_options.clone(), timeout);
@@ -87,6 +164,7 @@ impl SyspadApp {
         match event {
             Event::Inspected(result) => self.inspected(result),
             Event::SetUp(Err(e)) => self.status = Some(e.to_string()),
+            Event::Committed { file, result: Err(e) } => self.status = Some(format!("Not committed {file}: {e}")),
             _ => {}
         }
     }

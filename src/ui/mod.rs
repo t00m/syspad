@@ -402,6 +402,9 @@ impl SyspadApp {
         {
             self.status = Some(format!("Saved, but couldn't update bookmarks: {e}"));
         }
+        if let Some(new) = &new {
+            self.commit_saved(old.as_deref(), new);
+        }
         if let Some(old) = old.filter(|o| Some(o) != new.as_ref() && o.exists()) {
             self.status = Some(format!("Saved, but couldn't remove {}", old.display()));
         }
@@ -465,6 +468,8 @@ impl SyspadApp {
         if let Err(e) = self.bookmarks.set(moved.iter().map(|(_, p)| p.as_path()), false) {
             errors.push(format!("Can't update bookmarks: {e}"));
         }
+        self.commit_deleted(&moved.iter().map(|(_, p)| p.clone()).collect::<Vec<_>>());
+        self.commit_bookmarks();
         let done = match moved.as_slice() {
             [] => None,
             [(name, _)] if errors.is_empty() => Some(format!("Moved {name} to the trash")),
