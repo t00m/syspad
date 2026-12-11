@@ -447,6 +447,91 @@ impl Git {
     }
 }
 
+/// Work for the git thread.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Request {
+    Inspect,
+    Setup,
+    /// Commit these files; `file` names them in an error.
+    Commit { paths: Vec<String>, message: String, file: String },
+    Sync,
+}
+
+/// What the git thread did.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    Inspected(Result<Repo, GitError>),
+    SetUp(Result<(), GitError>),
+    Committed { file: String, result: Result<bool, GitError> },
+    Syncing,
+    Synced { at: chrono::NaiveDateTime, synced: Synced },
+    NotSynced(GitError),
+}
+
+/// Runs git requests one after the other on its own thread, so the window never waits.
+pub struct Worker {
+    tx: std::sync::mpsc::Sender<Request>,
+    rx: std::sync::mpsc::Receiver<Event>,
+}
+
+fn local_now() -> chrono::NaiveDateTime {
+    use chrono::Timelike;
+    let t = chrono::Local::now().naive_local();
+    t.with_nanosecond(0).unwrap_or(t)
+}
+
+impl Worker {
+    /// Starts the thread. `wake` is called after each event, to repaint the window.
+    pub fn start(git: Git, wake: impl Fn() + Send + 'static) -> Worker {
+        let (tx, requests) = std::sync::mpsc::channel::<Request>();
+        let (events, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let send = |e: Event| {
+                let _ = events.send(e);
+                wake();
+            };
+            let mut queue = std::collections::VecDeque::new();
+            loop {
+                if queue.is_empty() {
+                    match requests.recv() {
+                        Ok(r) => queue.push_back(r),
+                        Err(_) => return,
+                    }
+                }
+                queue.extend(requests.try_iter());
+                let Some(request) = queue.pop_front() else { continue };
+                match request {
+                    Request::Inspect => send(Event::Inspected(git.inspect())),
+                    Request::Setup => send(Event::SetUp(git.setup())),
+                    Request::Commit { paths, message, file } => send(Event::Committed { file, result: git.commit(&paths, &message) }),
+                    Request::Sync => {
+                        // Syncs waiting in the queue are the same sync.
+                        queue.retain(|r| *r != Request::Sync);
+                        send(Event::Syncing);
+                        let at = local_now();
+                        send(match git.sync(at) {
+                            Ok(synced) => Event::Synced { at, synced },
+                            Err(e) => Event::NotSynced(e),
+                        });
+                        // A sync asked for while this one ran is done already.
+                        queue.extend(requests.try_iter().filter(|r| *r != Request::Sync));
+                    }
+                }
+            }
+        });
+        Worker { tx, rx }
+    }
+
+    pub fn send(&self, request: Request) {
+        let _ = self.tx.send(request);
+    }
+
+    /// Events since the last call.
+    pub fn events(&self) -> Vec<Event> {
+        self.rx.try_iter().collect()
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -853,6 +938,53 @@ pub(crate) mod tests {
         assert_eq!(git.busy(), Ok(None));
         assert_eq!(last_commit(&git).0, "local change");
         assert_eq!(std::fs::read_to_string(r.notes.join(".gitignore")).unwrap(), "local text\n");
+    }
+
+    /// Events of the worker until `done` holds for one, at most 30 seconds.
+    pub(crate) fn wait_for(worker: &Worker, done: impl Fn(&Event) -> bool) -> Vec<Event> {
+        let end = Instant::now() + Duration::from_secs(30);
+        let mut all = Vec::new();
+        while !all.iter().any(&done) {
+            assert!(Instant::now() < end, "no such event: {all:?}");
+            all.extend(worker.events());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        all
+    }
+
+    #[test]
+    fn one_sync_at_a_time() {
+        let r = repo();
+        with_upstream(&r);
+        let woke = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let w = woke.clone();
+        let worker = Worker::start(r.git(), move || {
+            w.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        });
+        for _ in 0..3 {
+            worker.send(Request::Sync);
+        }
+        let mut events = wait_for(&worker, |e| matches!(e, Event::Synced { .. }));
+        std::thread::sleep(Duration::from_millis(300));
+        events.extend(worker.events());
+        assert_eq!(events.iter().filter(|e| **e == Event::Syncing).count(), 1, "{events:?}");
+        assert!(woke.load(std::sync::atomic::Ordering::SeqCst) >= 2);
+    }
+
+    #[test]
+    fn requests_run_in_order() {
+        let r = repo();
+        with_upstream(&r);
+        let worker = Worker::start(r.git(), || {});
+        std::fs::write(r.notes.join("20261203_090000-ops.md"), "x").unwrap();
+        worker.send(Request::Inspect);
+        worker.send(Request::Commit { paths: vec!["20261203_090000-ops.md".into()], message: "syspad: save x".into(), file: "x".into() });
+        worker.send(Request::Sync);
+        let events = wait_for(&worker, |e| matches!(e, Event::Synced { .. } | Event::NotSynced(_)));
+        assert!(matches!(&events[0], Event::Inspected(Ok(repo)) if repo.branch == "main"), "{events:?}");
+        assert_eq!(events[1], Event::Committed { file: "x".into(), result: Ok(true) });
+        assert_eq!(events[2], Event::Syncing);
+        assert!(matches!(events[3], Event::Synced { .. }), "{events:?}");
     }
 
     #[test]
