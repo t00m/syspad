@@ -186,7 +186,7 @@ Each new note opens in its own tab; the last one is active. Files that were not 
 
 ## Browse
 
-The left panel starts with the ☰ menu (backup, restore, notes folder, import), then its three views.
+The left panel starts with the ☰ menu (backup, restore, notes folder, import, git sync, settings, help and about), then its three views.
 
 **Notes** lists every note, newest first. Narrow it down with:
 
@@ -272,6 +272,61 @@ Ctrl+G or 🔍 opens the find bar. It also opens when you click a search result.
 
 You can type the paths. The buttons that open a system file dialog need a desktop portal or `zenity` on Linux.
 
+## Sync with git
+
+syspad can keep the notes folder in sync with a git server (GitLab, GitHub, Gitea or a plain SSH host), so the same notes are on your laptop, a jump host and a Windows desktop. It runs the `git` program you have installed. It does not need, or use, any web API.
+
+What you need:
+
+- `git` 2.25 or later on the PATH (the Linux package, or Git for Windows).
+- A **private** repository. Notes often hold passwords and host names, and a push sends them to the server.
+- A login that works without a prompt: an SSH key loaded in `ssh-agent` or Pageant, or a credential helper. syspad runs git with no terminal, so it can't answer a password or host key question. A command that would ask fails, or stops after the timeout.
+
+Choose **☰ > Sync with git…**. The window checks each step and tells you what is missing:
+
+1. **git**: its version, or a link to download it, and **Check again**.
+2. **Server**: if the notes folder is not connected yet, create an empty private repository on your server (on GitHub: New repository, Private, without a README), paste its address and click **Connect**. If git doesn't know your name and email yet, the window asks for them; they are saved in the notes folder's repository only. Connect then:
+   - makes the notes folder a git repository if it is not one, with the remote `origin`;
+   - commits the notes of the folder, except notes with a possible secret, which it asks about one by one;
+   - pushes them if the server is empty, or brings in the notes already on the server (from another computer, for example) and syncs both.
+
+   If the connection fails, the window shows git's error and a hint, for example how to set up an SSH key.
+3. **Sync**: for a folder that already had an upstream, the window shows the server and **Turn on sync**. With sync on, it shows the last sync, **Sync now** and **Turn off sync**.
+
+A notes folder inside another repository is not used as is: Connect makes it a repository of its own. If `.syspad.conf` is already in the repository, run `git rm --cached .syspad.conf` and commit: its font settings belong to one machine.
+
+With sync on:
+
+- Each save, rename, duplicate, import, move to the trash, bookmark change and template change is committed at once, with a message such as `syspad: save 20261210_101500-infra.md`. Only those files go into the commit: anything else you staged stays staged.
+- Before each commit, syspad looks for secrets the same way `syspad --redact` does. If it finds one, it asks: **Redact and commit** replaces each secret with `[REDACTED]` and commits, **Commit anyway** commits the text as it is, **Keep local** leaves the file uncommitted and asks again at its next save.
+- A sync pulls with rebase from the upstream, then pushes the current branch to it. It runs when syspad starts, every 5 minutes, and when you click **Sync now** in the sync window. The status bar shows **✔ Synced 10:42**, **🔄 Syncing…** or **⚠ Not synced**; hover over it for details, click it to open the sync window, which shows git's error and what to do. Local commits are kept when a sync fails.
+- syspad never force-pushes, deletes branches or changes a remote. It adds the remote `origin` only when you connect a folder that has none.
+
+When sync is turned on, syspad adds these lines if they are missing, keeps yours, and commits the files as `syspad: set up sync`:
+
+- `.gitignore`: `.syspad.conf` and `.trash/`
+- `.gitattributes`: `.bookmarks merge=union` (bookmarks of two machines merge) and `*.md text eol=lf`
+
+Conflicts:
+
+- A note changed on two machines is never merged line by line. Your version is saved as a new note in the same project, the file takes the server's version, and both are committed as `syspad: keep both <file>` and pushed. The status line names the new note.
+- A conflict in any other file, a template for example, stops the sync: resolve it with git. syspad doesn't sync a repository that is in the middle of a merge, rebase or cherry-pick.
+- A note that a pull deletes is copied into `.trash/` first.
+- If a pull changes the open note and it has unsaved text, syspad asks what to do, as for any change made outside it.
+
+Timing, in **☰ > Settings…** or in `notes/.syspad.conf`:
+
+```
+git_sync_interval = 5
+git_timeout = 60
+```
+
+`git_sync_interval` is in minutes (1 to 1440), `git_timeout` in seconds (10 to 600). A value out of range uses the default. If you set `GIT_SSH_COMMAND`, `GIT_SSH` or `core.sshCommand` (for example `plink -batch`), syspad keeps it; otherwise it runs SSH with `BatchMode=yes`.
+
+## Help
+
+**☰ > Help…**, **?** in the editor top bar or F1 opens a guide to all of syspad, git sync included, with a list of its sections. It is built into the program from [docs/help.md](docs/help.md). **☰ > About syspad…** shows the version, the website, the author and the license.
+
 ## Tabs
 
 Each note you open gets its own tab above the editor. A note is open only once: click its row again to go to its tab. In the notes list, notes open in a tab have a light tint, and the note of the active tab also has an outline.
@@ -294,9 +349,11 @@ All actions fit on one line. Hover an icon to see its name and shortcut.
 - ▶ runs a command and inserts its output (Ctrl+R). See [Run a command](#run-a-command).
 - **TOC** shows or hides the list of headings at the right of the note. Click a heading to go to it, in the editor or the preview. Drag the panel edge to make it wider, or to close it.
 - **Aa** opens a menu with **A-** and **A+** for the text size, the theme, and a list of all fonts installed on your computer for the editor and preview. **Theme** is **System** (light or dark, as your system), **Light** or **Dark**. **Default font** goes back to the built-in fonts.
-- **?** shows what syspad is, where to get it, who makes it and its license.
+- **?** opens the help (F1).
 
 Text size, theme, font and whether the TOC shows are saved in `notes/.syspad.conf` and used the next time syspad starts.
+
+**☰ > Settings…** shows all the options of `notes/.syspad.conf` in one window: text size, font, TOC, the git sync interval and the git timeout. A change is saved and used at once. **Restore defaults** resets them all, but leaves sync on or off as it is. Sync itself is turned on or off in **☰ > Sync with git…**.
 
 Right click in the editor for Copy, Paste, Insert timestamp, Run command…, Redact secrets and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
 
@@ -343,6 +400,7 @@ Tables show as a grid with a bold header row. A table wider than the preview scr
 | Ctrl+click, Shift+click | Select notes in the list |
 | Esc | Close the find bar, or clear the selection |
 | F5 | Rescan the notes folder |
+| F1 | Help |
 
 ## Build from source
 

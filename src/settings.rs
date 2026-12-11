@@ -6,6 +6,12 @@ pub const FILE_NAME: &str = ".syspad.conf";
 pub const DEFAULT_SIZE: f32 = 13.0;
 pub const MIN_SIZE: f32 = 8.0;
 pub const MAX_SIZE: f32 = 32.0;
+/// Minutes between two git syncs, and the allowed range.
+pub const DEFAULT_SYNC_MINUTES: u32 = 5;
+pub const SYNC_MINUTES: std::ops::RangeInclusive<u32> = 1..=1440;
+/// Seconds a git command may run, and the allowed range.
+pub const DEFAULT_GIT_TIMEOUT: u32 = 60;
+pub const GIT_TIMEOUT: std::ops::RangeInclusive<u32> = 10..=600;
 
 /// Colors of the window: those of the system, or always light or dark.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -33,12 +39,24 @@ pub struct Settings {
     pub font_family: Option<String>,
     /// The outline of headings shows at the right of the note.
     pub outline: bool,
+    /// The notes folder is synced with its git upstream.
+    pub git_sync: bool,
+    pub git_sync_interval: u32,
+    pub git_timeout: u32,
     pub theme: Theme,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { font_size: DEFAULT_SIZE, font_family: None, outline: true, theme: Theme::System }
+        Self {
+            font_size: DEFAULT_SIZE,
+            font_family: None,
+            outline: true,
+            git_sync: false,
+            git_sync_interval: DEFAULT_SYNC_MINUTES,
+            git_timeout: DEFAULT_GIT_TIMEOUT,
+            theme: Theme::System,
+        }
     }
 }
 
@@ -59,6 +77,10 @@ impl Settings {
                 }
                 "font_family" => s.font_family = (!value.is_empty()).then(|| value.to_string()),
                 "outline" => s.outline = value != "false",
+                // Only an explicit true turns sync on: it sends notes to a server.
+                "git_sync" => s.git_sync = value == "true",
+                "git_sync_interval" => s.git_sync_interval = in_range(value, SYNC_MINUTES, DEFAULT_SYNC_MINUTES),
+                "git_timeout" => s.git_timeout = in_range(value, GIT_TIMEOUT, DEFAULT_GIT_TIMEOUT),
                 "theme" => {
                     s.theme = match value {
                         "light" => Theme::Light,
@@ -78,10 +100,13 @@ impl Settings {
         }
         let family = self.font_family.as_deref().unwrap_or("");
         let text = format!(
-            "font_size = {}\nfont_family = {family}\noutline = {}\ntheme = {}\n",
+            "font_size = {}\nfont_family = {family}\noutline = {}\ntheme = {}\ngit_sync = {}\ngit_sync_interval = {}\ngit_timeout = {}\n",
             self.font_size,
             self.outline,
-            self.theme.name()
+            self.theme.name(),
+            self.git_sync,
+            self.git_sync_interval,
+            self.git_timeout
         );
         std::fs::write(file, text)
     }
@@ -90,6 +115,11 @@ impl Settings {
     pub fn step_size(&mut self, delta: f32) {
         self.font_size = (self.font_size + delta).clamp(MIN_SIZE, MAX_SIZE);
     }
+}
+
+/// The number in the value if it is in the range, else the default.
+fn in_range(value: &str, range: std::ops::RangeInclusive<u32>, default: u32) -> u32 {
+    value.parse().ok().filter(|v| range.contains(v)).unwrap_or(default)
 }
 
 pub fn path(notes_dir: &Path) -> PathBuf {
@@ -134,7 +164,7 @@ mod tests {
     fn save_then_load_round_trips() {
         let tmp = tempfile::tempdir().unwrap();
         let file = path(&tmp.path().join("notes"));
-        let s = Settings { font_size: 17.0, font_family: Some("DejaVu Sans Mono".into()), outline: false, theme: Theme::Dark };
+        let s = Settings { font_size: 17.0, font_family: Some("DejaVu Sans Mono".into()), outline: false, ..Settings::default() };
         s.save(&file).unwrap();
         assert_eq!(Settings::load(&file), s);
     }
@@ -144,7 +174,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let file = path(tmp.path());
         std::fs::write(&file, "junk\nfont_size = 99\nfont_family =  \nother = 1\n").unwrap();
-        assert_eq!(Settings::load(&file), Settings { font_size: MAX_SIZE, font_family: None, outline: true, theme: Theme::System });
+        assert_eq!(Settings::load(&file), Settings { font_size: MAX_SIZE, font_family: None, outline: true, ..Settings::default() });
     }
 
     #[test]
@@ -155,6 +185,54 @@ mod tests {
         assert_eq!(Settings::load(&file).font_size, DEFAULT_SIZE);
         std::fs::write(&file, "font_size = inf\n").unwrap();
         assert_eq!(Settings::load(&file).font_size, DEFAULT_SIZE);
+    }
+
+    #[test]
+    fn git_sync_round_trips() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = path(tmp.path());
+        let s = Settings { git_sync: true, git_sync_interval: 15, git_timeout: 120, ..Settings::default() };
+        s.save(&file).unwrap();
+        assert_eq!(Settings::load(&file), s);
+    }
+
+    #[test]
+    fn git_sync_is_off_by_default_and_only_true_turns_it_on() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = path(tmp.path());
+        assert!(!Settings::default().git_sync);
+        std::fs::write(&file, "git_sync = yes\n").unwrap();
+        assert!(!Settings::load(&file).git_sync);
+        std::fs::write(&file, "git_sync = true\n").unwrap();
+        assert!(Settings::load(&file).git_sync);
+    }
+
+    #[test]
+    fn git_timing_is_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = path(tmp.path());
+        std::fs::write(&file, "git_sync_interval = 15\ngit_timeout = 120\n").unwrap();
+        let s = Settings::load(&file);
+        assert_eq!((s.git_sync_interval, s.git_timeout), (15, 120));
+    }
+
+    #[test]
+    fn bad_git_timing_uses_defaults() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = path(tmp.path());
+        let defaults = (DEFAULT_SYNC_MINUTES, DEFAULT_GIT_TIMEOUT);
+        assert_eq!(defaults, (5, 60));
+        for text in ["git_sync_interval = 0\ngit_timeout = soon\n", "git_sync_interval = 1441\ngit_timeout = 9\n", "git_timeout = 601\n"] {
+            std::fs::write(&file, text).unwrap();
+            let s = Settings::load(&file);
+            assert_eq!((s.git_sync_interval, s.git_timeout), defaults, "{text}");
+        }
+        std::fs::write(&file, "git_sync_interval = 1\ngit_timeout = 10\n").unwrap();
+        let s = Settings::load(&file);
+        assert_eq!((s.git_sync_interval, s.git_timeout), (1, 10));
+        std::fs::write(&file, "git_sync_interval = 1440\ngit_timeout = 600\n").unwrap();
+        let s = Settings::load(&file);
+        assert_eq!((s.git_sync_interval, s.git_timeout), (1440, 600));
     }
 
     #[test]
