@@ -293,10 +293,10 @@ All actions fit on one line. Hover an icon to see its name and shortcut.
 - 🔍 finds text in the note (Ctrl+G).
 - ▶ runs a command and inserts its output (Ctrl+R). See [Run a command](#run-a-command).
 - **TOC** shows or hides the list of headings at the right of the note. Click a heading to go to it, in the editor or the preview. Drag the panel edge to make it wider, or to close it.
-- **Aa** opens a menu with **A-** and **A+** for the text size, and a list of all fonts installed on your computer for the editor and preview. **Default font** goes back to the built-in fonts.
+- **Aa** opens a menu with **A-** and **A+** for the text size, the theme, and a list of all fonts installed on your computer for the editor and preview. **Theme** is **System** (light or dark, as your system), **Light** or **Dark**. **Default font** goes back to the built-in fonts.
 - **?** shows what syspad is, where to get it, who makes it and its license.
 
-Text size, font and whether the TOC shows are saved in `notes/.syspad.conf` and used the next time syspad starts.
+Text size, theme, font and whether the TOC shows are saved in `notes/.syspad.conf` and used the next time syspad starts.
 
 Right click in the editor for Copy, Paste, Insert timestamp, Run command…, Redact secrets and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
 

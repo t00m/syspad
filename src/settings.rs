@@ -7,6 +7,25 @@ pub const DEFAULT_SIZE: f32 = 13.0;
 pub const MIN_SIZE: f32 = 8.0;
 pub const MAX_SIZE: f32 = 32.0;
 
+/// Colors of the window: those of the system, or always light or dark.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Theme {
+    pub fn name(self) -> &'static str {
+        match self {
+            Theme::System => "system",
+            Theme::Light => "light",
+            Theme::Dark => "dark",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub font_size: f32,
@@ -14,11 +33,12 @@ pub struct Settings {
     pub font_family: Option<String>,
     /// The outline of headings shows at the right of the note.
     pub outline: bool,
+    pub theme: Theme,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { font_size: DEFAULT_SIZE, font_family: None, outline: true }
+        Self { font_size: DEFAULT_SIZE, font_family: None, outline: true, theme: Theme::System }
     }
 }
 
@@ -39,6 +59,13 @@ impl Settings {
                 }
                 "font_family" => s.font_family = (!value.is_empty()).then(|| value.to_string()),
                 "outline" => s.outline = value != "false",
+                "theme" => {
+                    s.theme = match value {
+                        "light" => Theme::Light,
+                        "dark" => Theme::Dark,
+                        _ => Theme::System,
+                    }
+                }
                 _ => {}
             }
         }
@@ -50,7 +77,13 @@ impl Settings {
             std::fs::create_dir_all(dir)?;
         }
         let family = self.font_family.as_deref().unwrap_or("");
-        std::fs::write(file, format!("font_size = {}\nfont_family = {family}\noutline = {}\n", self.font_size, self.outline))
+        let text = format!(
+            "font_size = {}\nfont_family = {family}\noutline = {}\ntheme = {}\n",
+            self.font_size,
+            self.outline,
+            self.theme.name()
+        );
+        std::fs::write(file, text)
     }
 
     /// Changes the font size by `delta` points, within the limits.
@@ -66,6 +99,20 @@ pub fn path(notes_dir: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn theme_round_trips_and_bad_values_follow_the_system() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = path(tmp.path());
+        for theme in [Theme::System, Theme::Light, Theme::Dark] {
+            let s = Settings { theme, ..Settings::default() };
+            s.save(&file).unwrap();
+            assert_eq!(Settings::load(&file), s);
+        }
+        std::fs::write(&file, "theme = purple\n").unwrap();
+        assert_eq!(Settings::load(&file).theme, Theme::System);
+        assert_eq!(Settings::default().theme, Theme::System);
+    }
 
     #[test]
     fn missing_file_gives_defaults() {
@@ -87,7 +134,7 @@ mod tests {
     fn save_then_load_round_trips() {
         let tmp = tempfile::tempdir().unwrap();
         let file = path(&tmp.path().join("notes"));
-        let s = Settings { font_size: 17.0, font_family: Some("DejaVu Sans Mono".into()), outline: false };
+        let s = Settings { font_size: 17.0, font_family: Some("DejaVu Sans Mono".into()), outline: false, theme: Theme::Dark };
         s.save(&file).unwrap();
         assert_eq!(Settings::load(&file), s);
     }
@@ -97,7 +144,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let file = path(tmp.path());
         std::fs::write(&file, "junk\nfont_size = 99\nfont_family =  \nother = 1\n").unwrap();
-        assert_eq!(Settings::load(&file), Settings { font_size: MAX_SIZE, font_family: None, outline: true });
+        assert_eq!(Settings::load(&file), Settings { font_size: MAX_SIZE, font_family: None, outline: true, theme: Theme::System });
     }
 
     #[test]

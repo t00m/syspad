@@ -319,11 +319,19 @@ impl SyspadApp {
         self.save_settings();
     }
 
-    /// Applies the saved font size and family on the first frame.
+    /// Uses and saves the theme of the window.
+    fn set_theme(&mut self, theme: crate::settings::Theme, ctx: &egui::Context) {
+        ctx.set_theme(theme_preference(theme));
+        self.settings.theme = theme;
+        self.save_settings();
+    }
+
+    /// Applies the saved theme, font size and family on the first frame.
     fn setup_style(&mut self, ctx: &egui::Context) {
         if std::mem::replace(&mut self.style_ready, true) {
             return;
         }
+        ctx.set_theme(theme_preference(self.settings.theme));
         let mut data = None;
         if let Some(family) = self.settings.font_family.clone() {
             self.font_families();
@@ -650,6 +658,14 @@ impl eframe::App for SyspadApp {
         self.poll_import(&ctx);
         self.poll_messages(&ctx);
         self.watch_folder(&ctx);
+    }
+}
+
+fn theme_preference(theme: crate::settings::Theme) -> egui::ThemePreference {
+    match theme {
+        crate::settings::Theme::System => egui::ThemePreference::System,
+        crate::settings::Theme::Light => egui::ThemePreference::Light,
+        crate::settings::Theme::Dark => egui::ThemePreference::Dark,
     }
 }
 
