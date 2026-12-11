@@ -1662,6 +1662,13 @@ fn redact_secrets_from_the_context_menu() {
 
 /// Runs frames until the command dialog has a result, for at most ten seconds.
 #[cfg(unix)]
+/// Presses Enter in the command dialog. The command's thread asks for repaints while it runs, so the
+/// frames may not settle: `wait_command` waits for the end.
+fn enter_command(h: &mut Harness<'_, SyspadApp>) {
+    h.key_press_modifiers(Modifiers::NONE, Key::Enter);
+    let _ = h.try_run();
+}
+
 fn wait_command(h: &mut Harness<'_, SyspadApp>) {
     let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while h.query_by_label("Insert into note").is_none() {
@@ -1680,7 +1687,7 @@ fn run_a_command_and_insert_its_output() {
     wait(&mut h);
     press(&mut h, Modifiers::COMMAND, Key::R);
     type_text(&mut h, "echo used 83%; echo warn >&2; exit 3");
-    press(&mut h, Modifiers::NONE, Key::Enter);
+    enter_command(&mut h);
     wait_command(&mut h);
     h.get_by_label_contains("Ended after");
     h.get_by_label_contains("exit code 3");
@@ -1724,7 +1731,7 @@ fn inserted_output_can_hide_secrets() {
     let mut h = harness(tmp.path());
     press(&mut h, Modifiers::COMMAND, Key::R);
     type_text(&mut h, "echo DB_PASSWORD=hunter2");
-    press(&mut h, Modifiers::NONE, Key::Enter);
+    enter_command(&mut h);
     wait_command(&mut h);
     h.get_by_label("Hide secrets").click();
     h.run();
