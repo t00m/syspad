@@ -767,6 +767,35 @@ fn choosing_a_font_family_is_saved() {
     assert!(conf.contains("font_family = \n"), "{conf}");
 }
 
+fn theme(h: &Harness<'_, SyspadApp>) -> eframe::egui::ThemePreference {
+    h.ctx.options(|o| o.theme_preference)
+}
+
+#[test]
+fn theme_from_the_text_menu_is_used_and_saved() {
+    use eframe::egui::ThemePreference;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    assert_eq!(theme(&h), ThemePreference::System);
+    h.get_by_label(super::editor::TEXT).click();
+    h.run();
+    h.get_by_label("Dark").click();
+    h.run();
+    assert_eq!(theme(&h), ThemePreference::Dark);
+    assert!(fs::read_to_string(crate::settings::path(tmp.path())).unwrap().contains("theme = dark"));
+    h.get_by_label("Light").click();
+    h.run();
+    assert_eq!(theme(&h), ThemePreference::Light);
+}
+
+#[test]
+fn saved_theme_is_used_at_start() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(crate::settings::path(tmp.path()), "theme = light\n").unwrap();
+    let h = harness(tmp.path());
+    assert_eq!(theme(&h), eframe::egui::ThemePreference::Light);
+}
+
 /// Text egui was asked to put on the clipboard in the last step.
 fn copied(h: &Harness<'_, SyspadApp>) -> Vec<String> {
     h.output()

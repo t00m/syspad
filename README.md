@@ -348,10 +348,10 @@ All actions fit on one line. Hover an icon to see its name and shortcut.
 - 🔍 finds text in the note (Ctrl+G).
 - ▶ runs a command and inserts its output (Ctrl+R). See [Run a command](#run-a-command).
 - **TOC** shows or hides the list of headings at the right of the note. Click a heading to go to it, in the editor or the preview. Drag the panel edge to make it wider, or to close it.
-- **Aa** opens a menu with **A-** and **A+** for the text size, and a list of all fonts installed on your computer for the editor and preview. **Default font** goes back to the built-in fonts.
+- **Aa** opens a menu with **A-** and **A+** for the text size, the theme, and a list of all fonts installed on your computer for the editor and preview. **Theme** is **System** (light or dark, as your system), **Light** or **Dark**. **Default font** goes back to the built-in fonts.
 - **?** opens the help (F1).
 
-Text size, font and whether the TOC shows are saved in `notes/.syspad.conf` and used the next time syspad starts.
+Text size, theme, font and whether the TOC shows are saved in `notes/.syspad.conf` and used the next time syspad starts.
 
 **☰ > Settings…** shows all the options of `notes/.syspad.conf` in one window: text size, font, TOC, the git sync interval and the git timeout. A change is saved and used at once. **Restore defaults** resets them all, but leaves sync on or off as it is. Sync itself is turned on or off in **☰ > Sync with git…**.
 

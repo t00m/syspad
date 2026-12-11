@@ -68,7 +68,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             // Stays open on A- and A+, so the size can change in several steps.
             let stay = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
             let menu = egui::containers::menu::MenuButton::new(TEXT).config(stay);
-            menu.ui(ui, |ui| text_menu(app, ui)).0.on_hover_text("Text size and font");
+            menu.ui(ui, |ui| text_menu(app, ui)).0.on_hover_text("Text size, theme and font");
             if ui.toggle_value(&mut app.settings.outline, OUTLINE).on_hover_text("Outline: headings of the note").changed() {
                 app.save_settings();
             }
@@ -425,6 +425,19 @@ fn text_menu(app: &mut SyspadApp, ui: &mut egui::Ui) {
         ui.label(format!("{} pt", app.settings.font_size));
         if ui.button("A+").on_hover_text("Larger text").clicked() {
             app.change_font_size(1.0);
+        }
+    });
+    ui.separator();
+    ui.horizontal(|ui| {
+        use crate::settings::Theme;
+        let mut theme = app.settings.theme;
+        ui.label("Theme");
+        ui.selectable_value(&mut theme, Theme::System, "System").on_hover_text("Light or dark, as your system");
+        ui.selectable_value(&mut theme, Theme::Light, "Light");
+        ui.selectable_value(&mut theme, Theme::Dark, "Dark");
+        if theme != app.settings.theme {
+            let ctx = ui.ctx().clone();
+            app.set_theme(theme, &ctx);
         }
     });
     ui.separator();

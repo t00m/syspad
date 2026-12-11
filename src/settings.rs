@@ -13,6 +13,25 @@ pub const SYNC_MINUTES: std::ops::RangeInclusive<u32> = 1..=1440;
 pub const DEFAULT_GIT_TIMEOUT: u32 = 60;
 pub const GIT_TIMEOUT: std::ops::RangeInclusive<u32> = 10..=600;
 
+/// Colors of the window: those of the system, or always light or dark.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Theme {
+    pub fn name(self) -> &'static str {
+        match self {
+            Theme::System => "system",
+            Theme::Light => "light",
+            Theme::Dark => "dark",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub font_size: f32,
@@ -24,6 +43,7 @@ pub struct Settings {
     pub git_sync: bool,
     pub git_sync_interval: u32,
     pub git_timeout: u32,
+    pub theme: Theme,
 }
 
 impl Default for Settings {
@@ -35,6 +55,7 @@ impl Default for Settings {
             git_sync: false,
             git_sync_interval: DEFAULT_SYNC_MINUTES,
             git_timeout: DEFAULT_GIT_TIMEOUT,
+            theme: Theme::System,
         }
     }
 }
@@ -60,6 +81,13 @@ impl Settings {
                 "git_sync" => s.git_sync = value == "true",
                 "git_sync_interval" => s.git_sync_interval = in_range(value, SYNC_MINUTES, DEFAULT_SYNC_MINUTES),
                 "git_timeout" => s.git_timeout = in_range(value, GIT_TIMEOUT, DEFAULT_GIT_TIMEOUT),
+                "theme" => {
+                    s.theme = match value {
+                        "light" => Theme::Light,
+                        "dark" => Theme::Dark,
+                        _ => Theme::System,
+                    }
+                }
                 _ => {}
             }
         }
@@ -72,8 +100,13 @@ impl Settings {
         }
         let family = self.font_family.as_deref().unwrap_or("");
         let text = format!(
-            "font_size = {}\nfont_family = {family}\noutline = {}\ngit_sync = {}\ngit_sync_interval = {}\ngit_timeout = {}\n",
-            self.font_size, self.outline, self.git_sync, self.git_sync_interval, self.git_timeout
+            "font_size = {}\nfont_family = {family}\noutline = {}\ntheme = {}\ngit_sync = {}\ngit_sync_interval = {}\ngit_timeout = {}\n",
+            self.font_size,
+            self.outline,
+            self.theme.name(),
+            self.git_sync,
+            self.git_sync_interval,
+            self.git_timeout
         );
         std::fs::write(file, text)
     }
@@ -96,6 +129,20 @@ pub fn path(notes_dir: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn theme_round_trips_and_bad_values_follow_the_system() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = path(tmp.path());
+        for theme in [Theme::System, Theme::Light, Theme::Dark] {
+            let s = Settings { theme, ..Settings::default() };
+            s.save(&file).unwrap();
+            assert_eq!(Settings::load(&file), s);
+        }
+        std::fs::write(&file, "theme = purple\n").unwrap();
+        assert_eq!(Settings::load(&file).theme, Theme::System);
+        assert_eq!(Settings::default().theme, Theme::System);
+    }
 
     #[test]
     fn missing_file_gives_defaults() {
