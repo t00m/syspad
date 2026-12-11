@@ -1,0 +1,19 @@
+{
+  "name": "syspad git sync test",
+  "image": "mcr.microsoft.com/devcontainers/rust:1-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/desktop-lite:1": {}
+  },
+  "forwardPorts": [6080],
+  "portsAttributes": {
+    "6080": { "label": "desktop", "onAutoForward": "openBrowser" }
+  },
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y libgl1 libegl1 libgl1-mesa-dri libxkbcommon-x11-0 libxcursor1 libxrandr2 libxi6 fonts-dejavu-core && cargo build",
+  "customizations": {
+    "codespaces": {
+      "repositories": {
+        "t00m/technotes": { "permissions": { "contents": "write" } }
+      }
+    }
+  }
+}
