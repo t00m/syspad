@@ -1660,15 +1660,16 @@ fn redact_secrets_from_the_context_menu() {
     assert_eq!(h.state().status.as_deref(), Some("No secrets found"));
 }
 
-/// Runs frames until the command dialog has a result, for at most ten seconds.
-#[cfg(unix)]
 /// Presses Enter in the command dialog. The command's thread asks for repaints while it runs, so the
 /// frames may not settle: `wait_command` waits for the end.
+#[cfg(unix)]
 fn enter_command(h: &mut Harness<'_, SyspadApp>) {
     h.key_press_modifiers(Modifiers::NONE, Key::Enter);
     let _ = h.try_run();
 }
 
+/// Runs frames until the command dialog has a result, for at most ten seconds.
+#[cfg(unix)]
 fn wait_command(h: &mut Harness<'_, SyspadApp>) {
     let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while h.query_by_label("Insert into note").is_none() {
