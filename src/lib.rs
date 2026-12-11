@@ -17,5 +17,6 @@ pub mod import;
 pub mod instance;
 pub mod redact;
 pub mod run;
+pub mod git;
 #[cfg(windows)]
 pub mod register;
