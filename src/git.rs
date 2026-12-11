@@ -150,8 +150,8 @@ impl Git {
         #[cfg(test)]
         self.log.borrow_mut().push(args.iter().map(|a| a.to_string()).collect());
         let mut job = Job::spawn(self.command(args, batch_ssh), || {}).map_err(|e| match e.kind() {
-            // A missing working folder also gives NotFound.
-            io::ErrorKind::NotFound if !self.dir.is_dir() => GitError::NotRepo(self.dir.clone()),
+            // A missing working folder gives NotFound on Linux and "directory name is invalid" on Windows.
+            _ if !self.dir.is_dir() => GitError::NotRepo(self.dir.clone()),
             io::ErrorKind::NotFound => GitError::Missing,
             _ => GitError::Failed(format!("Can't run git: {e}")),
         })?;
