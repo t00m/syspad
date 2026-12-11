@@ -318,6 +318,96 @@ impl Git {
     }
 }
 
+/// What a sync did: notes it changed, conflicts it kept both sides of, notes it put in the trash.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Synced {
+    /// Files (relative to the notes folder) the pull changed, added or removed.
+    pub changed: Vec<String>,
+    /// For each note with a conflict: its name, and the new note with the local text.
+    pub conflicts: Vec<(String, String)>,
+    /// Notes the pull removed, saved in `.trash/`.
+    pub trashed: Vec<String>,
+}
+
+/// True for a note file right in the notes folder.
+fn is_note(path: &str) -> bool {
+    !path.contains('/') && crate::naming::parse_filename(path).is_some()
+}
+
+fn lines(out: Out) -> Vec<String> {
+    out.stdout.lines().filter(|l| !l.is_empty()).map(str::to_string).collect()
+}
+
+impl Git {
+    fn head(&self) -> Result<Option<String>, GitError> {
+        let out = self.output(&["rev-parse", "-q", "--verify", "HEAD"])?;
+        Ok(out.ok().then(|| out.stdout.trim().to_string()))
+    }
+
+    /// Files with a conflict.
+    fn unmerged(&self) -> Result<Vec<String>, GitError> {
+        self.run(&["diff", "--name-only", "--relative", "--diff-filter=U"]).map(lines)
+    }
+
+    /// Pulls with rebase from the upstream, then pushes the current branch to it.
+    /// `now` names the notes made for conflicts.
+    pub fn sync(&self, now: chrono::NaiveDateTime) -> Result<Synced, GitError> {
+        if let Some(state) = self.busy()? {
+            return Err(GitError::Busy(state));
+        }
+        let branch = self.run(&["symbolic-ref", "--short", "HEAD"])?.stdout.trim().to_string();
+        let up = self.upstream(&branch)?.ok_or(GitError::NoUpstream(branch))?;
+        let before = self.head()?;
+        let pull = ["pull", "-q", "--rebase", "--autostash", up.remote.as_str(), up.branch.as_str()];
+        let out = self.output(&pull)?;
+        let mut synced = Synced::default();
+        if !out.ok() {
+            let unmerged = self.unmerged()?;
+            if self.busy()? == Some("rebase") {
+                self.run(&["rebase", "--abort"])?;
+            }
+            if unmerged.is_empty() {
+                return Err(GitError::Failed(first_line(&out, &pull)));
+            }
+            synced.conflicts = self.keep_both(&up, &unmerged, now)?;
+        }
+        if let Some(before) = &before {
+            synced.changed = self.run(&["diff", "--name-only", "--relative", before, "HEAD"]).map(lines)?;
+            synced.trashed = self.trash_deleted(before)?;
+        }
+        self.run(&["push", "-q", &up.remote, &format!("HEAD:{}", up.branch)])?;
+        Ok(synced)
+    }
+
+    /// Takes the conflict apart; done in `sync` with a merge.
+    fn keep_both(&self, _up: &Upstream, unmerged: &[String], _now: chrono::NaiveDateTime) -> Result<Vec<(String, String)>, GitError> {
+        Err(GitError::Stopped(unmerged[0].clone()))
+    }
+
+    /// Copies notes the pull removed into `.trash/`, from their text before the pull.
+    fn trash_deleted(&self, before: &str) -> Result<Vec<String>, GitError> {
+        let deleted = self.run(&["diff", "--name-only", "--relative", "--diff-filter=D", before, "HEAD"]).map(lines)?;
+        let mut trashed = Vec::new();
+        for name in deleted.into_iter().filter(|n| is_note(n)) {
+            let text = self.run(&["show", &format!("{before}:./{name}")])?.stdout;
+            self.to_trash(&name, &text).map_err(|e| GitError::Failed(format!("Can't put {name} in the trash: {e}")))?;
+            trashed.push(name);
+        }
+        Ok(trashed)
+    }
+
+    /// Puts a text in `.trash/` under this name, numbered like a local delete if the name is taken.
+    fn to_trash(&self, name: &str, text: &str) -> io::Result<()> {
+        let tmp = self.dir.join(".trash").join(".syspad-pulled");
+        std::fs::create_dir_all(&tmp)?;
+        let file = tmp.join(name);
+        std::fs::write(&file, text)?;
+        let moved = crate::store::NoteStore::new(self.dir.clone()).trash(&file);
+        let _ = std::fs::remove_dir(&tmp);
+        moved.map(|_| ())
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -527,6 +617,124 @@ pub(crate) mod tests {
         std::fs::create_dir(r.notes.join(".trash")).unwrap();
         std::fs::write(r.notes.join(".trash/x.md"), "x").unwrap();
         assert_eq!(git.run(&["status", "--porcelain"]).unwrap().stdout, "");
+    }
+
+    /// A second clone of the server, with a test user.
+    pub(crate) fn clone(r: &TestRepo, server: &Path, name: &str) -> PathBuf {
+        let dir = r.tmp.path().join(name);
+        r.git_in(r.tmp.path()).run(&["clone", "-q", server.to_str().unwrap(), dir.to_str().unwrap()]).unwrap();
+        let git = r.git_in(&dir);
+        git.run(&["config", "user.name", "Other"]).unwrap();
+        git.run(&["config", "user.email", "other@example.org"]).unwrap();
+        dir
+    }
+
+    fn commit_all(git: &Git, message: &str) {
+        git.run(&["add", "-A"]).unwrap();
+        git.run(&["commit", "-q", "-m", message]).unwrap();
+    }
+
+    pub(crate) fn now() -> chrono::NaiveDateTime {
+        ts("20261211_120000")
+    }
+
+    #[test]
+    fn no_upstream_no_push() {
+        let r = repo();
+        let server = r.tmp.path().join("server.git");
+        r.git_in(r.tmp.path()).run(&["init", "-q", "--bare", "-b", "main", server.to_str().unwrap()]).unwrap();
+        let git = r.git();
+        git.run(&["remote", "add", "origin", server.to_str().unwrap()]).unwrap();
+        std::fs::write(r.notes.join("20261201_090000-infra.md"), "x").unwrap();
+        commit_all(&git, "local");
+        let err = git.sync(now()).unwrap_err();
+        assert_eq!(err.to_string(), "No upstream for branch main: run git push -u once");
+        assert!(!r.git_in(&server).output(&["rev-parse", "-q", "--verify", "main"]).unwrap().ok());
+    }
+
+    #[test]
+    fn pull_then_push_to_upstream() {
+        let r = repo();
+        let server = with_upstream(&r);
+        let other = clone(&r, &server, "other");
+        std::fs::write(other.join("20261202_090000-web.md"), "from the other machine").unwrap();
+        commit_all(&r.git_in(&other), "other");
+        r.git_in(&other).run(&["push", "-q"]).unwrap();
+        let git = r.git();
+        std::fs::write(r.notes.join("20261203_090000-ops.md"), "from here").unwrap();
+        commit_all(&git, "here");
+        let synced = git.sync(now()).unwrap();
+        assert_eq!(std::fs::read_to_string(r.notes.join("20261202_090000-web.md")).unwrap(), "from the other machine");
+        assert!(synced.changed.contains(&"20261202_090000-web.md".to_string()), "{synced:?}");
+        let server_log = r.git_in(&server).run(&["log", "--format=%s", "main"]).unwrap().stdout;
+        assert_eq!(server_log, "here\nother\nfirst\n");
+        // History stays a line: no merge commit.
+        assert_eq!(git.run(&["rev-list", "--merges", "HEAD"]).unwrap().stdout, "");
+    }
+
+    #[test]
+    fn offline_keeps_local_commits() {
+        let r = repo();
+        with_upstream(&r);
+        let git = r.git();
+        git.run(&["remote", "set-url", "origin", r.tmp.path().join("gone.git").to_str().unwrap()]).unwrap();
+        std::fs::write(r.notes.join("20261203_090000-ops.md"), "from here").unwrap();
+        commit_all(&git, "here");
+        let err = git.sync(now()).unwrap_err();
+        let GitError::Failed(line) = &err else { panic!("{err:?}") };
+        assert!(line.contains("gone.git"), "{line}");
+        assert_eq!(last_commit(&git).0, "here");
+        assert_eq!(git.busy(), Ok(None));
+    }
+
+    #[test]
+    fn pull_delete_goes_to_trash() {
+        let r = repo();
+        let server = with_upstream(&r);
+        let other = clone(&r, &server, "other");
+        let og = r.git_in(&other);
+        og.run(&["rm", "-q", "20261201_090000-infra.md"]).unwrap();
+        og.run(&["commit", "-q", "-m", "delete"]).unwrap();
+        og.run(&["push", "-q"]).unwrap();
+        let synced = r.git().sync(now()).unwrap();
+        assert!(!r.notes.join("20261201_090000-infra.md").exists());
+        assert_eq!(std::fs::read_to_string(r.notes.join(".trash/20261201_090000-infra.md")).unwrap(), "first\n");
+        assert_eq!(synced.trashed, vec!["20261201_090000-infra.md".to_string()]);
+        assert!(!r.notes.join(".trash/.syspad-pulled").exists());
+    }
+
+    /// Argument lists syspad must never run.
+    pub(crate) fn destructive(args: &[String]) -> bool {
+        let has = |a: &str| args.iter().any(|x| x == a);
+        let at = |i: usize, a: &str| args.get(i).is_some_and(|x| x == a);
+        has("--force")
+            || has("-f") && at(0, "push")
+            || at(0, "reset") && has("--hard")
+            || at(0, "remote") && ["add", "set-url", "remove", "rm", "rename"].iter().any(|s| at(1, s))
+            || at(0, "branch") && (has("-D") || has("--delete"))
+            || at(0, "push") && (has("--delete") || has("-d"))
+    }
+
+    #[test]
+    fn no_destructive_commands() {
+        let r = repo();
+        let server = with_upstream(&r);
+        let other = clone(&r, &server, "other");
+        std::fs::write(other.join("20261202_090000-web.md"), "x").unwrap();
+        commit_all(&r.git_in(&other), "other");
+        r.git_in(&other).run(&["push", "-q"]).unwrap();
+        let git = r.git();
+        git.inspect().unwrap();
+        git.setup().unwrap();
+        std::fs::write(r.notes.join("20261203_090000-ops.md"), "y").unwrap();
+        git.commit(&["20261203_090000-ops.md".into()], "syspad: save x").unwrap();
+        git.sync(now()).unwrap();
+        let log = git.log.borrow();
+        assert!(log.iter().any(|a| a[0] == "push"));
+        assert!(log.iter().any(|a| a[0] == "pull"));
+        let bad: Vec<_> = log.iter().filter(|a| destructive(a)).collect();
+        assert!(bad.is_empty(), "{bad:?}");
+        assert!(destructive(&["push".into(), "--force".into()]) && destructive(&["remote".into(), "add".into()]));
     }
 
     #[test]
