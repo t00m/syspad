@@ -150,6 +150,8 @@ impl Git {
         #[cfg(test)]
         self.log.borrow_mut().push(args.iter().map(|a| a.to_string()).collect());
         let mut job = Job::spawn(self.command(args, batch_ssh), || {}).map_err(|e| match e.kind() {
+            // A missing working folder also gives NotFound.
+            io::ErrorKind::NotFound if !self.dir.is_dir() => GitError::NotRepo(self.dir.clone()),
             io::ErrorKind::NotFound => GitError::Missing,
             _ => GitError::Failed(format!("Can't run git: {e}")),
         })?;
@@ -1023,6 +1025,14 @@ pub(crate) mod tests {
         let git = Git::new(r.notes.clone(), Options { program: "syspad-no-such-git".into(), env: vec![] }, Duration::from_secs(5));
         assert_eq!(git.run(&["status"]), Err(GitError::Missing));
         assert_eq!(GitError::Missing.to_string(), "git not found: install git to sync notes");
+    }
+
+    #[test]
+    fn missing_notes_folder_is_not_missing_git() {
+        let r = repo();
+        let dir = r.notes.join("not-created-yet");
+        let git = Git::new(dir.clone(), r.options(), Duration::from_secs(5));
+        assert_eq!(git.inspect(), Err(GitError::NotRepo(dir)));
     }
 
     #[test]
