@@ -2955,3 +2955,62 @@ fn failed_commit_is_shown() {
     assert!(line.len() > format!("Not committed {name}: ").len());
     assert_eq!(fs::read_to_string(r.notes.join(&name)).unwrap(), "df -h");
 }
+
+#[test]
+fn duplicate_is_committed() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = sync_harness(&r);
+    at_dec_2026(&mut h);
+    row_menu(&mut h, 0, "Duplicate");
+    let copy = saved_name(&h);
+    assert_ne!(copy, "20261201_090000-infra.md");
+    settle_commit(&mut h, &r, &format!("syspad: save {copy}"));
+}
+
+#[test]
+fn bookmark_in_the_window_commits_bookmarks() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = sync_harness(&r);
+    at_dec_2026(&mut h);
+    row_menu(&mut h, 0, "Bookmark");
+    settle_commit(&mut h, &r, "syspad: update .bookmarks");
+}
+
+#[test]
+fn template_changes_are_committed() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = sync_harness(&r);
+    h.get_by_label("Templates").click();
+    h.run();
+    h.get_by_label("New template").click();
+    h.run();
+    type_text(&mut h, "Change");
+    h.state_mut().template.as_mut().unwrap().text = "one".into();
+    h.run();
+    h.get_by_label("Save template").click();
+    h.run();
+    settle_commit(&mut h, &r, "syspad: update Change.md");
+    assert_eq!(crate::git::tests::last_commit(&r.git()).1, vec![".template/Change.md".to_string()]);
+    click_nth(&mut h, "🗑", 0);
+    h.get_by_label("Move to trash").click();
+    h.run();
+    settle_commit(&mut h, &r, "syspad: delete Change.md");
+}
+
+#[test]
+fn import_is_committed() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = sync_harness(&r);
+    let file = r.tmp.path().join("report.txt");
+    fs::write(&file, "load average").unwrap();
+    fake_picker(h.state_mut(), Some(vec![file]));
+    h.get_by_label("☰").click();
+    h.run();
+    h.get_by_label("Import files…").click();
+    h.run();
+    settle(&mut h, |_| commits(&r).lines().next().is_some_and(|s| s.starts_with("syspad: save ") && s.ends_with("-unknown.md")));
+}

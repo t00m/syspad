@@ -422,6 +422,7 @@ impl SyspadApp {
         };
         match self.store.save_new(now(), &meta.project, &text) {
             Ok(copy) => {
+                self.commit_saved(None, &copy.path);
                 self.rescan();
                 let copy_name = copy.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 self.open_note(copy);
@@ -435,6 +436,7 @@ impl SyspadApp {
         if let Err(e) = self.bookmarks.toggle(&meta.path) {
             self.status = Some(format!("Can't save bookmarks: {e}"));
         }
+        self.commit_bookmarks();
     }
 
     /// True when the note at this path is in the active tab.
@@ -448,6 +450,7 @@ impl SyspadApp {
         if let Err(e) = self.bookmarks.set(notes.iter().map(|n| n.path.as_path()), on) {
             self.status = Some(format!("Can't save bookmarks: {e}"));
         }
+        self.commit_bookmarks();
     }
 
     /// Moves notes to the trash and closes their tabs. A note that fails doesn't stop the others.

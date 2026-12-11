@@ -103,6 +103,29 @@ impl SyspadApp {
         }
     }
 
+    /// Commits a template saved under `name`, renamed from `old` if given.
+    pub(super) fn commit_template(&mut self, old: Option<&str>, name: &str) {
+        let path = |n: &str| self.rel(&crate::templates::path(self.store.dir(), n));
+        let new = path(name);
+        let mut paths: Vec<String> = old.filter(|o| *o != name).map(path).into_iter().collect();
+        paths.push(new.clone());
+        self.commit_paths(paths, crate::git::update_message(file_name(&new)));
+    }
+
+    /// Commits a template moved to the trash.
+    pub(super) fn commit_template_deleted(&mut self, name: &str) {
+        let rel = self.rel(&crate::templates::path(self.store.dir(), name));
+        let message = crate::git::delete_message(file_name(&rel));
+        self.commit_paths(vec![rel], message);
+    }
+
+    /// Commits notes saved by an import.
+    pub(super) fn commit_imported(&mut self, notes: &[crate::store::NoteMeta]) {
+        for meta in notes {
+            self.commit_saved(None, &meta.path);
+        }
+    }
+
     /// Commits `.bookmarks`; nothing happens when it did not change.
     pub(super) fn commit_bookmarks(&mut self) {
         let name = crate::bookmarks::FILE_NAME;
