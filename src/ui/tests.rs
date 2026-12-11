@@ -2715,3 +2715,155 @@ fn editor_toolbar_fits_one_line() {
         assert!((y - row).abs() < 2.0, "{icon} at {y}, row at {row}");
     }
 }
+
+// Git sync.
+
+use crate::git::tests::{repo, with_upstream, TestRepo};
+
+/// A window on the notes of a test repository, with git isolated from the user's config.
+fn git_harness(r: &TestRepo) -> Harness<'static, SyspadApp> {
+    git_harness_with(r.notes.clone(), r.options())
+}
+
+fn git_harness_with(dir: std::path::PathBuf, options: crate::git::Options) -> Harness<'static, SyspadApp> {
+    let mut h = Harness::builder().with_size(eframe::egui::vec2(1000.0, 700.0)).build_eframe(move |_| {
+        let mut app = SyspadApp::new(dir);
+        app.git_options = options;
+        app
+    });
+    h.run();
+    h
+}
+
+/// Runs frames until `done` holds, at most 30 seconds.
+fn settle(h: &mut Harness<'_, SyspadApp>, done: impl Fn(&SyspadApp) -> bool) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !done(h.state()) {
+        assert!(std::time::Instant::now() < end, "status: {:?}", h.state().status);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        h.run();
+    }
+}
+
+fn menu_sync(h: &mut Harness<'_, SyspadApp>) {
+    h.get_by_label("☰").click();
+    h.run();
+    h.get_by_label("Sync with git…").click();
+    h.run();
+}
+
+fn status(h: &Harness<'_, SyspadApp>) -> String {
+    h.state().status.clone().unwrap_or_default()
+}
+
+fn conf(dir: &Path) -> String {
+    fs::read_to_string(crate::settings::path(dir)).unwrap_or_default()
+}
+
+#[test]
+fn sync_on_asks_with_remote_url() {
+    let r = repo();
+    with_upstream(&r);
+    r.git().run(&["remote", "set-url", "origin", "git@example.org:me/notes.git"]).unwrap();
+    let mut h = git_harness(&r);
+    menu_sync(&mut h);
+    settle(&mut h, |a| a.sync.confirm.is_some());
+    h.run();
+    h.get_by_label("Server: git@example.org:me/notes.git");
+    h.get_by_label(super::sync::PRIVATE);
+    h.get_by_label("Turn on sync");
+    assert!(!h.state().settings.git_sync);
+}
+
+#[test]
+fn sync_on_cancel_keeps_it_off() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = git_harness(&r);
+    menu_sync(&mut h);
+    settle(&mut h, |a| a.sync.confirm.is_some());
+    h.run();
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert!(!h.state().settings.git_sync);
+    assert!(h.state().sync.worker.is_none());
+    assert!(!conf(&r.notes).contains("git_sync = true"));
+}
+
+#[test]
+fn sync_on_after_confirm() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = git_harness(&r);
+    menu_sync(&mut h);
+    settle(&mut h, |a| a.sync.confirm.is_some());
+    h.run();
+    h.get_by_label("Turn on sync").click();
+    h.run();
+    assert!(h.state().settings.git_sync);
+    assert!(conf(&r.notes).contains("git_sync = true"));
+    // Setup wrote and committed the repository files.
+    settle(&mut h, |_| r.git().run(&["log", "--format=%s"]).unwrap().stdout.contains("syspad: set up sync"));
+}
+
+#[test]
+fn sync_off_from_menu() {
+    let r = repo();
+    with_upstream(&r);
+    fs::write(crate::settings::path(&r.notes), "git_sync = true\n").unwrap();
+    let mut h = git_harness(&r);
+    settle(&mut h, |a| a.sync.inspecting.is_none());
+    assert!(h.state().sync.worker.is_some());
+    menu_sync(&mut h);
+    assert!(!h.state().settings.git_sync);
+    assert!(h.state().sync.worker.is_none());
+    assert!(conf(&r.notes).contains("git_sync = false"));
+}
+
+#[test]
+fn missing_git_keeps_sync_off() {
+    let r = repo();
+    let options = crate::git::Options { program: "syspad-no-such-git".into(), env: r.options().env };
+    let mut h = git_harness_with(r.notes.clone(), options);
+    menu_sync(&mut h);
+    settle(&mut h, |a| a.sync.inspecting.is_none());
+    assert_eq!(status(&h), "git not found: install git to sync notes");
+    assert!(!h.state().settings.git_sync);
+    assert!(h.state().sync.confirm.is_none());
+}
+
+#[test]
+fn missing_git_at_start() {
+    let r = repo();
+    fs::write(crate::settings::path(&r.notes), "git_sync = true\n").unwrap();
+    let options = crate::git::Options { program: "syspad-no-such-git".into(), env: r.options().env };
+    let mut h = git_harness_with(r.notes.clone(), options);
+    settle(&mut h, |a| a.sync.inspecting.is_none());
+    assert_eq!(status(&h), "git not found: install git to sync notes");
+    assert!(h.state().sync.worker.is_none());
+}
+
+#[test]
+fn plain_folder_is_refused() {
+    let r = repo();
+    let plain = r.tmp.path().join("plain");
+    fs::create_dir(&plain).unwrap();
+    let mut h = git_harness_with(plain.clone(), r.options());
+    menu_sync(&mut h);
+    settle(&mut h, |a| a.sync.inspecting.is_none());
+    assert_eq!(status(&h), format!("Not a git repository: {}", plain.display()));
+    assert!(!h.state().settings.git_sync);
+}
+
+#[test]
+fn new_folder_does_not_take_over_sync() {
+    let r = repo();
+    with_upstream(&r);
+    fs::write(crate::settings::path(&r.notes), "git_sync = true\n").unwrap();
+    let mut h = git_harness(&r);
+    let other = r.tmp.path().join("elsewhere");
+    h.state_mut().use_folder(other.clone());
+    h.run();
+    assert!(!h.state().settings.git_sync);
+    assert!(h.state().sync.worker.is_none());
+}

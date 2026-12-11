@@ -8,6 +8,7 @@ mod find;
 mod import;
 mod preview;
 mod sidebar;
+mod sync;
 mod tabs;
 mod templates;
 
@@ -106,6 +107,9 @@ pub struct SyspadApp {
     /// Open `Run a command` dialog, and the last command it ran.
     command: Option<command::CommandDialog>,
     last_command: String,
+    /// How git is started; tests isolate it from the user's git config.
+    git_options: crate::git::Options,
+    sync: sync::SyncState,
 }
 
 /// Picker for a project. `unknown` shows as empty, so a name can be typed right away.
@@ -169,6 +173,8 @@ impl SyspadApp {
             messages: None,
             command: None,
             last_command: String::new(),
+            git_options: crate::git::Options::default(),
+            sync: sync::SyncState::default(),
         };
         app.rescan();
         app
@@ -203,14 +209,18 @@ impl SyspadApp {
         }
         self.bookmarks = Bookmarks::load(&dir);
         self.store = NoteStore::new(dir);
+        self.reset_sync();
         self.sidebar = sidebar::SidebarState { tab: self.sidebar.tab, ..Default::default() };
-        // A folder without settings takes over the current ones.
+        // A folder without settings takes over the current ones, but not sync: it needs the user's yes.
         let file = crate::settings::path(self.store.dir());
         if file.exists() {
             self.settings = Settings::load(&file);
             self.style_ready = false;
-        } else if self.settings != Settings::default() {
-            self.save_settings();
+        } else {
+            self.settings.git_sync = false;
+            if self.settings != Settings::default() {
+                self.save_settings();
+            }
         }
         self.rescan();
     }
@@ -621,7 +631,8 @@ impl eframe::App for SyspadApp {
             || self.template_delete.is_some()
             || !self.import_reports.is_empty()
             || self.file_types_result.is_some()
-            || self.command.is_some();
+            || self.command.is_some()
+            || self.sync.confirm.is_some();
         if !asking && !dialog {
             self.shortcuts(&ctx);
         }
@@ -647,7 +658,9 @@ impl eframe::App for SyspadApp {
         import::show(self, &ctx);
         import::show_file_types(self, &ctx);
         command::show(self, &ctx);
+        sync::show(self, &ctx);
         self.poll_import(&ctx);
+        self.poll_sync(&ctx);
         self.poll_messages(&ctx);
         self.watch_folder(&ctx);
     }

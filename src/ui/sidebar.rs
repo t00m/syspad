@@ -122,9 +122,10 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 ui.close();
             }
             super::import::file_types_item(app, ui);
+            super::sync::menu_item(app, ui);
         })
         .response
-        .on_hover_text("Backup, restore, notes folder and import");
+        .on_hover_text("Backup, restore, notes folder, import and git sync");
         ui.selectable_value(&mut app.sidebar.tab, Tab::Notes, "Notes");
         ui.selectable_value(&mut app.sidebar.tab, Tab::Bookmarks, "Bookmarks");
         if ui.selectable_value(&mut app.sidebar.tab, Tab::Templates, "Templates").clicked() {
