@@ -231,6 +231,55 @@ impl Git {
     }
 }
 
+/// Commit message for a new or changed note.
+pub fn save_message(name: &str) -> String {
+    format!("syspad: save {name}")
+}
+
+/// Commit message for a note renamed by a project change.
+pub fn rename_message(old: &str, new: &str) -> String {
+    format!("syspad: rename {old} to {new}")
+}
+
+/// Commit message for a note or template moved to the trash.
+pub fn delete_message(name: &str) -> String {
+    format!("syspad: delete {name}")
+}
+
+/// Commit message for `.bookmarks` or a template.
+pub fn update_message(name: &str) -> String {
+    format!("syspad: update {name}")
+}
+
+/// Commit message for the merge that keeps both sides of a conflict.
+pub fn keep_both_message(name: &str) -> String {
+    format!("syspad: keep both {name}")
+}
+
+impl Git {
+    /// Commits these files (relative to the notes folder) as they are on disk, removals included.
+    /// Only these files go in: what else the user staged stays staged. False when nothing changed.
+    pub fn commit(&self, paths: &[String], message: &str) -> Result<bool, GitError> {
+        let mut keep = Vec::new();
+        for path in paths {
+            let tracked = || self.run(&["ls-files", "--", path]).map(|o| !o.stdout.trim().is_empty());
+            if self.dir.join(path).exists() || tracked()? {
+                keep.push(path.as_str());
+            }
+        }
+        if keep.is_empty() {
+            return Ok(false);
+        }
+        self.run(&[&["add", "-A", "--"], keep.as_slice()].concat())?;
+        let staged = self.output(&[&["diff", "--cached", "--quiet", "--"], keep.as_slice()].concat())?;
+        if staged.ok() {
+            return Ok(false);
+        }
+        self.run(&[&["commit", "-q", "-m", message, "--"], keep.as_slice()].concat())?;
+        Ok(true)
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -337,6 +386,86 @@ pub(crate) mod tests {
         std::fs::create_dir_all(r.notes.join(dir)).unwrap();
         assert_eq!(git.busy(), Ok(Some("rebase")));
         assert_eq!(GitError::Busy("rebase").to_string(), "Repository needs attention: rebase");
+    }
+
+    /// Subject of the last commit, and the files it changed.
+    pub(crate) fn last_commit(git: &Git) -> (String, Vec<String>) {
+        let subject = git.run(&["log", "-1", "--format=%s"]).unwrap().stdout.trim().to_string();
+        let files = git.run(&["show", "--name-only", "--no-renames", "--format=", "HEAD"]).unwrap().stdout;
+        (subject, files.lines().map(str::to_string).collect())
+    }
+
+    fn ts(s: &str) -> chrono::NaiveDateTime {
+        chrono::NaiveDateTime::parse_from_str(s, "%Y%m%d_%H%M%S").unwrap()
+    }
+
+    fn file_name(p: &Path) -> String {
+        p.file_name().unwrap().to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn save_commits_the_note() {
+        let r = repo();
+        let git = r.git();
+        std::fs::write(r.notes.join("other.txt"), "user work").unwrap();
+        git.run(&["add", "other.txt"]).unwrap();
+        let store = crate::store::NoteStore::new(r.notes.clone());
+        let meta = store.save_new(ts("20261210_101500"), "infra", "df -h").unwrap();
+        let name = file_name(&meta.path);
+        assert_eq!(name, "20261210_101500-infra.md");
+        assert_eq!(git.commit(std::slice::from_ref(&name), &save_message(&name)), Ok(true));
+        assert_eq!(last_commit(&git), ("syspad: save 20261210_101500-infra.md".into(), vec![name.clone()]));
+        // The user's staged file is still staged, and saving nothing new commits nothing.
+        assert_eq!(git.run(&["diff", "--cached", "--name-only"]).unwrap().stdout, "other.txt\n");
+        assert_eq!(git.commit(std::slice::from_ref(&name), &save_message(&name)), Ok(false));
+    }
+
+    #[test]
+    fn project_change_commits_rename() {
+        let r = repo();
+        let git = r.git();
+        let store = crate::store::NoteStore::new(r.notes.clone());
+        let meta = store.save_new(ts("20261210_101500"), "infra", "df -h").unwrap();
+        let old = file_name(&meta.path);
+        git.commit(std::slice::from_ref(&old), &save_message(&old)).unwrap();
+        let moved = store.save_existing(&meta, "web", "df -h").unwrap();
+        let new = file_name(&moved.path);
+        assert_eq!(git.commit(&[old.clone(), new.clone()], &rename_message(&old, &new)), Ok(true));
+        let (subject, mut files) = last_commit(&git);
+        files.sort();
+        assert_eq!(subject, "syspad: rename 20261210_101500-infra.md to 20261210_101500-web.md");
+        assert_eq!(files, vec![old, new]);
+    }
+
+    #[test]
+    fn trash_commits_removal() {
+        let r = repo();
+        let git = r.git();
+        let store = crate::store::NoteStore::new(r.notes.clone());
+        let meta = store.save_new(ts("20261210_101500"), "infra", "df -h").unwrap();
+        let name = file_name(&meta.path);
+        git.commit(std::slice::from_ref(&name), &save_message(&name)).unwrap();
+        store.trash(&meta.path).unwrap();
+        assert_eq!(git.commit(std::slice::from_ref(&name), &delete_message(&name)), Ok(true));
+        assert_eq!(last_commit(&git), (format!("syspad: delete {name}"), vec![name.clone()]));
+        assert!(git.run(&["ls-files"]).unwrap().stdout.is_empty());
+        // A note that never reached git leaves nothing to commit.
+        let local = store.save_new(ts("20261210_111500"), "infra", "x").unwrap();
+        store.trash(&local.path).unwrap();
+        assert_eq!(git.commit(&[file_name(&local.path)], "syspad: delete x"), Ok(false));
+    }
+
+    #[test]
+    fn bookmark_commits_bookmarks() {
+        let r = repo();
+        let git = r.git();
+        let store = crate::store::NoteStore::new(r.notes.clone());
+        let meta = store.save_new(ts("20261210_101500"), "infra", "df -h").unwrap();
+        let mut marks = crate::bookmarks::Bookmarks::load(&r.notes);
+        marks.toggle(&meta.path).unwrap();
+        let file = crate::bookmarks::FILE_NAME.to_string();
+        assert_eq!(git.commit(std::slice::from_ref(&file), &update_message(&file)), Ok(true));
+        assert_eq!(last_commit(&git), ("syspad: update .bookmarks".into(), vec![file]));
     }
 
     #[test]
