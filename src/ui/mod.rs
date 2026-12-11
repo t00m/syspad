@@ -640,7 +640,7 @@ impl eframe::App for SyspadApp {
             || !self.import_reports.is_empty()
             || self.file_types_result.is_some()
             || self.command.is_some()
-            || self.sync.confirm.is_some()
+            || self.sync.window.open
             || !self.sync.secrets.is_empty();
         if !asking && !dialog {
             self.shortcuts(&ctx);

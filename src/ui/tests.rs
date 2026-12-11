@@ -2752,7 +2752,8 @@ fn menu_sync(h: &mut Harness<'_, SyspadApp>) {
     h.get_by_label("☰").click();
     h.run();
     h.get_by_label("Sync with git…").click();
-    h.run();
+    // The sync window shows a spinner while git runs.
+    let _ = h.try_run();
 }
 
 fn status(h: &Harness<'_, SyspadApp>) -> String {
@@ -2763,76 +2764,91 @@ fn conf(dir: &Path) -> String {
     fs::read_to_string(crate::settings::path(dir)).unwrap_or_default()
 }
 
+/// Opens the sync window and waits for its check.
+fn sync_window(h: &mut Harness<'_, SyspadApp>) {
+    menu_sync(h);
+    settle(h, |a| a.sync.window.check.is_some());
+    h.run();
+}
+
+fn close_sync_window(h: &mut Harness<'_, SyspadApp>) {
+    h.get_by_label("Close").click();
+    h.run();
+    assert!(!h.state().sync.window.open);
+}
+
 #[test]
-fn sync_on_asks_with_remote_url() {
+fn sync_window_shows_server_before_turning_on() {
     let r = repo();
     with_upstream(&r);
     r.git().run(&["remote", "set-url", "origin", "git@example.org:me/notes.git"]).unwrap();
     let mut h = git_harness(&r);
-    menu_sync(&mut h);
-    settle(&mut h, |a| a.sync.confirm.is_some());
-    h.run();
-    h.get_by_label("Server: git@example.org:me/notes.git");
+    sync_window(&mut h);
+    h.get_by_label_contains("git version");
+    h.get_by_label("Server: git@example.org:me/notes.git, branch main");
+    h.get_by_label("Sync is off");
     h.get_by_label(super::sync::PRIVATE);
     h.get_by_label("Turn on sync");
     assert!(!h.state().settings.git_sync);
 }
 
 #[test]
-fn sync_on_cancel_keeps_it_off() {
+fn sync_window_close_keeps_it_off() {
     let r = repo();
     with_upstream(&r);
     let mut h = git_harness(&r);
-    menu_sync(&mut h);
-    settle(&mut h, |a| a.sync.confirm.is_some());
-    h.run();
-    h.get_by_label("Cancel").click();
-    h.run();
+    sync_window(&mut h);
+    close_sync_window(&mut h);
     assert!(!h.state().settings.git_sync);
-    assert!(h.state().sync.worker.is_none());
     assert!(!conf(&r.notes).contains("git_sync = true"));
+    assert_eq!(commits(&r), "first\n");
 }
 
 #[test]
-fn sync_on_after_confirm() {
+fn sync_on_from_the_window() {
     let r = repo();
     with_upstream(&r);
     let mut h = git_harness(&r);
-    menu_sync(&mut h);
-    settle(&mut h, |a| a.sync.confirm.is_some());
-    h.run();
+    sync_window(&mut h);
     h.get_by_label("Turn on sync").click();
     h.run();
     assert!(h.state().settings.git_sync);
     assert!(conf(&r.notes).contains("git_sync = true"));
+    h.get_by_label("Sync is on");
+    h.get_by_label("Turn off sync");
     // Setup wrote and committed the repository files.
     settle(&mut h, |_| r.git().run(&["log", "--format=%s"]).unwrap().stdout.contains("syspad: set up sync"));
 }
 
 #[test]
-fn sync_off_from_menu() {
+fn sync_off_from_the_window() {
     let r = repo();
     with_upstream(&r);
     fs::write(crate::settings::path(&r.notes), "git_sync = true\n").unwrap();
     let mut h = git_harness(&r);
-    settle(&mut h, |a| a.sync.inspecting.is_none());
+    settle(&mut h, |a| !a.sync.starting);
     assert!(h.state().sync.worker.is_some());
-    menu_sync(&mut h);
+    sync_window(&mut h);
+    h.get_by_label("Turn off sync").click();
+    h.run();
     assert!(!h.state().settings.git_sync);
-    assert!(h.state().sync.worker.is_none());
+    assert!(!h.state().sync_on());
     assert!(conf(&r.notes).contains("git_sync = false"));
+    h.get_by_label("Turn on sync");
 }
 
 #[test]
-fn missing_git_keeps_sync_off() {
+fn missing_git_is_explained() {
     let r = repo();
     let options = crate::git::Options { program: "syspad-no-such-git".into(), env: r.options().env };
     let mut h = git_harness_with(r.notes.clone(), options);
-    menu_sync(&mut h);
-    settle(&mut h, |a| a.sync.inspecting.is_none());
-    assert_eq!(status(&h), "git not found: install git to sync notes");
+    sync_window(&mut h);
+    h.get_by_label("git is not installed");
+    h.get_by_label("https://git-scm.com/downloads");
+    h.get_by_label("Check again").click();
+    h.run();
+    settle(&mut h, |a| a.sync.window.check.is_some());
     assert!(!h.state().settings.git_sync);
-    assert!(h.state().sync.confirm.is_none());
 }
 
 #[test]
@@ -2841,21 +2857,99 @@ fn missing_git_at_start() {
     fs::write(crate::settings::path(&r.notes), "git_sync = true\n").unwrap();
     let options = crate::git::Options { program: "syspad-no-such-git".into(), env: r.options().env };
     let mut h = git_harness_with(r.notes.clone(), options);
-    settle(&mut h, |a| a.sync.inspecting.is_none());
+    settle(&mut h, |a| !a.sync.starting);
     assert_eq!(status(&h), "git not found: install git to sync notes");
     assert!(h.state().sync.worker.is_none());
+    // The status bar leads to the window that says what to do.
+    h.run();
+    h.get_by_label("⚠ Not synced").click();
+    let _ = h.try_run();
+    settle(&mut h, |a| a.sync.window.check.is_some());
+    h.run();
+    h.get_by_label("git is not installed");
+}
+
+/// A window on a folder with one note and no repository, and its sync window open.
+fn plain_harness(r: &TestRepo) -> (Harness<'static, SyspadApp>, std::path::PathBuf) {
+    let dir = crate::git::tests::plain(r);
+    let mut h = git_harness_with(dir.clone(), r.options());
+    sync_window(&mut h);
+    h.get_by_label("The notes folder is not connected to a server yet");
+    (h, dir)
+}
+
+fn connect(h: &mut Harness<'_, SyspadApp>, url: &str) {
+    let w = &mut h.state_mut().sync.window;
+    w.url = url.into();
+    w.name = "Test".into();
+    w.email = "test@example.org".into();
+    h.run();
+    h.get_by_label("Connect").click();
+    let _ = h.try_run();
+    settle(h, |a| !a.sync.window.connecting && a.sync.window.check.is_some());
+    let _ = h.try_run();
 }
 
 #[test]
-fn plain_folder_is_refused() {
+fn plain_folder_is_connected_from_the_window() {
     let r = repo();
-    let plain = r.tmp.path().join("plain");
-    fs::create_dir(&plain).unwrap();
-    let mut h = git_harness_with(plain.clone(), r.options());
-    menu_sync(&mut h);
-    settle(&mut h, |a| a.sync.inspecting.is_none());
-    assert_eq!(status(&h), format!("Not a git repository: {}", plain.display()));
+    let server = crate::git::tests::server(&r, "empty.git");
+    let (mut h, dir) = plain_harness(&r);
+    connect(&mut h, server.to_str().unwrap());
+    assert!(h.state().settings.git_sync);
+    assert!(conf(&dir).contains("git_sync = true"));
+    settle(&mut h, |a| a.sync.window.check.is_some());
+    h.run();
+    h.get_by_label(&format!("Server: {}, branch main", server.display()));
+    h.get_by_label("Sync is on");
+    let files = r.git_in(&server).run(&["ls-tree", "-r", "--name-only", "main"]).unwrap().stdout;
+    assert!(files.contains("20261205_090000-db.md"), "{files}");
+}
+
+#[test]
+fn connect_from_the_window_brings_the_server_notes() {
+    let r = repo();
+    let server = with_upstream(&r);
+    let (mut h, dir) = plain_harness(&r);
+    connect(&mut h, server.to_str().unwrap());
+    assert!(dir.join("20261201_090000-infra.md").exists());
+    assert!(h.state().notes.iter().any(|n| n.path.ends_with("20261201_090000-infra.md")));
+}
+
+#[test]
+fn failed_connect_gives_a_hint() {
+    let r = repo();
+    let (mut h, _) = plain_harness(&r);
+    connect(&mut h, r.tmp.path().join("missing.git").to_str().unwrap());
     assert!(!h.state().settings.git_sync);
+    assert!(h.state().sync.window.failed.is_some());
+    h.get_by_label("Check the address, that the repository exists and that your account can reach it.");
+}
+
+#[test]
+fn login_errors_get_the_login_hint() {
+    let hint = super::sync::hint;
+    assert_eq!(hint("git@github.com: Permission denied (publickey)."), Some(super::sync::LOGIN));
+    assert_eq!(hint("fatal: could not read Username for 'https://github.com': terminal prompts disabled"), Some(super::sync::LOGIN));
+    assert_eq!(hint("git pull timed out"), None);
+}
+
+#[test]
+fn connect_holds_back_notes_with_secrets() {
+    let r = repo();
+    let server = crate::git::tests::server(&r, "empty.git");
+    let dir = crate::git::tests::plain(&r);
+    fs::write(dir.join("20261205_100000-db.md"), "password=hunter2\n").unwrap();
+    let mut h = git_harness_with(dir.clone(), r.options());
+    sync_window(&mut h);
+    connect(&mut h, server.to_str().unwrap());
+    let files = r.git_in(&server).run(&["ls-tree", "-r", "--name-only", "main"]).unwrap().stdout;
+    assert!(!files.contains("20261205_100000-db.md"), "{files}");
+    // The question comes over the sync window.
+    h.get_by_label("Possible secret in 20261205_100000-db.md: not committed");
+    h.get_by_label("Keep local").click();
+    h.run();
+    close_sync_window(&mut h);
 }
 
 #[test]
@@ -2875,7 +2969,7 @@ fn new_folder_does_not_take_over_sync() {
 fn sync_harness(r: &TestRepo) -> Harness<'static, SyspadApp> {
     fs::write(crate::settings::path(&r.notes), "git_sync = true\n").unwrap();
     let mut h = git_harness(r);
-    settle(&mut h, |a| a.sync.inspecting.is_none() && a.sync.worker.is_some());
+    settle(&mut h, |a| !a.sync.starting && a.sync.worker.is_some());
     h
 }
 
@@ -3109,6 +3203,14 @@ fn synced_harness(r: &TestRepo) -> Harness<'static, SyspadApp> {
     h
 }
 
+/// Clicks Sync now in the sync window and closes it.
+fn sync_now(h: &mut Harness<'_, SyspadApp>) {
+    sync_window(h);
+    h.get_by_label("Sync now").click();
+    h.step();
+    close_sync_window(h);
+}
+
 #[test]
 fn sync_triggers() {
     let r = repo();
@@ -3116,10 +3218,9 @@ fn sync_triggers() {
     // At start.
     let mut h = synced_harness(&r);
     assert_eq!(h.state().sync.syncs, 1);
-    // The button.
+    // The button of the sync window.
     push_from_other(&r, &server, "20261202_090000-web.md", "one");
-    h.get_by_label("Sync now").click();
-    h.run();
+    sync_now(&mut h);
     settle(&mut h, |a| !a.sync.running && a.sync.syncs == 2);
     assert!(r.notes.join("20261202_090000-web.md").exists());
     assert!(h.state().notes.iter().any(|n| n.path.ends_with("20261202_090000-web.md")));
@@ -3137,12 +3238,12 @@ fn one_sync_at_a_time_in_the_window() {
     let r = repo();
     with_upstream(&r);
     let mut h = synced_harness(&r);
+    sync_window(&mut h);
     h.get_by_label("Sync now").click();
-    h.run();
+    h.step();
     assert!(h.state().sync.running);
-    h.get_by_label("Sync now").click();
     h.state_mut().start_sync(1e9);
-    h.run();
+    close_sync_window(&mut h);
     settle(&mut h, |a| !a.sync.running);
     std::thread::sleep(std::time::Duration::from_millis(300));
     h.run();
@@ -3160,8 +3261,10 @@ fn pull_under_unsaved_text_asks() {
     h.state_mut().session.text = "first\nmine".into();
     h.run();
     push_from_other(&r, &server, "20261201_090000-infra.md", "theirs\n");
+    // The question comes over the sync window, which stays open.
+    sync_window(&mut h);
     h.get_by_label("Sync now").click();
-    h.run();
+    h.step();
     settle(&mut h, |a| !a.sync.running && a.sync.syncs == 2);
     h.run();
     h.get_by_label("The file was changed outside syspad");
@@ -3177,8 +3280,7 @@ fn pull_reloads_the_open_note() {
     h.get_by_label_contains("first").click();
     h.run();
     push_from_other(&r, &server, "20261201_090000-infra.md", "theirs\n");
-    h.get_by_label("Sync now").click();
-    h.run();
+    sync_now(&mut h);
     settle(&mut h, |a| !a.sync.running && a.sync.syncs == 2);
     assert_eq!(h.state().session.text, "theirs\n");
     assert!(!h.state().conflict);
@@ -3192,10 +3294,15 @@ fn status_shows_last_sync() {
     let at = chrono::NaiveDate::from_ymd_opt(2026, 12, 11).unwrap().and_hms_opt(10, 42, 0).unwrap();
     h.state_mut().on_sync_event(crate::git::Event::Synced { at, synced: Default::default() });
     h.run();
-    h.get_by_label("Synced 10:42");
+    h.get_by_label("✔ Synced 10:42");
     h.state_mut().on_sync_event(crate::git::Event::NotSynced(crate::git::GitError::TimedOut("pull".into())));
     h.run();
+    h.get_by_label("⚠ Not synced").click();
+    let _ = h.try_run();
+    settle(&mut h, |a| a.sync.window.check.is_some());
+    h.run();
     h.get_by_label("Not synced: git pull timed out");
+    close_sync_window(&mut h);
     let conflict = crate::git::Synced { conflicts: vec![("a.md".into(), "b.md".into())], ..Default::default() };
     h.state_mut().on_sync_event(crate::git::Event::Synced { at, synced: conflict });
     h.run();
@@ -3207,9 +3314,12 @@ fn sync_state_hides_with_sync_off() {
     let r = repo();
     with_upstream(&r);
     let mut h = synced_harness(&r);
-    h.get_by_label("Sync now");
-    menu_sync(&mut h);
-    assert!(h.query_by_label("Sync now").is_none());
+    h.run();
+    h.get_by_label_contains("✔ Synced");
+    sync_window(&mut h);
+    h.get_by_label("Turn off sync").click();
+    h.run();
+    close_sync_window(&mut h);
     assert!(h.query_by_label_contains("Synced").is_none());
 }
 

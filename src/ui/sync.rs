@@ -1,32 +1,41 @@
-//! Git sync in the window: the switch in the ☰ menu, the turn-on dialog and the git events.
+//! Git sync in the window: the sync window that guides the set-up, the state in the status bar and the
+//! git events.
 
 use std::time::Duration;
 
 use eframe::egui;
 
 use super::SyspadApp;
-use crate::git::{Event, Git, GitError, Request, Worker};
+use crate::git::{Check, Event, Git, GitError, Request, Worker};
 
-/// Text of the turn-on dialog about where notes go.
+/// Warning of the sync window about where notes go.
 pub(super) const PRIVATE: &str = "Notes are pushed to this server. Use a private repository: notes can hold passwords and host names.";
 
-/// Why the worker was asked to inspect the repository.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Inspecting {
-    /// The user turns sync on: the answer opens the dialog.
-    TurnOn,
-    /// syspad starts with sync on: the answer starts the first sync.
-    Start,
+/// The sync window: what the last check found and what the user typed.
+#[derive(Default)]
+pub(super) struct SyncWindow {
+    pub(super) open: bool,
+    /// The last check; None while it runs.
+    pub(super) check: Option<Result<Check, GitError>>,
+    /// Address of the server repository, and the name and email for commits when git has none.
+    pub(super) url: String,
+    pub(super) name: String,
+    pub(super) email: String,
+    pub(super) connecting: bool,
+    /// Notes left out of the first commit for a possible secret; they are asked about after connecting.
+    skipped: Vec<String>,
+    /// Why the last connect failed.
+    pub(super) failed: Option<String>,
 }
 
 /// State of git sync for the notes folder.
 #[derive(Default)]
 pub(super) struct SyncState {
-    /// Runs git while sync is on, or while the turn-on dialog waits.
+    /// Runs git while sync is on, or while the sync window is used.
     pub(super) worker: Option<Worker>,
-    pub(super) inspecting: Option<Inspecting>,
-    /// Open turn-on dialog: the upstream URL, or why there is none.
-    pub(super) confirm: Option<String>,
+    /// The start-up check runs.
+    pub(super) starting: bool,
+    pub(super) window: SyncWindow,
     /// The start-up check of this notes folder is done.
     pub(super) checked: bool,
     /// Commits held back because a note may hold a secret, first one asked about.
@@ -35,7 +44,7 @@ pub(super) struct SyncState {
     pub(super) kept: Vec<Held>,
     /// A sync is asked for or running.
     pub(super) running: bool,
-    /// Time of the last good sync, and why the last one failed.
+    /// Time of the last good sync, and why the last sync or the start-up check failed.
     pub(super) last: Option<chrono::NaiveDateTime>,
     pub(super) error: Option<String>,
     /// Window time of the next timed sync.
@@ -59,9 +68,9 @@ fn file_name(rel: &str) -> &str {
 }
 
 impl SyspadApp {
-    /// True while saves are committed: sync is on and not waiting for the user's yes.
+    /// True while saves are committed: sync is on and git runs.
     pub(super) fn sync_on(&self) -> bool {
-        self.settings.git_sync && self.sync.worker.is_some() && self.sync.confirm.is_none() && self.sync.inspecting != Some(Inspecting::TurnOn)
+        self.settings.git_sync && self.sync.worker.is_some()
     }
 
     /// Path of a file in the notes folder as git takes it: relative, with `/`.
@@ -166,18 +175,80 @@ impl SyspadApp {
         }
     }
 
-    /// The ☰ item: turns sync on after the dialog, or off at once.
-    pub(super) fn toggle_sync(&mut self, ctx: &egui::Context) {
-        if self.settings.git_sync {
-            self.settings.git_sync = false;
-            self.save_settings();
-            self.sync = SyncState { checked: true, ..Default::default() };
-            self.status = Some("Sync with git is off".into());
-        } else if self.sync.inspecting.is_none() {
+    /// Opens the sync window and checks git and the notes folder.
+    pub(super) fn open_sync_window(&mut self, ctx: &egui::Context) {
+        self.sync.window.open = true;
+        self.sync.window.failed = None;
+        self.check_sync(ctx);
+    }
+
+    fn check_sync(&mut self, ctx: &egui::Context) {
+        if self.sync.worker.is_none() {
             self.start_worker(ctx);
-            self.sync.inspecting = Some(Inspecting::TurnOn);
-            self.send(Request::Inspect);
         }
+        self.sync.window.check = None;
+        self.send(Request::Check);
+    }
+
+    /// Connects the notes folder to the address in the window. Notes with a possible secret are
+    /// left out and asked about once connected.
+    fn connect(&mut self) {
+        let skip = self.secret_files();
+        let w = &mut self.sync.window;
+        let identity = match w.check.as_ref() {
+            Some(Ok(check)) if !check.identity => Some((w.name.trim().to_string(), w.email.trim().to_string())),
+            _ => None,
+        };
+        let url = w.url.trim().to_string();
+        w.connecting = true;
+        w.failed = None;
+        w.skipped = skip.clone();
+        self.send(Request::Connect { url, identity, skip });
+    }
+
+    /// Notes and templates of the folder that may hold a secret, relative to it.
+    fn secret_files(&self) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut dirs = vec![self.store.dir().to_path_buf()];
+        while let Some(dir) = dirs.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if entry.file_name().to_string_lossy().starts_with('.') {
+                    continue;
+                }
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if path.extension().is_some_and(|x| x == "md")
+                    && std::fs::read_to_string(&path).is_ok_and(|text| !crate::redact::find(&text).is_empty())
+                {
+                    found.push(self.rel(&path));
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+
+    fn turn_on(&mut self, setup: bool) {
+        self.settings.git_sync = true;
+        self.save_settings();
+        if setup {
+            self.send(Request::Setup);
+        }
+        self.sync.checked = true;
+        self.sync.error = None;
+        self.sync.next_sync = 0.0;
+        self.status = Some("Sync with git is on".into());
+    }
+
+    fn turn_off(&mut self) {
+        self.settings.git_sync = false;
+        self.save_settings();
+        let window = std::mem::take(&mut self.sync.window);
+        let worker = self.sync.worker.take();
+        self.sync = SyncState { checked: true, worker, window, ..Default::default() };
+        self.status = Some("Sync with git is off".into());
     }
 
     /// Checks git once when syspad starts, or the notes folder changes, with sync on.
@@ -186,7 +257,7 @@ impl SyspadApp {
             return;
         }
         self.start_worker(ctx);
-        self.sync.inspecting = Some(Inspecting::Start);
+        self.sync.starting = true;
         self.send(Request::Inspect);
     }
 
@@ -202,7 +273,8 @@ impl SyspadApp {
         for event in events {
             self.on_sync_event(event);
         }
-        if self.sync_on() && !self.sync.running {
+        // The first sync waits for the start-up check.
+        if self.sync_on() && !self.sync.running && !self.sync.starting {
             let now = ctx.input(|i| i.time);
             if now >= self.sync.next_sync {
                 self.start_sync(now);
@@ -235,6 +307,16 @@ impl SyspadApp {
     pub(super) fn on_sync_event(&mut self, event: Event) {
         match event {
             Event::Inspected(result) => self.inspected(result),
+            Event::Checked(result) => {
+                let w = &mut self.sync.window;
+                if let Ok(Check { remote: Some(url), .. }) = &result
+                    && w.url.is_empty()
+                {
+                    w.url = url.clone();
+                }
+                w.check = Some(result);
+            }
+            Event::Connected(result) => self.connected(result),
             Event::SetUp(Err(e)) => self.status = Some(e.to_string()),
             Event::Committed { file, result: Err(e) } => self.status = Some(format!("Not committed {file}: {e}")),
             Event::Committed { .. } | Event::SetUp(Ok(())) => {}
@@ -266,54 +348,221 @@ impl SyspadApp {
     }
 
     fn inspected(&mut self, result: Result<crate::git::Repo, GitError>) {
-        let Some(why) = self.sync.inspecting.take() else { return };
-        match result {
-            Err(e) => {
-                // Off for this session; the setting stays as the user left it.
-                self.sync.worker = None;
-                self.status = Some(e.to_string());
-            }
-            Ok(repo) if why == Inspecting::TurnOn => {
-                self.sync.confirm = Some(match repo.upstream {
-                    Some(up) => up.url,
-                    None => GitError::NoUpstream(repo.branch).to_string(),
-                });
-            }
-            // The timer, due at once, does the first sync.
-            Ok(_) => {}
+        if !std::mem::take(&mut self.sync.starting) {
+            return;
+        }
+        // The timer, due at once, does the first sync. After an error sync stays off for this session;
+        // the setting stays as the user left it, and the status bar leads to the sync window.
+        if let Err(e) = result {
+            self.sync.worker = None;
+            self.sync.running = false;
+            self.sync.error = Some(e.to_string());
+            self.status = Some(e.to_string());
         }
     }
 
-    fn confirm_sync(&mut self, yes: bool) {
-        self.sync.confirm = None;
-        if !yes {
-            self.sync.worker = None;
+    fn connected(&mut self, result: Result<crate::git::Repo, GitError>) {
+        let w = &mut self.sync.window;
+        w.connecting = false;
+        let skipped = std::mem::take(&mut w.skipped);
+        if let Err(e) = result {
+            w.failed = Some(e.to_string());
             return;
         }
-        self.settings.git_sync = true;
-        self.save_settings();
-        self.send(Request::Setup);
-        self.sync.next_sync = 0.0;
-        self.status = Some("Sync with git is on".into());
+        self.rescan();
+        self.turn_on(false);
+        for file in skipped {
+            let message = crate::git::save_message(file_name(&file));
+            self.sync.secrets.push(Held { paths: vec![file.clone()], message, file });
+        }
+        self.sync.window.check = None;
+        self.send(Request::Check);
     }
 }
 
-/// The turn-on dialog, with the server the notes go to.
-pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
-    let Some(url) = app.sync.confirm.clone() else { return };
-    let (mut yes, mut no) = (false, false);
-    egui::Modal::new(egui::Id::unique("sync-on")).show(ctx, |ui| {
-        ui.heading("Sync with git");
-        ui.label(format!("Server: {url}"));
-        ui.label(PRIVATE);
-        ui.horizontal(|ui| {
-            yes = ui.button("Turn on sync").clicked();
-            no = ui.button("Cancel").clicked();
-        });
-    });
-    if yes || no {
-        app.confirm_sync(yes);
+/// What a click in the sync window asks for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Act {
+    Close,
+    Check,
+    Connect,
+    On,
+    Off,
+    SyncNow,
+}
+
+/// A hint for an error of git with the server, when one helps.
+pub(super) fn hint(error: &str) -> Option<&'static str> {
+    let e = error.to_lowercase();
+    if ["permission denied", "could not read username", "authentication failed", "host key verification failed", "terminal prompts disabled"]
+        .iter()
+        .any(|s| e.contains(s))
+    {
+        Some(LOGIN)
+    } else if ["not found", "does not appear to be a git repository", "does not exist", "could not resolve host"].iter().any(|s| e.contains(s)) {
+        Some("Check the address, that the repository exists and that your account can reach it.")
+    } else {
+        None
     }
+}
+
+/// How git logs in without syspad asking for a password.
+pub(super) const LOGIN: &str = "syspad can't type a password for git. Use an SSH key with an address like git@github.com:you/notes.git, \
+or a git credential helper for https addresses. With SSH, connect once in a terminal (ssh -T git@github.com) to accept the \
+server's key. In a terminal, git ls-remote ADDRESS must work without questions.";
+
+/// A line of the sync window: a mark for done or to do, and its text.
+fn line(ui: &mut egui::Ui, done: bool, text: &str) {
+    ui.horizontal(|ui| {
+        if done {
+            ui.colored_label(ui.visuals().widgets.active.fg_stroke.color, "✔");
+        } else {
+            ui.colored_label(ui.visuals().warn_fg_color, "⚠");
+        }
+        ui.label(text);
+    });
+}
+
+fn error(ui: &mut egui::Ui, text: &str) {
+    ui.colored_label(ui.visuals().error_fg_color, text);
+    if let Some(hint) = hint(text) {
+        ui.label(hint);
+    }
+}
+
+/// The sync window: guides through git, the server and turning sync on, and runs a sync on demand.
+pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
+    if !app.sync.window.open {
+        return;
+    }
+    let mut act = None;
+    let modal = egui::Modal::new(egui::Id::unique("sync-window")).show(ctx, |ui| {
+        ui.set_max_width(560.0);
+        ui.heading("Sync with git");
+        ui.label(format!(
+            "syspad commits each saved note with git and syncs the notes folder with a repository on a server: \
+             when syspad starts, every {} minutes and when you click Sync now.",
+            app.settings.git_sync_interval
+        ));
+        ui.label(format!("Notes folder: {}", app.store.dir().display()));
+        ui.separator();
+        act = steps(app, ui);
+        ui.separator();
+        if ui.add_enabled(!app.sync.window.connecting, egui::Button::new("Close")).clicked() {
+            act = Some(Act::Close);
+        }
+    });
+    if modal.should_close() && act.is_none() && !app.sync.window.connecting {
+        act = Some(Act::Close);
+    }
+    match act {
+        Some(Act::Close) => app.sync.window.open = false,
+        Some(Act::Check) => {
+            app.sync.window.failed = None;
+            app.check_sync(ctx);
+        }
+        Some(Act::Connect) => app.connect(),
+        Some(Act::On) => app.turn_on(true),
+        Some(Act::Off) => app.turn_off(),
+        Some(Act::SyncNow) => app.start_sync(ctx.input(|i| i.time)),
+        None => {}
+    }
+}
+
+/// The steps of the sync window, as far as the check got.
+fn steps(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<Act> {
+    let Some(check) = app.sync.window.check.clone() else {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label("Checking git and the notes folder…");
+        });
+        return None;
+    };
+    let check = match check {
+        Ok(check) => check,
+        Err(GitError::Missing) => {
+            line(ui, false, "git is not installed");
+            ui.label("syspad syncs with the git program of this computer. Install git, then check again:");
+            ui.hyperlink("https://git-scm.com/downloads");
+            return ui.button("Check again").clicked().then_some(Act::Check);
+        }
+        Err(e) => {
+            line(ui, false, &e.to_string());
+            return ui.button("Check again").clicked().then_some(Act::Check);
+        }
+    };
+    line(ui, true, &check.version);
+    let Some(up) = check.repo.as_ref().and_then(|r| r.upstream.clone()) else {
+        return connect_form(app, ui, &check);
+    };
+    line(ui, true, &format!("Server: {}, branch {}", up.url, up.branch));
+    let mut act = None;
+    if !app.settings.git_sync {
+        line(ui, false, "Sync is off");
+        ui.label(PRIVATE);
+        if ui.button("Turn on sync").clicked() {
+            act = Some(Act::On);
+        }
+        return act;
+    }
+    line(ui, true, "Sync is on");
+    if app.sync.running {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label("Syncing…");
+        });
+    } else if let Some(e) = app.sync.error.clone() {
+        error(ui, &format!("Not synced: {e}"));
+    } else if let Some(at) = app.sync.last {
+        ui.label(format!("Last sync {}", at.format("%H:%M")));
+    }
+    ui.horizontal(|ui| {
+        if ui.add_enabled(app.sync_on() && !app.sync.running, egui::Button::new("Sync now")).clicked() {
+            act = Some(Act::SyncNow);
+        }
+        if ui.button("Turn off sync").on_hover_text("Stop committing and syncing; the repository stays as it is").clicked() {
+            act = Some(Act::Off);
+        }
+    });
+    act
+}
+
+/// The step that connects the notes folder to a server.
+fn connect_form(app: &mut SyspadApp, ui: &mut egui::Ui, check: &Check) -> Option<Act> {
+    let w = &mut app.sync.window;
+    line(ui, false, "The notes folder is not connected to a server yet");
+    ui.label("1. Create an empty private repository on your git server. On GitHub: New repository, Private, without a README. A repository with the notes of another computer works too.");
+    ui.label("2. This computer must reach the server without a password:");
+    ui.label(LOGIN);
+    ui.label("3. Address of the repository:");
+    ui.add_enabled(
+        !w.connecting,
+        egui::TextEdit::singleline(&mut w.url).hint_text("git@github.com:you/notes.git").desired_width(f32::INFINITY),
+    );
+    if !check.identity {
+        ui.label("4. Your name and email, for the commits:");
+        ui.horizontal(|ui| {
+            ui.add_enabled(!w.connecting, egui::TextEdit::singleline(&mut w.name).hint_text("Name"));
+            ui.add_enabled(!w.connecting, egui::TextEdit::singleline(&mut w.email).hint_text("Email"));
+        });
+    }
+    ui.colored_label(ui.visuals().warn_fg_color, PRIVATE);
+    ui.label("Connect makes the notes folder a git repository if it is not one, commits its notes and syncs them. Notes already on the server come into the folder.");
+    let ready = !w.url.trim().is_empty() && (check.identity || (!w.name.trim().is_empty() && w.email.contains('@')));
+    let mut act = None;
+    ui.horizontal(|ui| {
+        if ui.add_enabled(ready && !w.connecting, egui::Button::new("Connect")).clicked() {
+            act = Some(Act::Connect);
+        }
+        if w.connecting {
+            ui.spinner();
+            ui.label("Connecting…");
+        }
+    });
+    if let Some(e) = &w.failed {
+        error(ui, e);
+    }
+    act
 }
 
 /// What the user picked for a possible secret.
@@ -392,34 +641,34 @@ pub(super) fn show_secret(app: &mut SyspadApp, ctx: &egui::Context) {
     }
 }
 
-/// Sync state and the "Sync now" button, in the status bar (right to left).
+/// The sync state in the status bar; a click opens the sync window.
 pub(super) fn status(app: &mut SyspadApp, ui: &mut egui::Ui) {
-    if !app.sync_on() {
+    if !app.settings.git_sync {
         return;
     }
     ui.separator();
     let now = ui.input(|i| i.time);
-    if ui.add_enabled(!app.sync.running, egui::Button::new("Sync now")).on_hover_text("Pull and push the notes").clicked() {
-        app.start_sync(now);
-    }
-    let state = if app.sync.running {
-        "Syncing…".to_string()
-    } else if let Some(e) = &app.sync.error {
-        format!("Not synced: {e}")
-    } else if let Some(at) = app.sync.last {
-        format!("Synced {}", at.format("%H:%M"))
+    let (text, hover) = if let Some(e) = app.sync.error.as_ref().filter(|_| !app.sync.running) {
+        ("⚠ Not synced".to_string(), format!("{e}\nClick to see what to do"))
+    } else if app.sync.running || app.sync.last.is_none() {
+        ("🔄 Syncing…".to_string(), "Pulling and pushing the notes".to_string())
     } else {
-        "Syncing…".to_string()
+        let at = app.sync.last.map(|t| t.format("%H:%M").to_string()).unwrap_or_default();
+        let minutes = ((app.sync.next_sync - now) / 60.0).ceil().max(1.0);
+        (format!("✔ Synced {at}"), format!("Notes synced with the server at {at}. Next sync in {minutes} min.\nClick to sync now or change sync"))
     };
-    ui.label(state);
+    let button = egui::Button::new(text).frame(false);
+    if ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(hover).clicked() {
+        let ctx = ui.ctx().clone();
+        app.open_sync_window(&ctx);
+    }
 }
 
 /// The ☰ menu item.
 pub(super) fn menu_item(app: &mut SyspadApp, ui: &mut egui::Ui) {
-    let hover = if app.settings.git_sync { "Sync is on: click to turn it off" } else { "Commit, pull and push the notes with git" };
-    if ui.button("Sync with git…").on_hover_text(hover).clicked() {
+    if ui.button("Sync with git…").on_hover_text("Set up git sync of the notes folder, sync now, or turn it off").clicked() {
         let ctx = ui.ctx().clone();
-        app.toggle_sync(&ctx);
+        app.open_sync_window(&ctx);
         ui.close();
     }
 }

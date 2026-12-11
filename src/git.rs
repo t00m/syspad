@@ -195,12 +195,18 @@ impl Git {
     /// Only reads.
     pub fn inspect(&self) -> Result<Repo, GitError> {
         self.run(&["--version"])?;
-        let inside = self.output(&["rev-parse", "--is-inside-work-tree"])?;
-        if !inside.ok() || inside.stdout.trim() != "true" {
+        if !self.own_repo()? {
             return Err(GitError::NotRepo(self.dir.clone()));
         }
         let branch = self.run(&["symbolic-ref", "--short", "HEAD"])?.stdout.trim().to_string();
         Ok(Repo { upstream: self.upstream(&branch)?, branch })
+    }
+
+    /// True when the notes folder is the top folder of a work tree. A folder inside the work tree
+    /// of another repository is not: its commits would go to that repository.
+    fn own_repo(&self) -> Result<bool, GitError> {
+        let out = self.output(&["rev-parse", "--show-prefix"])?;
+        Ok(out.ok() && out.stdout.trim().is_empty())
     }
 
     fn config(&self, key: &str) -> Result<Option<String>, GitError> {
@@ -453,6 +459,9 @@ impl Git {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
     Inspect,
+    /// For the sync window.
+    Check,
+    Connect { url: String, identity: Option<(String, String)>, skip: Vec<String> },
     Setup,
     /// Commit these files; `file` names them in an error.
     Commit { paths: Vec<String>, message: String, file: String },
@@ -463,11 +472,130 @@ pub enum Request {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Inspected(Result<Repo, GitError>),
+    Checked(Result<Check, GitError>),
+    Connected(Result<Repo, GitError>),
     SetUp(Result<(), GitError>),
     Committed { file: String, result: Result<bool, GitError> },
     Syncing,
     Synced { at: chrono::NaiveDateTime, synced: Synced },
     NotSynced(GitError),
+}
+
+/// How far sync is set up, for the sync window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Check {
+    /// What `git --version` printed.
+    pub version: String,
+    /// The repository of the notes folder; None while the folder is not one of its own.
+    pub repo: Option<Repo>,
+    /// URL of the remote to connect to, when the branch has no upstream yet.
+    pub remote: Option<String>,
+    /// git knows a name and an email for the commits.
+    pub identity: bool,
+}
+
+/// Commit message for the notes a folder had when it was connected.
+pub const CONNECT_MESSAGE: &str = "syspad: add the notes of this computer";
+
+impl Git {
+    /// Checks git and the notes folder for the sync window. Creates the folder if it is missing.
+    pub fn check(&self) -> Result<Check, GitError> {
+        // git runs in the folder, so it must exist first.
+        std::fs::create_dir_all(&self.dir).map_err(|e| GitError::Failed(format!("Can't create {}: {e}", self.dir.display())))?;
+        let version = self.run(&["--version"])?.stdout.trim().to_string();
+        let identity = self.config("user.name")?.is_some() && self.config("user.email")?.is_some();
+        if !self.own_repo()? {
+            return Ok(Check { version, repo: None, remote: None, identity });
+        }
+        let repo = self.inspect()?;
+        let remote = match repo.upstream {
+            Some(_) => None,
+            None => self.remote()?.map(|(_, url)| url),
+        };
+        Ok(Check { version, repo: Some(repo), remote, identity })
+    }
+
+    /// The remote to connect to, name and URL: origin, or else the first one.
+    fn remote(&self) -> Result<Option<(String, String)>, GitError> {
+        let names = lines(self.run(&["remote"])?);
+        let Some(name) = names.iter().find(|n| *n == "origin").or(names.first()).cloned() else { return Ok(None) };
+        let url = self.run(&["remote", "get-url", &name])?.stdout.trim().to_string();
+        Ok(Some((name, url)))
+    }
+
+    /// The default branch of the server; None when the server has no commits yet.
+    fn server_branch(&self, remote: &str) -> Result<Option<String>, GitError> {
+        let out = self.run(&["ls-remote", "--symref", remote, "HEAD"])?;
+        let branch = out.stdout.lines().find_map(|l| l.strip_prefix("ref: refs/heads/")).and_then(|l| l.split('\t').next());
+        Ok(branch.map(str::to_string))
+    }
+
+    /// Connects the notes folder to the repository at `url`, or to its remote when `url` is empty, and makes
+    /// the branch track the server. A folder that is no repository becomes one. Notes already on the server
+    /// come in next to the local ones. The local notes are committed, except `skip`; a server without
+    /// commits gets them pushed, a server with commits gets them at the first sync.
+    pub fn connect(&self, url: &str, identity: Option<(&str, &str)>, skip: &[String]) -> Result<Repo, GitError> {
+        let url = url.trim();
+        self.check()?;
+        if !self.own_repo()? {
+            self.run(&["init", "-q"])?;
+            self.run(&["symbolic-ref", "HEAD", "refs/heads/main"])?;
+        }
+        if let Some((name, email)) = identity {
+            self.run(&["config", "user.name", name.trim()])?;
+            self.run(&["config", "user.email", email.trim()])?;
+        }
+        let remote = match self.remote()? {
+            Some((name, existing)) if url.is_empty() || existing == url => name,
+            Some((name, existing)) => return Err(GitError::Failed(format!("The remote {name} of this repository is {existing}"))),
+            None if url.is_empty() => return Err(GitError::Failed("Give the address of the repository".into())),
+            None => {
+                self.run(&["remote", "add", "origin", url])?;
+                "origin".to_string()
+            }
+        };
+        let target = self.server_branch(&remote)?;
+        let branch = self.run(&["symbolic-ref", "--short", "HEAD"])?.stdout.trim().to_string();
+        if let Some(target) = &target {
+            self.run(&["fetch", "-q", &remote])?;
+            let theirs = format!("refs/remotes/{remote}/{target}");
+            if self.head()?.is_none() {
+                // A folder without commits takes the server's history; its files stay as they are.
+                self.run(&["reset", "-q", &theirs])?;
+                let missing: Vec<String> = self.run(&["ls-files", "-z", "--deleted"])?.stdout.split('\0').filter(|p| !p.is_empty()).map(str::to_string).collect();
+                for chunk in missing.chunks(100) {
+                    let paths: Vec<&str> = chunk.iter().map(String::as_str).collect();
+                    self.run(&[&["checkout", "-q", "--"], paths.as_slice()].concat())?;
+                }
+                if branch != *target {
+                    self.run(&["branch", "-M", target])?;
+                }
+            }
+            self.run(&["branch", "-q", "-u", &format!("{remote}/{target}")])?;
+        }
+        self.setup()?;
+        self.commit_all(skip)?;
+        if target.is_none() {
+            self.run(&["push", "-q", "-u", &remote, &format!("HEAD:{branch}")])?;
+        }
+        self.inspect()
+    }
+
+    /// Commits every file of the folder but `skip`.
+    fn commit_all(&self, skip: &[String]) -> Result<bool, GitError> {
+        self.run(&["add", "-A"])?;
+        let born = self.head()?.is_some();
+        for chunk in skip.chunks(100) {
+            let paths: Vec<&str> = chunk.iter().map(String::as_str).collect();
+            let unstage: &[&str] = if born { &["reset", "-q", "--"] } else { &["rm", "-q", "--cached", "--ignore-unmatch", "--"] };
+            self.run(&[unstage, paths.as_slice()].concat())?;
+        }
+        if self.output(&["diff", "--cached", "--quiet"])?.ok() {
+            return Ok(false);
+        }
+        self.run(&["commit", "-q", "-m", CONNECT_MESSAGE])?;
+        Ok(true)
+    }
 }
 
 /// Runs git requests one after the other on its own thread, so the window never waits.
@@ -504,6 +632,11 @@ impl Worker {
                 let Some(request) = queue.pop_front() else { continue };
                 match request {
                     Request::Inspect => send(Event::Inspected(git.inspect())),
+                    Request::Check => send(Event::Checked(git.check())),
+                    Request::Connect { url, identity, skip } => {
+                        let identity = identity.as_ref().map(|(n, e)| (n.as_str(), e.as_str()));
+                        send(Event::Connected(git.connect(&url, identity, &skip)));
+                    }
                     Request::Setup => send(Event::SetUp(git.setup())),
                     Request::Commit { paths, message, file } => send(Event::Committed { file, result: git.commit(&paths, &message) }),
                     Request::Sync => {
@@ -1033,6 +1166,118 @@ pub(crate) mod tests {
         let dir = r.notes.join("not-created-yet");
         let git = Git::new(dir.clone(), r.options(), Duration::from_secs(5));
         assert_eq!(git.inspect(), Err(GitError::NotRepo(dir)));
+    }
+
+    /// An empty bare repository as a server.
+    pub(crate) fn server(r: &TestRepo, name: &str) -> PathBuf {
+        let server = r.tmp.path().join(name);
+        r.git_in(r.tmp.path()).run(&["init", "-q", "--bare", "-b", "main", server.to_str().unwrap()]).unwrap();
+        server
+    }
+
+    /// A folder with one note and no repository.
+    pub(crate) fn plain(r: &TestRepo) -> PathBuf {
+        let dir = r.tmp.path().join("plain");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("20261205_090000-db.md"), "local\n").unwrap();
+        dir
+    }
+
+    const ME: Option<(&str, &str)> = Some(("Test", "test@example.org"));
+
+    fn server_files(r: &TestRepo, server: &Path) -> Vec<String> {
+        lines(r.git_in(server).run(&["ls-tree", "-r", "--name-only", "main"]).unwrap())
+    }
+
+    #[test]
+    fn folder_inside_another_repo_is_not_a_repo() {
+        let r = repo();
+        let inner = r.notes.join("inner");
+        std::fs::create_dir(&inner).unwrap();
+        assert_eq!(r.git_in(&inner).inspect(), Err(GitError::NotRepo(inner.clone())));
+        let check = r.git_in(&inner).check().unwrap();
+        assert_eq!(check.repo, None);
+    }
+
+    #[test]
+    fn check_of_a_new_folder() {
+        let r = repo();
+        let dir = r.tmp.path().join("new");
+        let check = r.git_in(&dir).check().unwrap();
+        assert!(check.version.starts_with("git version"), "{}", check.version);
+        assert_eq!((check.repo, check.remote, check.identity), (None, None, false));
+        assert!(dir.is_dir());
+    }
+
+    #[test]
+    fn check_offers_the_remote_without_upstream() {
+        let r = repo();
+        r.git().run(&["remote", "add", "origin", "git@example.org:me/notes.git"]).unwrap();
+        let check = r.git().check().unwrap();
+        assert_eq!(check.remote.as_deref(), Some("git@example.org:me/notes.git"));
+        assert!(check.identity);
+        r.git().run(&["remote", "remove", "origin"]).unwrap();
+        with_upstream(&r);
+        assert_eq!(r.git().check().unwrap().remote, None);
+    }
+
+    #[test]
+    fn connect_plain_folder_to_empty_server() {
+        let r = repo();
+        let server = server(&r, "empty.git");
+        let dir = plain(&r);
+        std::fs::write(dir.join("20261205_100000-db.md"), "password=hunter2\n").unwrap();
+        let skip = vec!["20261205_100000-db.md".to_string()];
+        let repo = r.git_in(&dir).connect(server.to_str().unwrap(), ME, &skip).unwrap();
+        assert_eq!(repo.branch, "main");
+        assert_eq!(repo.upstream.unwrap().url, server.to_str().unwrap());
+        assert_eq!(server_files(&r, &server), vec![".gitattributes", ".gitignore", "20261205_090000-db.md"]);
+        assert_eq!(std::fs::read_to_string(dir.join("20261205_100000-db.md")).unwrap(), "password=hunter2\n");
+    }
+
+    #[test]
+    fn connect_plain_folder_to_server_with_notes() {
+        let r = repo();
+        let server = with_upstream(&r);
+        let dir = plain(&r);
+        let git = r.git_in(&dir);
+        git.connect(server.to_str().unwrap(), ME, &[]).unwrap();
+        // The server's note came in, the local one stayed and is committed.
+        assert_eq!(std::fs::read_to_string(dir.join("20261201_090000-infra.md")).unwrap(), "first\n");
+        assert_eq!(std::fs::read_to_string(dir.join("20261205_090000-db.md")).unwrap(), "local\n");
+        assert_eq!(git.run(&["status", "--porcelain"]).unwrap().stdout, "");
+        assert_eq!(last_commit(&git).0, CONNECT_MESSAGE);
+        git.sync(now()).unwrap();
+        assert_eq!(server_files(&r, &server), vec![".gitattributes", ".gitignore", "20261201_090000-infra.md", "20261205_090000-db.md"]);
+    }
+
+    #[test]
+    fn connect_publishes_a_branch_without_upstream() {
+        let r = repo();
+        let server = server(&r, "empty.git");
+        let git = r.git();
+        git.run(&["remote", "add", "origin", server.to_str().unwrap()]).unwrap();
+        std::fs::write(r.notes.join("20261201_090000-infra.md"), "first\n").unwrap();
+        let repo = git.connect("", None, &[]).unwrap();
+        assert_eq!(repo.upstream.unwrap().remote, "origin");
+        assert!(server_files(&r, &server).contains(&"20261201_090000-infra.md".to_string()));
+    }
+
+    #[test]
+    fn connect_keeps_the_remote_of_the_user() {
+        let r = repo();
+        r.git().run(&["remote", "add", "origin", "git@example.org:me/notes.git"]).unwrap();
+        let err = r.git().connect("git@example.org:other.git", None, &[]).unwrap_err();
+        assert_eq!(err.to_string(), "The remote origin of this repository is git@example.org:me/notes.git");
+    }
+
+    #[test]
+    fn connect_to_a_wrong_address_fails() {
+        let r = repo();
+        let missing = r.tmp.path().join("missing.git");
+        let err = r.git().connect(missing.to_str().unwrap(), None, &[]).unwrap_err();
+        assert!(matches!(err, GitError::Failed(_)), "{err:?}");
+        assert_eq!(r.git().inspect().unwrap().upstream, None);
     }
 
     #[test]

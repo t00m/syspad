@@ -282,20 +282,25 @@ What you need:
 - A **private** repository. Notes often hold passwords and host names, and a push sends them to the server.
 - A login that works without a prompt: an SSH key loaded in `ssh-agent` or Pageant, or a credential helper. syspad runs git with no terminal, so it can't answer a password or host key question. A command that would ask fails, or stops after the timeout.
 
-Set it up once, with git:
+Choose **☰ > Sync with git…**. The window checks each step and tells you what is missing:
 
-1. Clone the repository into the notes folder, or run `git init` in it and `git push -u origin main` once. The branch needs an upstream.
-2. If `.syspad.conf` is already in the repository, run `git rm --cached .syspad.conf` and commit: its font settings belong to one machine.
-3. Use a repository that holds only notes. If the notes folder is a subfolder of a larger repository, a pull and a push touch all of it.
+1. **git**: its version, or a link to download it, and **Check again**.
+2. **Server**: if the notes folder is not connected yet, create an empty private repository on your server (on GitHub: New repository, Private, without a README), paste its address and click **Connect**. If git doesn't know your name and email yet, the window asks for them; they are saved in the notes folder's repository only. Connect then:
+   - makes the notes folder a git repository if it is not one, with the remote `origin`;
+   - commits the notes of the folder, except notes with a possible secret, which it asks about one by one;
+   - pushes them if the server is empty, or brings in the notes already on the server (from another computer, for example) and syncs both.
 
-Then choose **☰ > Sync with git…**. syspad shows the server the notes go to; sync starts when you confirm. The same menu item turns sync off.
+   If the connection fails, the window shows git's error and a hint, for example how to set up an SSH key.
+3. **Sync**: for a folder that already had an upstream, the window shows the server and **Turn on sync**. With sync on, it shows the last sync, **Sync now** and **Turn off sync**.
+
+A notes folder inside another repository is not used as is: Connect makes it a repository of its own. If `.syspad.conf` is already in the repository, run `git rm --cached .syspad.conf` and commit: its font settings belong to one machine.
 
 With sync on:
 
 - Each save, rename, duplicate, import, move to the trash, bookmark change and template change is committed at once, with a message such as `syspad: save 20261210_101500-infra.md`. Only those files go into the commit: anything else you staged stays staged.
 - Before each commit, syspad looks for secrets the same way `syspad --redact` does. If it finds one, it asks: **Redact and commit** replaces each secret with `[REDACTED]` and commits, **Commit anyway** commits the text as it is, **Keep local** leaves the file uncommitted and asks again at its next save.
-- A sync pulls with rebase from the upstream, then pushes the current branch to it. It runs when syspad starts, every 5 minutes, and when you click **Sync now** in the status bar. The status bar shows **Synced 10:42**, **Syncing…** or **Not synced:** and git's first error line. Local commits are kept when a sync fails.
-- syspad never force-pushes, resets, deletes branches or changes remotes.
+- A sync pulls with rebase from the upstream, then pushes the current branch to it. It runs when syspad starts, every 5 minutes, and when you click **Sync now** in the sync window. The status bar shows **✔ Synced 10:42**, **🔄 Syncing…** or **⚠ Not synced**; hover over it for details, click it to open the sync window, which shows git's error and what to do. Local commits are kept when a sync fails.
+- syspad never force-pushes, deletes branches or changes a remote. It adds the remote `origin` only when you connect a folder that has none.
 
 When sync is turned on, syspad adds these lines if they are missing, keeps yours, and commits the files as `syspad: set up sync`:
 
