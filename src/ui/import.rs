@@ -106,6 +106,7 @@ impl SyspadApp {
         let mut saved: Vec<_> = self.notes.iter().filter(named).cloned().collect();
         // In the order the files were given.
         saved.sort_by_key(|n| names.iter().position(|m| n.path.file_name().is_some_and(|f| f == m.as_str())));
+        self.commit_imported(&saved);
         let outcome = Outcome { saved, reports: reports.into_iter().map(|line| import::Report { line, failed: true }).collect() };
         if self.may_leave() {
             self.show_imported(outcome);
@@ -137,6 +138,7 @@ impl SyspadApp {
         self.import_pick = None;
         let Some(files) = files else { return };
         let outcome = import::run(&self.store, now(), &project, &files);
+        self.commit_imported(&outcome.saved);
         self.rescan();
         // Only the active tab may hold unsaved text, so others open only when it has none.
         if self.may_leave() {

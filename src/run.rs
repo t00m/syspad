@@ -44,6 +44,10 @@ impl Stream {
     }
 }
 
+/// Windows process flag: start without a console window.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 /// A command running in the background. Its output can be read while it runs.
 pub struct Job {
     child: Child,
@@ -58,20 +62,32 @@ impl Job {
     /// `woke` is called each time new output arrives.
     pub fn start(command: &str, dir: Option<&Path>, woke: impl Fn() + Send + Sync + 'static) -> io::Result<Job> {
         let mut shell = shell(command);
-        shell.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         // There is no terminal: no pager, no colors, no prompts.
         shell.env("TERM", "dumb").env("NO_COLOR", "1").env("PAGER", "cat").env("GIT_PAGER", "cat");
         shell.env("SYSTEMD_PAGER", "").env("SYSTEMD_COLORS", "0");
         if let Some(dir) = dir {
             shell.current_dir(dir);
         }
+        Job::spawn(shell, woke)
+    }
+
+    /// Starts a program with no input and no console window, its output read in the background.
+    /// `woke` is called each time new output arrives.
+    pub fn spawn(mut command: Command, woke: impl Fn() + Send + Sync + 'static) -> io::Result<Job> {
+        command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
             // Its own process group, so Stop also ends what the command started.
-            shell.process_group(0);
+            command.process_group(0);
         }
-        let mut child = shell.spawn()?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // syspad has no console of its own; this keeps the program from opening one.
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        let mut child = command.spawn()?;
         let streams = [Arc::new(Mutex::new(Stream::default())), Arc::new(Mutex::new(Stream::default()))];
         let woke = Arc::new(woke);
         let pipes: [Option<Box<dyn Read + Send>>; 2] =
@@ -133,7 +149,6 @@ impl Job {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             let mut kill = Command::new("taskkill");
             kill.args(["/T", "/F", "/PID", &pid]).creation_flags(CREATE_NO_WINDOW).stdout(Stdio::null()).stderr(Stdio::null());
             let _ = kill.status();
@@ -204,10 +219,8 @@ fn shell(command: &str) -> Command {
 #[cfg(windows)]
 fn shell(command: &str) -> Command {
     use std::os::windows::process::CommandExt;
-    // syspad has no console of its own; this keeps cmd from opening one.
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let mut c = Command::new("cmd");
-    c.arg("/C").raw_arg(command).creation_flags(CREATE_NO_WINDOW);
+    c.arg("/C").raw_arg(command);
     c
 }
 
@@ -339,6 +352,21 @@ mod tests {
         assert!(ran.stdout.starts_with("xxx"));
         assert!(ran.stdout.ends_with("x\n[syspad: output cut at 1 MB]\n"));
         assert_eq!(ran.stdout.len(), KEEP + 1 + "[syspad: output cut at 1 MB]\n".len());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn spawn_runs_a_program_without_a_shell() {
+        let mut c = Command::new("printf");
+        c.arg("%s|").arg("a b").arg("$HOME");
+        let ran = wait(&mut Job::spawn(c, || {}).unwrap());
+        assert_eq!((ran.stdout.as_str(), ran.code), ("a b|$HOME|", Some(0)));
+    }
+
+    #[test]
+    fn spawn_of_a_missing_program_is_not_found() {
+        let err = Job::spawn(Command::new("syspad-no-such-program"), || {}).err().unwrap();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
     }
 
     #[test]

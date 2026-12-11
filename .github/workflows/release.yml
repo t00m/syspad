@@ -44,8 +44,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
-      # Only the registry and single-instance tests: the rest of the suite is checked on Linux.
-      - run: cargo test --locked --lib -- register::tests instance::tests
+      # Only the registry, single-instance and git tests: the rest of the suite is checked on Linux.
+      - run: cargo test --locked --lib -- register::tests instance::tests git::tests
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo build --release --locked
       - name: The icon is in the program

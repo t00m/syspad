@@ -1,0 +1,122 @@
+//! The settings window: the options of `.syspad.conf`, saved as soon as they change.
+
+use eframe::egui;
+
+use super::SyspadApp;
+use crate::settings::{GIT_TIMEOUT, MAX_SIZE, MIN_SIZE, SYNC_MINUTES, Settings};
+
+/// What a click in the settings window asks for, besides changing a value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Act {
+    Close,
+    Defaults,
+    SyncWindow,
+}
+
+pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
+    if !app.show_settings {
+        return;
+    }
+    let before = app.settings.clone();
+    let file = crate::settings::path(app.store.dir());
+    let mut family = None;
+    let mut act = None;
+    let modal = egui::Modal::new(egui::Id::unique("settings")).show(ctx, |ui| {
+        ui.set_width(460.0);
+        ui.heading("Settings");
+        ui.label(format!("Saved in {}, for this notes folder only.", file.display()));
+        ui.separator();
+        egui::Grid::new("settings-text").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+            ui.label("Text size");
+            let size = egui::DragValue::new(&mut app.settings.font_size).range(MIN_SIZE..=MAX_SIZE).speed(0.2).fixed_decimals(0).suffix(" pt");
+            ui.add(size);
+            ui.end_row();
+            let label = ui.label("Font");
+            family = font_choice(app, ui, label.id);
+            ui.end_row();
+            ui.label("TOC");
+            ui.checkbox(&mut app.settings.outline, "Show the headings of the note at the right");
+            ui.end_row();
+        });
+        ui.separator();
+        ui.strong("Sync with git");
+        egui::Grid::new("settings-git").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+            ui.label("Sync");
+            ui.horizontal(|ui| {
+                ui.label(if app.settings.git_sync { "On" } else { "Off" });
+                if ui.button("Sync with git…").on_hover_text("Set up, turn on or turn off sync").clicked() {
+                    act = Some(Act::SyncWindow);
+                }
+            });
+            ui.end_row();
+            ui.label("Sync every");
+            ui.add(egui::DragValue::new(&mut app.settings.git_sync_interval).range(SYNC_MINUTES).suffix(" min"))
+                .on_hover_text("Minutes between two syncs (1 to 1440)");
+            ui.end_row();
+            ui.label("git timeout");
+            ui.add(egui::DragValue::new(&mut app.settings.git_timeout).range(GIT_TIMEOUT).suffix(" s"))
+                .on_hover_text("Seconds a git command may run before syspad stops it (10 to 600)");
+            ui.end_row();
+        });
+        ui.separator();
+        ui.horizontal(|ui| {
+            if ui.button("Close").clicked() {
+                act = Some(Act::Close);
+            }
+            if ui.button("Restore defaults").on_hover_text("All but sync on or off").clicked() {
+                act = Some(Act::Defaults);
+            }
+        });
+    });
+    if modal.should_close() && act.is_none() {
+        act = Some(Act::Close);
+    }
+    if act == Some(Act::Defaults) {
+        app.settings = Settings { git_sync: before.git_sync, font_family: before.font_family.clone(), ..Settings::default() };
+        family = Some(None);
+    }
+    app.settings.font_size = app.settings.font_size.round();
+    app.apply_settings(&before, family, ctx);
+    match act {
+        Some(Act::Close) => app.show_settings = false,
+        Some(Act::SyncWindow) => {
+            app.show_settings = false;
+            app.open_sync_window(ctx);
+        }
+        Some(Act::Defaults) | None => {}
+    }
+}
+
+/// The font list; returns the family picked, None for the built-in fonts.
+fn font_choice(app: &mut SyspadApp, ui: &mut egui::Ui, label: egui::Id) -> Option<Option<String>> {
+    let current = app.settings.font_family.clone();
+    let mut chosen = None;
+    let text = current.clone().unwrap_or_else(|| super::editor::DEFAULT_FONT.to_string());
+    let combo = egui::ComboBox::from_id_salt("settings-font").selected_text(text).width(260.0).show_ui(ui, |ui| {
+        if ui.selectable_label(current.is_none(), super::editor::DEFAULT_FONT).clicked() {
+            chosen = Some(None);
+        }
+        // The system fonts load the first time the list opens.
+        for name in app.font_families().to_vec() {
+            if ui.selectable_label(current.as_ref() == Some(&name), &name).clicked() {
+                chosen = Some(Some(name));
+            }
+        }
+    });
+    combo.response.labelled_by(label);
+    chosen.filter(|c| *c != current)
+}
+
+impl SyspadApp {
+    /// Saves the settings if they changed, and applies a new font and the new git timing.
+    pub(super) fn apply_settings(&mut self, before: &Settings, family: Option<Option<String>>, ctx: &egui::Context) {
+        if let Some(family) = family.filter(|f| *f != self.settings.font_family) {
+            // Saves the settings too; on an unknown font it keeps the old one.
+            self.set_font_family(family, ctx);
+        }
+        if self.settings != *before {
+            self.save_settings();
+            self.sync_timing_changed(before, ctx.input(|i| i.time));
+        }
+    }
+}

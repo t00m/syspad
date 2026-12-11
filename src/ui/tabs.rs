@@ -105,7 +105,7 @@ impl SyspadApp {
     }
 
     /// Loads the note again if another program changed it while it had no unsaved text.
-    fn reload_active(&mut self) {
+    pub(super) fn reload_active(&mut self) {
         let Some(meta) = self.session.meta.clone().filter(|_| !self.session.is_dirty()) else { return };
         match self.store.load(&meta.path) {
             Ok(text) if text != self.session.text => self.show_note(meta, text),

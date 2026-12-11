@@ -1,0 +1,257 @@
+# syspad help
+
+syspad is a Markdown notepad for system administrators. It is made to take notes fast: numbers, commands, long text and code. Each note is a plain `.md` file in the notes folder, so any editor can read it.
+
+Open this help with **☰ > Help…**, the **?** button at the top right, or F1.
+
+## Quick start
+
+1. Type in the editor. The note is new until you save it.
+2. Pick a project in the **Project** field above the editor, or leave it empty for `unknown`.
+3. Press Ctrl+S to save. The note shows up in the list on the left.
+4. Click a note in the list to open it in a tab.
+
+## Notes and projects
+
+Each note is a file named `{timestamp}-{project}.md`, for example `20261201_193400-infra-backup.md`.
+
+- The timestamp is set when you create the note and never changes.
+- The project comes from the filename only, never from the text.
+- The **Project** field filters the known projects as you type. A name that matches none creates a new project.
+- Project names are lowercased, spaces become `-`, and characters Windows forbids are removed.
+- Choosing another project renames the file when you save.
+
+## Saving
+
+syspad saves a note only when you ask: Ctrl+S or 💾.
+
+- The status bar shows `*` after the time while the note has unsaved changes.
+- Before you leave a note with unsaved changes, syspad asks whether to save, discard or stay.
+- An empty note is never saved.
+- If another program changed the file of the open note, syspad asks whether to keep both, keep your text or load the file. It never overwrites the other change silently.
+- If a save fails, your text stays in the editor and the status bar shows why.
+
+## Tabs
+
+Each note you open gets its own tab above the editor.
+
+- A note opens only once: clicking its row again goes to its tab.
+- ➕ and Ctrl+N start a new note.
+- Close a tab with its ×, a middle click or Ctrl+W.
+- Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous tab.
+- Every tab keeps its own undo history and preview setting.
+- Tabs are not remembered: syspad starts with one empty note.
+
+## Editor top bar
+
+Hover an icon to see its name and shortcut.
+
+| Button | Does |
+|---|---|
+| 💾 | Save (Ctrl+S) |
+| 🖹 | Preview the Markdown (Ctrl+P) |
+| 🗐 | Copy the selection, or the whole note |
+| 🗊 | Paste at the cursor |
+| 🔍 | Find in this note (Ctrl+G) |
+| ▶ | Run a command and insert its output (Ctrl+R) |
+| TOC | Show or hide the headings of the note at the right |
+| Aa | Text size and font |
+| ? | This help (F1) |
+
+Right click in the editor for Copy, Paste, Insert timestamp, Run command…, Redact secrets and Select all.
+
+## Preview
+
+Ctrl+P shows the note as Markdown.
+
+- Task lists such as `- [ ] drain web01` show a check box. A click ticks it and writes `[x]` in the note; Ctrl+S saves it. The top bar then shows how many are ticked, such as `3/7 done`.
+- Each code block has a **Copy** button. In a `console` block it copies only the commands, without the prompt and the output.
+- Text copied from the preview goes to the clipboard as Markdown.
+- Tables show as a grid. A wide table scrolls sideways.
+
+## Find in a note
+
+Ctrl+G or 🔍 opens the find bar.
+
+- All matches are marked. Enter or F3 goes to the next one, Shift+Enter or Shift+F3 to the previous one.
+- Case, accents and extra spaces don't matter.
+- Esc closes the bar.
+
+## Browse notes
+
+The left panel has three views: **Notes**, **Bookmarks** and **Templates**.
+
+In **Notes**:
+
+- **Search** finds notes that contain all the words, in the text, the project or the filename. Put a phrase in quotes to match it exactly. Case and accents don't matter. Ctrl+F jumps to the search field.
+- **Project** shows one project, with its number of notes.
+- **Period** shows a year, month, week or day. `<` and `>` step to the previous or next one; a calendar shows for month, week and day.
+
+The ••• button or a right click on a note opens its actions: **Open**, **Edit**, **Duplicate**, **Bookmark**, **Export…** and **Move to trash**.
+
+- **Move to trash** moves the file to the `.trash` folder of the notes folder after you confirm. Restore it with your file manager.
+- Bookmarked notes have a ★ and are listed in **Bookmarks**.
+
+Select several notes with Ctrl+click and Shift+click. The buttons below the list then export, bookmark or trash them all. Esc clears the selection.
+
+The list follows the notes folder: a note another program adds, renames or removes shows up within two seconds. F5 reads the folder at once.
+
+## Templates
+
+A template is the text a new note can start with. Templates are `.md` files in the `.template` folder of the notes folder.
+
+- In **Templates**, click a template to start a new note with its text.
+- **New template** creates one, ✏ edits it, 🗑 moves it to the trash.
+
+A template can hold placeholders that the new note gets values for:
+
+| Placeholder | Becomes |
+|---|---|
+| `{{date}}` | the date, such as `2026-12-08` |
+| `{{time}}` | the time, such as `22:10` |
+| `{{datetime}}` | both |
+| `{{hostname}}` | the name of this computer |
+| `{{user}}` | your user name |
+| `{{os}}` | `linux` or `windows` |
+
+## Run a command
+
+Ctrl+R or ▶ opens the command dialog. Type a command and press Enter or **Run**.
+
+- It runs in `sh` on Linux and `cmd` on Windows, in your home folder. The output shows as it comes.
+- **Stop** ends the command and every program it started.
+- **Insert into note** puts the command, where and when it ran, its exit code and its output at the cursor. Tick **Hide secrets** first to redact them.
+- There is no terminal: a command that asks for a password or needs a terminal, such as `top`, ends with an error.
+
+## Hide secrets
+
+syspad can replace passwords, tokens and private keys with `[REDACTED]`:
+
+- In the editor: right click and choose **Redact secrets**. Ctrl+Z takes it back.
+- In the command dialog: tick **Hide secrets** before you insert the output.
+- On the command line: `--redact`.
+
+It finds values after keys such as `password`, `secret`, `token` or `api_key`, `Authorization` headers, passwords in URLs, well-known token formats and the body of PEM private keys. It is a help, not a guarantee: read the note before you share it.
+
+## Import files
+
+syspad can copy files into new notes. The files themselves are never changed.
+
+- **☰ > Import files…** picks one or more files.
+- On the command line: `syspad -p infra /etc/nginx/nginx.conf`.
+- From the file manager with **Open with**. On Windows, turn this on with **☰ > Register file types**.
+
+Each note starts with the file name and its full path, then its text. Code files go in a code block with their language. Binary files and files larger than 5 MB are not imported.
+
+## Backup and restore
+
+- **☰ > Back up…** saves all notes, templates and bookmarks to a zip file.
+- **☰ > Restore…** adds the notes of a backup zip or a folder. It never deletes or overwrites: a note with the same text is skipped, a note with other text is kept next to yours.
+
+## Notes folder
+
+**☰ > Notes folder…** chooses another folder for your notes. syspad remembers it. Your notes are not moved: copy them yourself, or use a backup.
+
+To use a folder for one run only, start syspad with `--notes DIR`.
+
+## Sync with git
+
+syspad can keep the notes folder in step with a git repository on a server, such as GitHub, GitLab, Gitea or any SSH host. Then the same notes are on your laptop, a jump host and a Windows desktop. It runs the `git` program of your computer.
+
+### Set it up
+
+Choose **☰ > Sync with git…**. The window checks each step and shows what is missing.
+
+1. **git**: if git is not installed, the window links to its download page. Install it and click **Check again**.
+2. **Server**: create an empty **private** repository on your server. On GitHub: New repository, Private, without a README. Paste its address in the window and click **Connect**.
+3. **Sync**: once connected, sync is on. For a folder that was already a clone, click **Turn on sync**.
+
+A repository that already holds the notes of another computer works too: Connect brings those notes into the folder.
+
+### Logging in
+
+syspad runs git without a terminal, so git can't ask for a password. Set up one of these first:
+
+- An SSH key, with an address like `git@github.com:you/notes.git`. Connect once in a terminal (`ssh -T git@github.com`) to accept the server's key.
+- A git credential helper for `https://` addresses, such as Git Credential Manager on Windows.
+
+In a terminal, `git ls-remote ADDRESS` must work without questions. If Connect fails, the window shows git's error and a hint.
+
+### What happens
+
+- Each save, rename, duplicate, import, move to the trash, bookmark change and template change is committed at once. Commits stay on this computer until the next sync.
+- A sync pulls the changes of the server, then pushes yours. It runs when syspad starts, every few minutes (5 by default), and when you click **Sync now** in the sync window.
+- Before each commit, syspad looks for secrets. If a note may hold one, it asks: **Redact and commit**, **Commit anyway** or **Keep local**.
+- syspad never force-pushes, deletes branches or changes a remote you set up.
+- Per-computer files stay out of git: `.syspad.conf` and the `.trash` folder.
+
+### The status bar
+
+With sync on, the right of the status bar shows:
+
+| Shows | Means |
+|---|---|
+| ✔ Synced 10:42 | The last sync worked at 10:42 |
+| 🔄 Syncing… | A sync runs |
+| ⚠ Not synced | The last sync failed |
+
+Hover it for details, such as the time of the next sync. Click it to open the sync window, which shows git's error and what to do.
+
+### Conflicts
+
+- A note changed on two computers is never merged line by line. Your version is saved as a new note in the same project, and the note takes the server's version. The status bar names the new note.
+- A conflict in any other file, a template for example, stops the sync. Resolve it with git in a terminal.
+- If a sync changes the open note while it has unsaved text, syspad asks what to do.
+
+### Turn it off
+
+Open **☰ > Sync with git…** and click **Turn off sync**. The repository stays as it is.
+
+## Settings
+
+**☰ > Settings…** shows the options of this notes folder. A change is saved and used at once.
+
+- **Text size** and **Font** of the editor and the preview. The **Aa** button changes them too.
+- **TOC**: the list of headings at the right of the note.
+- **Sync every**: minutes between two git syncs, 1 to 1440.
+- **git timeout**: seconds a git command may run before syspad stops it, 10 to 600.
+
+**Restore defaults** resets them all but leaves sync on or off. The settings are kept in `.syspad.conf` in the notes folder.
+
+## Command line
+
+```
+syspad [--notes DIR]                                       open the window
+syspad [--notes DIR] [-p PROJECT] [--redact] [-t TITLE] -  save standard input as a note
+syspad [--notes DIR] [-p PROJECT] [--redact] FILE...       copy files into new notes
+syspad [--notes DIR] [-p PROJECT] [--redact] --run CMD     run a command and save its output
+syspad [--notes DIR] [-p PROJECT] --import                 open the window and pick files
+```
+
+Examples:
+
+```bash
+journalctl -u nginx -p err | syspad -p web01 -t "nginx errors" -
+syspad -p web01 --run "df -h; free -m"
+```
+
+If a window is already open on the same notes folder, a new start hands its work to that window instead of opening a second one.
+
+## Shortcuts
+
+| Key | Action |
+|---|---|
+| Ctrl+N | New note |
+| Ctrl+W | Close the tab |
+| Ctrl+Tab, Ctrl+PageDown | Next tab |
+| Ctrl+Shift+Tab, Ctrl+PageUp | Previous tab |
+| Ctrl+S | Save the note |
+| Ctrl+P | Toggle the preview |
+| Ctrl+L | Go to the project field |
+| Ctrl+F | Search notes |
+| Ctrl+G | Find in this note |
+| Ctrl+R | Run a command |
+| F3, Shift+F3 | Next or previous match |
+| Esc | Close the find bar, or clear the selection |
+| F5 | Rescan the notes folder |
+| F1 | This help |

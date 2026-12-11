@@ -149,7 +149,9 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         let old = d.old.as_ref().map(|(n, t)| (n.as_str(), t.as_str()));
         match templates::save(app.store.dir(), old, &d.name, &d.text) {
             Ok(name) => {
+                let old = d.old.as_ref().map(|(n, _)| n.clone());
                 app.status = Some(format!("Saved template {name}"));
+                app.commit_template(old.as_deref(), &name);
                 app.template = None;
                 app.reload_templates();
             }
@@ -172,7 +174,10 @@ fn show_delete(app: &mut SyspadApp, ctx: &egui::Context) {
     });
     if yes {
         app.status = Some(match app.store.trash(&templates::path(app.store.dir(), &name)) {
-            Ok(_) => format!("Moved template {name} to the trash"),
+            Ok(_) => {
+                app.commit_template_deleted(&name);
+                format!("Moved template {name} to the trash")
+            }
             Err(e) => format!("Can't move template {name} to the trash: {e}"),
         });
         app.reload_templates();

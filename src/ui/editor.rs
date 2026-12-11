@@ -62,13 +62,13 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
             let start = ui.cursor().right();
-            if ui.button("?").on_hover_text("Help").clicked() {
-                app.show_help = true;
+            if ui.button("?").on_hover_text("Help (F1)").clicked() {
+                app.help.open = true;
             }
             // Stays open on A- and A+, so the size can change in several steps.
             let stay = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
             let menu = egui::containers::menu::MenuButton::new(TEXT).config(stay);
-            menu.ui(ui, |ui| text_menu(app, ui)).0.on_hover_text("Text size and font");
+            menu.ui(ui, |ui| text_menu(app, ui)).0.on_hover_text("Text size, theme and font");
             if ui.toggle_value(&mut app.settings.outline, OUTLINE).on_hover_text("Outline: headings of the note").changed() {
                 app.save_settings();
             }
@@ -413,7 +413,7 @@ fn picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
     }
 }
 
-const DEFAULT_FONT: &str = "Default font";
+pub(super) const DEFAULT_FONT: &str = "Default font";
 
 /// Font family list. System fonts are scanned when it first opens.
 /// Menu with the text size and the font of the editor and preview.
@@ -425,6 +425,19 @@ fn text_menu(app: &mut SyspadApp, ui: &mut egui::Ui) {
         ui.label(format!("{} pt", app.settings.font_size));
         if ui.button("A+").on_hover_text("Larger text").clicked() {
             app.change_font_size(1.0);
+        }
+    });
+    ui.separator();
+    ui.horizontal(|ui| {
+        use crate::settings::Theme;
+        let mut theme = app.settings.theme;
+        ui.label("Theme");
+        ui.selectable_value(&mut theme, Theme::System, "System").on_hover_text("Light or dark, as your system");
+        ui.selectable_value(&mut theme, Theme::Light, "Light");
+        ui.selectable_value(&mut theme, Theme::Dark, "Dark");
+        if theme != app.settings.theme {
+            let ctx = ui.ctx().clone();
+            app.set_theme(theme, &ctx);
         }
     });
     ui.separator();
