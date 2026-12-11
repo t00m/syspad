@@ -1,0 +1,1319 @@
+//! Syncs the notes folder with a git remote through the installed `git` program.
+
+use std::ffi::OsString;
+use std::fmt;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use crate::run::Job;
+
+/// What syspad sets so that git never waits for an answer: there is no terminal.
+const BATCH_SSH: &str = "ssh -o BatchMode=yes";
+
+/// How git is started: the program, and extra environment (tests isolate git with it).
+#[derive(Clone, Debug)]
+pub struct Options {
+    pub program: OsString,
+    pub env: Vec<(OsString, OsString)>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { program: "git".into(), env: Vec::new() }
+    }
+}
+
+/// What a git command printed, and its exit code.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Out {
+    pub code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+impl Out {
+    pub fn ok(&self) -> bool {
+        self.code == Some(0)
+    }
+}
+
+/// Why git did not do what syspad asked. Each one reads as the message the window shows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum GitError {
+    Missing,
+    NotRepo(PathBuf),
+    NoUpstream(String),
+    /// The repository is in a merge, rebase or cherry-pick.
+    Busy(&'static str),
+    /// A conflict in a file that is not a note.
+    Stopped(String),
+    /// The git command (pull, push, ...) ran longer than the timeout.
+    TimedOut(String),
+    /// First line of git's error output.
+    Failed(String),
+}
+
+impl fmt::Display for GitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            GitError::Missing => write!(f, "git not found: install git to sync notes"),
+            GitError::NotRepo(dir) => write!(f, "Not a git repository: {}", dir.display()),
+            GitError::NoUpstream(branch) => write!(f, "No upstream for branch {branch}: run git push -u once"),
+            GitError::Busy(state) => write!(f, "Repository needs attention: {state}"),
+            GitError::Stopped(file) => write!(f, "Sync stopped: resolve the conflict in {file} with git"),
+            GitError::TimedOut(cmd) => write!(f, "git {cmd} timed out"),
+            GitError::Failed(line) => write!(f, "{line}"),
+        }
+    }
+}
+
+/// First line with text of git's error output, else of its output.
+fn first_line(out: &Out, args: &[&str]) -> String {
+    let line = |s: &str| s.lines().map(str::trim).find(|l| !l.is_empty()).map(str::to_string);
+    line(&out.stderr).or_else(|| line(&out.stdout)).unwrap_or_else(|| format!("git {} failed", name(args)))
+}
+
+/// The git command of an argument list: the first one that is not an option.
+fn name(args: &[&str]) -> String {
+    args.iter().find(|a| !a.starts_with('-')).unwrap_or(&"").to_string()
+}
+
+/// True when the user picked an SSH program: syspad then leaves SSH alone (plink users).
+pub fn user_ssh(env: impl Fn(&str) -> Option<OsString>, ssh_config: Option<&str>) -> bool {
+    ["GIT_SSH_COMMAND", "GIT_SSH"].iter().any(|k| env(k).is_some_and(|v| !v.is_empty()))
+        || ssh_config.is_some_and(|c| !c.trim().is_empty())
+}
+
+/// Runs git commands in the notes folder.
+pub struct Git {
+    dir: PathBuf,
+    options: Options,
+    timeout: Duration,
+    /// Whether to set `GIT_SSH_COMMAND`; found on the first command.
+    batch_ssh: std::cell::OnceCell<bool>,
+    /// Every argument list run, for the tests.
+    #[cfg(test)]
+    log: std::cell::RefCell<Vec<Vec<String>>>,
+}
+
+impl Git {
+    pub fn new(dir: PathBuf, options: Options, timeout: Duration) -> Self {
+        Git {
+            dir,
+            options,
+            timeout,
+            batch_ssh: Default::default(),
+            #[cfg(test)]
+            log: Default::default(),
+        }
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// The command for these arguments, with an environment in which nothing can prompt.
+    fn command(&self, args: &[&str], batch_ssh: bool) -> Command {
+        let mut c = Command::new(&self.options.program);
+        c.args(args).current_dir(&self.dir);
+        c.env("GIT_TERMINAL_PROMPT", "0").env("GIT_PAGER", "cat").env("GIT_MERGE_AUTOEDIT", "no");
+        // Git's messages are read by syspad (first error line), so they stay in English.
+        c.env("LC_ALL", "C").env("LANGUAGE", "");
+        if batch_ssh {
+            c.env("GIT_SSH_COMMAND", BATCH_SSH);
+        }
+        for (k, v) in &self.options.env {
+            c.env(k, v);
+        }
+        c
+    }
+
+    fn batch_ssh(&self) -> Result<bool, GitError> {
+        if let Some(b) = self.batch_ssh.get() {
+            return Ok(*b);
+        }
+        let config = self.spawn(&["config", "--get", "core.sshCommand"], false)?;
+        let env = |k: &str| self.options.env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()).or_else(|| std::env::var_os(k));
+        let b = !user_ssh(env, config.ok().then_some(config.stdout.as_str()));
+        Ok(*self.batch_ssh.get_or_init(|| b))
+    }
+
+    /// Runs git and waits, at most the timeout. A non-zero exit is not an error here.
+    pub fn output(&self, args: &[&str]) -> Result<Out, GitError> {
+        let batch = self.batch_ssh()?;
+        self.spawn(args, batch)
+    }
+
+    fn spawn(&self, args: &[&str], batch_ssh: bool) -> Result<Out, GitError> {
+        #[cfg(test)]
+        self.log.borrow_mut().push(args.iter().map(|a| a.to_string()).collect());
+        let mut job = Job::spawn(self.command(args, batch_ssh), || {}).map_err(|e| match e.kind() {
+            // A missing working folder gives NotFound on Linux and "directory name is invalid" on Windows.
+            _ if !self.dir.is_dir() => GitError::NotRepo(self.dir.clone()),
+            io::ErrorKind::NotFound => GitError::Missing,
+            _ => GitError::Failed(format!("Can't run git: {e}")),
+        })?;
+        let end = Instant::now() + self.timeout;
+        loop {
+            if let Some(ran) = job.poll() {
+                return Ok(Out { code: ran.code, stdout: ran.stdout, stderr: ran.stderr });
+            }
+            if Instant::now() >= end {
+                job.stop();
+                return Err(GitError::TimedOut(name(args)));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Runs git; a non-zero exit is an error with git's first error line.
+    pub fn run(&self, args: &[&str]) -> Result<Out, GitError> {
+        let out = self.output(args)?;
+        if out.ok() { Ok(out) } else { Err(GitError::Failed(first_line(&out, args))) }
+    }
+}
+
+/// The upstream of the current branch.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Upstream {
+    pub remote: String,
+    pub branch: String,
+    pub url: String,
+}
+
+/// What `inspect` found: the current branch and its upstream, if any.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Repo {
+    pub branch: String,
+    pub upstream: Option<Upstream>,
+}
+
+impl Git {
+    /// Checks that git runs and the notes folder is a work tree, and finds the branch and its upstream.
+    /// Only reads.
+    pub fn inspect(&self) -> Result<Repo, GitError> {
+        self.run(&["--version"])?;
+        if !self.own_repo()? {
+            return Err(GitError::NotRepo(self.dir.clone()));
+        }
+        let branch = self.run(&["symbolic-ref", "--short", "HEAD"])?.stdout.trim().to_string();
+        Ok(Repo { upstream: self.upstream(&branch)?, branch })
+    }
+
+    /// True when the notes folder is the top folder of a work tree. A folder inside the work tree
+    /// of another repository is not: its commits would go to that repository.
+    fn own_repo(&self) -> Result<bool, GitError> {
+        let out = self.output(&["rev-parse", "--show-prefix"])?;
+        Ok(out.ok() && out.stdout.trim().is_empty())
+    }
+
+    fn config(&self, key: &str) -> Result<Option<String>, GitError> {
+        let out = self.output(&["config", "--get", key])?;
+        Ok(out.ok().then(|| out.stdout.trim().to_string()).filter(|v| !v.is_empty()))
+    }
+
+    fn upstream(&self, branch: &str) -> Result<Option<Upstream>, GitError> {
+        let remote = self.config(&format!("branch.{branch}.remote"))?;
+        let merge = self.config(&format!("branch.{branch}.merge"))?;
+        let (Some(remote), Some(merge)) = (remote, merge) else { return Ok(None) };
+        // "." means a local branch, which is no server to sync with.
+        if remote == "." {
+            return Ok(None);
+        }
+        let url = self.run(&["remote", "get-url", &remote])?.stdout.trim().to_string();
+        let branch = merge.strip_prefix("refs/heads/").unwrap_or(&merge).to_string();
+        Ok(Some(Upstream { remote, branch, url }))
+    }
+
+    /// The unfinished operation the repository is in, if any: "rebase", "merge" or "cherry-pick".
+    pub fn busy(&self) -> Result<Option<&'static str>, GitError> {
+        for (path, state) in [("rebase-merge", "rebase"), ("rebase-apply", "rebase"), ("MERGE_HEAD", "merge"), ("CHERRY_PICK_HEAD", "cherry-pick")] {
+            let found = self.run(&["rev-parse", "--git-path", path])?.stdout.trim().to_string();
+            if self.dir.join(found).exists() {
+                return Ok(Some(state));
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// Commit message for a new or changed note.
+pub fn save_message(name: &str) -> String {
+    format!("syspad: save {name}")
+}
+
+/// Commit message for a note renamed by a project change.
+pub fn rename_message(old: &str, new: &str) -> String {
+    format!("syspad: rename {old} to {new}")
+}
+
+/// Commit message for a note or template moved to the trash.
+pub fn delete_message(name: &str) -> String {
+    format!("syspad: delete {name}")
+}
+
+/// Commit message for `.bookmarks` or a template.
+pub fn update_message(name: &str) -> String {
+    format!("syspad: update {name}")
+}
+
+/// Commit message for the merge that keeps both sides of a conflict.
+pub fn keep_both_message(name: &str) -> String {
+    format!("syspad: keep both {name}")
+}
+
+impl Git {
+    /// Commits these files (relative to the notes folder) as they are on disk, removals included.
+    /// Only these files go in: what else the user staged stays staged. False when nothing changed.
+    pub fn commit(&self, paths: &[String], message: &str) -> Result<bool, GitError> {
+        let mut keep = Vec::new();
+        for path in paths {
+            let tracked = || self.run(&["ls-files", "--", path]).map(|o| !o.stdout.trim().is_empty());
+            if self.dir.join(path).exists() || tracked()? {
+                keep.push(path.as_str());
+            }
+        }
+        if keep.is_empty() {
+            return Ok(false);
+        }
+        self.run(&[&["add", "-A", "--"], keep.as_slice()].concat())?;
+        let staged = self.output(&[&["diff", "--cached", "--quiet", "--"], keep.as_slice()].concat())?;
+        if staged.ok() {
+            return Ok(false);
+        }
+        self.run(&[&["commit", "-q", "-m", message, "--"], keep.as_slice()].concat())?;
+        Ok(true)
+    }
+}
+
+/// Lines syspad needs in `.gitignore`: per-machine settings and deleted notes stay home.
+pub const IGNORE: &[&str] = &[".syspad.conf", ".trash/"];
+/// Lines syspad needs in `.gitattributes`: bookmarks of two machines merge, notes keep LF.
+pub const ATTRIBUTES: &[&str] = &[".bookmarks merge=union", "*.md text eol=lf"];
+
+/// Adds the missing lines to a file, keeping what is in it. True when it changed.
+fn complete(file: &Path, lines: &[&str]) -> io::Result<bool> {
+    let mut text = match std::fs::read_to_string(file) {
+        Ok(t) => t,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
+    let missing: Vec<&str> = lines.iter().copied().filter(|l| !text.lines().any(|t| t.trim() == *l)).collect();
+    if missing.is_empty() {
+        return Ok(false);
+    }
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    for line in missing {
+        text.push_str(line);
+        text.push('\n');
+    }
+    std::fs::write(file, text)?;
+    Ok(true)
+}
+
+impl Git {
+    /// Makes sure `.gitignore` and `.gitattributes` hold syspad's lines, and commits them.
+    pub fn setup(&self) -> Result<(), GitError> {
+        for (name, lines) in [(".gitignore", IGNORE), (".gitattributes", ATTRIBUTES)] {
+            complete(&self.dir.join(name), lines).map_err(|e| GitError::Failed(format!("Can't write {name}: {e}")))?;
+        }
+        self.commit(&[".gitignore".into(), ".gitattributes".into()], "syspad: set up sync")?;
+        Ok(())
+    }
+}
+
+/// What a sync did: notes it changed, conflicts it kept both sides of, notes it put in the trash.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Synced {
+    /// Files (relative to the notes folder) the pull changed, added or removed.
+    pub changed: Vec<String>,
+    /// For each note with a conflict: its name, and the new note with the local text.
+    pub conflicts: Vec<(String, String)>,
+    /// Notes the pull removed, saved in `.trash/`.
+    pub trashed: Vec<String>,
+}
+
+/// True for a note file right in the notes folder.
+fn is_note(path: &str) -> bool {
+    !path.contains('/') && crate::naming::parse_filename(path).is_some()
+}
+
+fn lines(out: Out) -> Vec<String> {
+    out.stdout.lines().filter(|l| !l.is_empty()).map(str::to_string).collect()
+}
+
+impl Git {
+    fn head(&self) -> Result<Option<String>, GitError> {
+        let out = self.output(&["rev-parse", "-q", "--verify", "HEAD"])?;
+        Ok(out.ok().then(|| out.stdout.trim().to_string()))
+    }
+
+    /// Files with a conflict.
+    fn unmerged(&self) -> Result<Vec<String>, GitError> {
+        self.run(&["diff", "--name-only", "--relative", "--diff-filter=U"]).map(lines)
+    }
+
+    /// Pulls with rebase from the upstream, then pushes the current branch to it.
+    /// `now` names the notes made for conflicts.
+    pub fn sync(&self, now: chrono::NaiveDateTime) -> Result<Synced, GitError> {
+        if let Some(state) = self.busy()? {
+            return Err(GitError::Busy(state));
+        }
+        let branch = self.run(&["symbolic-ref", "--short", "HEAD"])?.stdout.trim().to_string();
+        let up = self.upstream(&branch)?.ok_or(GitError::NoUpstream(branch))?;
+        let before = self.head()?;
+        let pull = ["pull", "-q", "--rebase", "--autostash", up.remote.as_str(), up.branch.as_str()];
+        let out = self.output(&pull)?;
+        let mut synced = Synced::default();
+        if !out.ok() {
+            let unmerged = self.unmerged()?;
+            if self.busy()? == Some("rebase") {
+                self.run(&["rebase", "--abort"])?;
+            }
+            if unmerged.is_empty() {
+                return Err(GitError::Failed(first_line(&out, &pull)));
+            }
+            synced.conflicts = self.keep_both(&up, now)?;
+        }
+        if let Some(before) = &before {
+            synced.changed = self.run(&["diff", "--name-only", "--relative", before, "HEAD"]).map(lines)?;
+            synced.trashed = self.trash_deleted(before)?;
+        }
+        self.run(&["push", "-q", &up.remote, &format!("HEAD:{}", up.branch)])?;
+        Ok(synced)
+    }
+
+    /// After an aborted rebase: merges the upstream, keeps the local text of each note with a
+    /// conflict as a new note, and takes the upstream text for the note itself. A conflict in any
+    /// other file aborts the merge and stops the sync.
+    fn keep_both(&self, up: &Upstream, now: chrono::NaiveDateTime) -> Result<Vec<(String, String)>, GitError> {
+        let theirs = format!("refs/remotes/{}/{}", up.remote, up.branch);
+        let merge = ["merge", "-q", "--no-edit", theirs.as_str()];
+        let out = self.output(&merge)?;
+        if out.ok() {
+            return Ok(Vec::new());
+        }
+        let unmerged = self.unmerged()?;
+        let abort = || -> Result<(), GitError> {
+            if self.busy()? == Some("merge") {
+                self.run(&["merge", "--abort"])?;
+            }
+            Ok(())
+        };
+        if unmerged.is_empty() {
+            abort()?;
+            return Err(GitError::Failed(first_line(&out, &merge)));
+        }
+        if let Some(file) = unmerged.iter().find(|f| !is_note(f)) {
+            abort()?;
+            return Err(GitError::Stopped(file.clone()));
+        }
+        let store = crate::store::NoteStore::new(self.dir.clone());
+        let mut kept = Vec::new();
+        for name in &unmerged {
+            let path = self.dir.join(name);
+            // The local side, if this machine did not delete the note.
+            let copy = if self.output(&["checkout", "--ours", "--", name])?.ok() {
+                let text = String::from_utf8_lossy(&std::fs::read(&path).map_err(|e| GitError::Failed(format!("Can't read {name}: {e}")))?).into_owned();
+                let project = crate::naming::parse_filename(name).map(|(_, _, p)| p).unwrap_or_default();
+                let meta = store.save_new(now, &project, &text).map_err(|e| GitError::Failed(format!("Can't save the local text of {name}: {e}")))?;
+                let copy = meta.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                self.run(&["add", "--", &copy])?;
+                copy
+            } else {
+                String::new()
+            };
+            // The upstream side, or its removal.
+            if self.output(&["checkout", "--theirs", "--", name])?.ok() {
+                self.run(&["add", "--", name])?;
+            } else {
+                self.run(&["rm", "-q", "--", name])?;
+            }
+            kept.push((name.clone(), copy));
+        }
+        let names: Vec<&str> = unmerged.iter().map(String::as_str).collect();
+        self.run(&["commit", "-q", "--no-edit", "-m", &keep_both_message(&names.join(", "))])?;
+        Ok(kept)
+    }
+
+    /// Copies notes the pull removed into `.trash/`, from their text before the pull.
+    fn trash_deleted(&self, before: &str) -> Result<Vec<String>, GitError> {
+        let deleted = self.run(&["diff", "--name-only", "--relative", "--diff-filter=D", before, "HEAD"]).map(lines)?;
+        let store = crate::store::NoteStore::new(self.dir.clone());
+        let mut trashed = Vec::new();
+        for name in deleted.into_iter().filter(|n| is_note(n)) {
+            // Back on disk byte for byte, then moved like a local delete.
+            self.run(&["restore", "--source", before, "--worktree", "--", &name])?;
+            store.trash(&self.dir.join(&name)).map_err(|e| GitError::Failed(format!("Can't put {name} in the trash: {e}")))?;
+            trashed.push(name);
+        }
+        Ok(trashed)
+    }
+}
+
+/// Work for the git thread.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Request {
+    Inspect,
+    /// For the sync window.
+    Check,
+    Connect { url: String, identity: Option<(String, String)>, skip: Vec<String> },
+    Setup,
+    /// Commit these files; `file` names them in an error.
+    Commit { paths: Vec<String>, message: String, file: String },
+    Sync,
+}
+
+/// What the git thread did.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    Inspected(Result<Repo, GitError>),
+    Checked(Result<Check, GitError>),
+    Connected(Result<Repo, GitError>),
+    SetUp(Result<(), GitError>),
+    Committed { file: String, result: Result<bool, GitError> },
+    Syncing,
+    Synced { at: chrono::NaiveDateTime, synced: Synced },
+    NotSynced(GitError),
+}
+
+/// How far sync is set up, for the sync window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Check {
+    /// What `git --version` printed.
+    pub version: String,
+    /// The repository of the notes folder; None while the folder is not one of its own.
+    pub repo: Option<Repo>,
+    /// URL of the remote to connect to, when the branch has no upstream yet.
+    pub remote: Option<String>,
+    /// git knows a name and an email for the commits.
+    pub identity: bool,
+}
+
+/// Commit message for the notes a folder had when it was connected.
+pub const CONNECT_MESSAGE: &str = "syspad: add the notes of this computer";
+
+impl Git {
+    /// Checks git and the notes folder for the sync window. Creates the folder if it is missing.
+    pub fn check(&self) -> Result<Check, GitError> {
+        // git runs in the folder, so it must exist first.
+        std::fs::create_dir_all(&self.dir).map_err(|e| GitError::Failed(format!("Can't create {}: {e}", self.dir.display())))?;
+        let version = self.run(&["--version"])?.stdout.trim().to_string();
+        let identity = self.config("user.name")?.is_some() && self.config("user.email")?.is_some();
+        if !self.own_repo()? {
+            return Ok(Check { version, repo: None, remote: None, identity });
+        }
+        let repo = self.inspect()?;
+        let remote = match repo.upstream {
+            Some(_) => None,
+            None => self.remote()?.map(|(_, url)| url),
+        };
+        Ok(Check { version, repo: Some(repo), remote, identity })
+    }
+
+    /// The remote to connect to, name and URL: origin, or else the first one.
+    fn remote(&self) -> Result<Option<(String, String)>, GitError> {
+        let names = lines(self.run(&["remote"])?);
+        let Some(name) = names.iter().find(|n| *n == "origin").or(names.first()).cloned() else { return Ok(None) };
+        let url = self.run(&["remote", "get-url", &name])?.stdout.trim().to_string();
+        Ok(Some((name, url)))
+    }
+
+    /// The default branch of the server; None when the server has no commits yet.
+    fn server_branch(&self, remote: &str) -> Result<Option<String>, GitError> {
+        let out = self.run(&["ls-remote", "--symref", remote, "HEAD"])?;
+        let branch = out.stdout.lines().find_map(|l| l.strip_prefix("ref: refs/heads/")).and_then(|l| l.split('\t').next());
+        Ok(branch.map(str::to_string))
+    }
+
+    /// Connects the notes folder to the repository at `url`, or to its remote when `url` is empty, and makes
+    /// the branch track the server. A folder that is no repository becomes one. Notes already on the server
+    /// come in next to the local ones. The local notes are committed, except `skip`; a server without
+    /// commits gets them pushed, a server with commits gets them at the first sync.
+    pub fn connect(&self, url: &str, identity: Option<(&str, &str)>, skip: &[String]) -> Result<Repo, GitError> {
+        let url = url.trim();
+        self.check()?;
+        if !self.own_repo()? {
+            self.run(&["init", "-q"])?;
+            self.run(&["symbolic-ref", "HEAD", "refs/heads/main"])?;
+        }
+        if let Some((name, email)) = identity {
+            self.run(&["config", "user.name", name.trim()])?;
+            self.run(&["config", "user.email", email.trim()])?;
+        }
+        let remote = match self.remote()? {
+            Some((name, existing)) if url.is_empty() || existing == url => name,
+            Some((name, existing)) => return Err(GitError::Failed(format!("The remote {name} of this repository is {existing}"))),
+            None if url.is_empty() => return Err(GitError::Failed("Give the address of the repository".into())),
+            None => {
+                self.run(&["remote", "add", "origin", url])?;
+                "origin".to_string()
+            }
+        };
+        let target = self.server_branch(&remote)?;
+        let branch = self.run(&["symbolic-ref", "--short", "HEAD"])?.stdout.trim().to_string();
+        if let Some(target) = &target {
+            self.run(&["fetch", "-q", &remote])?;
+            let theirs = format!("refs/remotes/{remote}/{target}");
+            if self.head()?.is_none() {
+                // A folder without commits takes the server's history; its files stay as they are.
+                self.run(&["reset", "-q", &theirs])?;
+                let missing: Vec<String> = self.run(&["ls-files", "-z", "--deleted"])?.stdout.split('\0').filter(|p| !p.is_empty()).map(str::to_string).collect();
+                for chunk in missing.chunks(100) {
+                    let paths: Vec<&str> = chunk.iter().map(String::as_str).collect();
+                    self.run(&[&["checkout", "-q", "--"], paths.as_slice()].concat())?;
+                }
+                if branch != *target {
+                    self.run(&["branch", "-M", target])?;
+                }
+            }
+            self.run(&["branch", "-q", "-u", &format!("{remote}/{target}")])?;
+        }
+        self.setup()?;
+        self.commit_all(skip)?;
+        if target.is_none() {
+            self.run(&["push", "-q", "-u", &remote, &format!("HEAD:{branch}")])?;
+        }
+        self.inspect()
+    }
+
+    /// Commits every file of the folder but `skip`.
+    fn commit_all(&self, skip: &[String]) -> Result<bool, GitError> {
+        self.run(&["add", "-A"])?;
+        let born = self.head()?.is_some();
+        for chunk in skip.chunks(100) {
+            let paths: Vec<&str> = chunk.iter().map(String::as_str).collect();
+            let unstage: &[&str] = if born { &["reset", "-q", "--"] } else { &["rm", "-q", "--cached", "--ignore-unmatch", "--"] };
+            self.run(&[unstage, paths.as_slice()].concat())?;
+        }
+        if self.output(&["diff", "--cached", "--quiet"])?.ok() {
+            return Ok(false);
+        }
+        self.run(&["commit", "-q", "-m", CONNECT_MESSAGE])?;
+        Ok(true)
+    }
+}
+
+/// Runs git requests one after the other on its own thread, so the window never waits.
+pub struct Worker {
+    tx: std::sync::mpsc::Sender<Request>,
+    rx: std::sync::mpsc::Receiver<Event>,
+}
+
+fn local_now() -> chrono::NaiveDateTime {
+    use chrono::Timelike;
+    let t = chrono::Local::now().naive_local();
+    t.with_nanosecond(0).unwrap_or(t)
+}
+
+impl Worker {
+    /// Starts the thread. `wake` is called after each event, to repaint the window.
+    pub fn start(git: Git, wake: impl Fn() + Send + 'static) -> Worker {
+        let (tx, requests) = std::sync::mpsc::channel::<Request>();
+        let (events, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let send = |e: Event| {
+                let _ = events.send(e);
+                wake();
+            };
+            let mut queue = std::collections::VecDeque::new();
+            loop {
+                if queue.is_empty() {
+                    match requests.recv() {
+                        Ok(r) => queue.push_back(r),
+                        Err(_) => return,
+                    }
+                }
+                queue.extend(requests.try_iter());
+                let Some(request) = queue.pop_front() else { continue };
+                match request {
+                    Request::Inspect => send(Event::Inspected(git.inspect())),
+                    Request::Check => send(Event::Checked(git.check())),
+                    Request::Connect { url, identity, skip } => {
+                        let identity = identity.as_ref().map(|(n, e)| (n.as_str(), e.as_str()));
+                        send(Event::Connected(git.connect(&url, identity, &skip)));
+                    }
+                    Request::Setup => send(Event::SetUp(git.setup())),
+                    Request::Commit { paths, message, file } => send(Event::Committed { file, result: git.commit(&paths, &message) }),
+                    Request::Sync => {
+                        // Syncs waiting in the queue are the same sync.
+                        queue.retain(|r| *r != Request::Sync);
+                        send(Event::Syncing);
+                        let at = local_now();
+                        send(match git.sync(at) {
+                            Ok(synced) => Event::Synced { at, synced },
+                            Err(e) => Event::NotSynced(e),
+                        });
+                        // A sync asked for while this one ran is done already.
+                        queue.extend(requests.try_iter().filter(|r| *r != Request::Sync));
+                    }
+                }
+            }
+        });
+        Worker { tx, rx }
+    }
+
+    pub fn send(&self, request: Request) {
+        let _ = self.tx.send(request);
+    }
+
+    /// Events since the last call.
+    pub fn events(&self) -> Vec<Event> {
+        self.rx.try_iter().collect()
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// A notes folder that is a new git repository on branch main, isolated from the user's git config.
+    pub(crate) struct TestRepo {
+        pub tmp: tempfile::TempDir,
+        pub notes: PathBuf,
+    }
+
+    impl TestRepo {
+        pub fn options(&self) -> Options {
+            let config = self.tmp.path().join("gitconfig");
+            if !config.exists() {
+                std::fs::write(&config, "").unwrap();
+            }
+            Options {
+                program: "git".into(),
+                env: vec![
+                    ("GIT_CONFIG_GLOBAL".into(), config.into()),
+                    ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
+                    ("GIT_CEILING_DIRECTORIES".into(), self.tmp.path().into()),
+                    ("GIT_AUTHOR_DATE".into(), "2026-12-10T10:00:00".into()),
+                ],
+            }
+        }
+
+        pub fn git_in(&self, dir: &Path) -> Git {
+            Git::new(dir.to_path_buf(), self.options(), Duration::from_secs(30))
+        }
+
+        pub fn git(&self) -> Git {
+            self.git_in(&self.notes)
+        }
+
+        /// A new folder of the test with `git init -b main` and a test user.
+        pub fn init(&self, name: &str) -> PathBuf {
+            let dir = self.tmp.path().join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            let git = self.git_in(&dir);
+            git.run(&["init", "-q", "-b", "main"]).unwrap();
+            git.run(&["config", "user.name", "Test"]).unwrap();
+            git.run(&["config", "user.email", "test@example.org"]).unwrap();
+            dir
+        }
+    }
+
+    pub(crate) fn repo() -> TestRepo {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut r = TestRepo { notes: PathBuf::new(), tmp };
+        r.notes = r.init("notes");
+        r
+    }
+
+    /// A bare repository as the server of `notes`, with one note pushed and `main` tracking it.
+    pub(crate) fn with_upstream(r: &TestRepo) -> PathBuf {
+        let server = r.tmp.path().join("server.git");
+        r.git_in(r.tmp.path()).run(&["init", "-q", "--bare", "-b", "main", server.to_str().unwrap()]).unwrap();
+        let git = r.git();
+        git.run(&["remote", "add", "origin", server.to_str().unwrap()]).unwrap();
+        std::fs::write(r.notes.join("20261201_090000-infra.md"), "first\n").unwrap();
+        git.run(&["add", "-A"]).unwrap();
+        git.run(&["commit", "-q", "-m", "first"]).unwrap();
+        git.run(&["push", "-q", "-u", "origin", "main"]).unwrap();
+        server
+    }
+
+    #[test]
+    fn inspect_finds_branch_and_upstream() {
+        let r = repo();
+        let server = with_upstream(&r);
+        let repo = r.git().inspect().unwrap();
+        assert_eq!(repo.branch, "main");
+        let up = repo.upstream.unwrap();
+        assert_eq!((up.remote.as_str(), up.branch.as_str(), up.url.as_str()), ("origin", "main", server.to_str().unwrap()));
+    }
+
+    #[test]
+    fn inspect_without_upstream() {
+        let r = repo();
+        assert_eq!(r.git().inspect(), Ok(Repo { branch: "main".into(), upstream: None }));
+        assert_eq!(GitError::NoUpstream("main".into()).to_string(), "No upstream for branch main: run git push -u once");
+    }
+
+    #[test]
+    fn plain_folder_is_not_a_repo() {
+        let r = repo();
+        let plain = r.tmp.path().join("plain");
+        std::fs::create_dir(&plain).unwrap();
+        let git = r.git_in(&plain);
+        // GIT_CEILING_DIRECTORIES keeps git from finding a repository above the temp folder.
+        let err = git.inspect().unwrap_err();
+        assert_eq!(err, GitError::NotRepo(plain.clone()));
+        assert_eq!(err.to_string(), format!("Not a git repository: {}", plain.display()));
+    }
+
+    #[test]
+    fn busy_repo_is_left_alone() {
+        let r = repo();
+        with_upstream(&r);
+        let git = r.git();
+        assert_eq!(git.busy(), Ok(None));
+        let dir = git.run(&["rev-parse", "--git-path", "rebase-merge"]).unwrap().stdout.trim().to_string();
+        std::fs::create_dir_all(r.notes.join(dir)).unwrap();
+        assert_eq!(git.busy(), Ok(Some("rebase")));
+        assert_eq!(GitError::Busy("rebase").to_string(), "Repository needs attention: rebase");
+    }
+
+    /// Subject of the last commit, and the files it changed.
+    pub(crate) fn last_commit(git: &Git) -> (String, Vec<String>) {
+        let subject = git.run(&["log", "-1", "--format=%s"]).unwrap().stdout.trim().to_string();
+        let files = git.run(&["show", "--name-only", "--no-renames", "--format=", "HEAD"]).unwrap().stdout;
+        (subject, files.lines().map(str::to_string).collect())
+    }
+
+    fn ts(s: &str) -> chrono::NaiveDateTime {
+        chrono::NaiveDateTime::parse_from_str(s, "%Y%m%d_%H%M%S").unwrap()
+    }
+
+    fn file_name(p: &Path) -> String {
+        p.file_name().unwrap().to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn save_commits_the_note() {
+        let r = repo();
+        let git = r.git();
+        std::fs::write(r.notes.join("other.txt"), "user work").unwrap();
+        git.run(&["add", "other.txt"]).unwrap();
+        let store = crate::store::NoteStore::new(r.notes.clone());
+        let meta = store.save_new(ts("20261210_101500"), "infra", "df -h").unwrap();
+        let name = file_name(&meta.path);
+        assert_eq!(name, "20261210_101500-infra.md");
+        assert_eq!(git.commit(std::slice::from_ref(&name), &save_message(&name)), Ok(true));
+        assert_eq!(last_commit(&git), ("syspad: save 20261210_101500-infra.md".into(), vec![name.clone()]));
+        // The user's staged file is still staged, and saving nothing new commits nothing.
+        assert_eq!(git.run(&["diff", "--cached", "--name-only"]).unwrap().stdout, "other.txt\n");
+        assert_eq!(git.commit(std::slice::from_ref(&name), &save_message(&name)), Ok(false));
+    }
+
+    #[test]
+    fn project_change_commits_rename() {
+        let r = repo();
+        let git = r.git();
+        let store = crate::store::NoteStore::new(r.notes.clone());
+        let meta = store.save_new(ts("20261210_101500"), "infra", "df -h").unwrap();
+        let old = file_name(&meta.path);
+        git.commit(std::slice::from_ref(&old), &save_message(&old)).unwrap();
+        let moved = store.save_existing(&meta, "web", "df -h").unwrap();
+        let new = file_name(&moved.path);
+        assert_eq!(git.commit(&[old.clone(), new.clone()], &rename_message(&old, &new)), Ok(true));
+        let (subject, mut files) = last_commit(&git);
+        files.sort();
+        assert_eq!(subject, "syspad: rename 20261210_101500-infra.md to 20261210_101500-web.md");
+        assert_eq!(files, vec![old, new]);
+    }
+
+    #[test]
+    fn trash_commits_removal() {
+        let r = repo();
+        let git = r.git();
+        let store = crate::store::NoteStore::new(r.notes.clone());
+        let meta = store.save_new(ts("20261210_101500"), "infra", "df -h").unwrap();
+        let name = file_name(&meta.path);
+        git.commit(std::slice::from_ref(&name), &save_message(&name)).unwrap();
+        store.trash(&meta.path).unwrap();
+        assert_eq!(git.commit(std::slice::from_ref(&name), &delete_message(&name)), Ok(true));
+        assert_eq!(last_commit(&git), (format!("syspad: delete {name}"), vec![name.clone()]));
+        assert!(git.run(&["ls-files"]).unwrap().stdout.is_empty());
+        // A note that never reached git leaves nothing to commit.
+        let local = store.save_new(ts("20261210_111500"), "infra", "x").unwrap();
+        store.trash(&local.path).unwrap();
+        assert_eq!(git.commit(&[file_name(&local.path)], "syspad: delete x"), Ok(false));
+    }
+
+    #[test]
+    fn bookmark_commits_bookmarks() {
+        let r = repo();
+        let git = r.git();
+        let store = crate::store::NoteStore::new(r.notes.clone());
+        let meta = store.save_new(ts("20261210_101500"), "infra", "df -h").unwrap();
+        let mut marks = crate::bookmarks::Bookmarks::load(&r.notes);
+        marks.toggle(&meta.path).unwrap();
+        let file = crate::bookmarks::FILE_NAME.to_string();
+        assert_eq!(git.commit(std::slice::from_ref(&file), &update_message(&file)), Ok(true));
+        assert_eq!(last_commit(&git), ("syspad: update .bookmarks".into(), vec![file]));
+    }
+
+    #[test]
+    fn repo_files_are_completed() {
+        let r = repo();
+        let git = r.git();
+        std::fs::write(r.notes.join(".gitignore"), "*.bak").unwrap();
+        std::fs::write(r.notes.join(".gitattributes"), "*.md text eol=lf\n").unwrap();
+        git.setup().unwrap();
+        assert_eq!(std::fs::read_to_string(r.notes.join(".gitignore")).unwrap(), "*.bak\n.syspad.conf\n.trash/\n");
+        assert_eq!(std::fs::read_to_string(r.notes.join(".gitattributes")).unwrap(), "*.md text eol=lf\n.bookmarks merge=union\n");
+        let (subject, mut files) = last_commit(&git);
+        files.sort();
+        assert_eq!((subject.as_str(), files), ("syspad: set up sync", vec![".gitattributes".to_string(), ".gitignore".to_string()]));
+        // A second time adds nothing and commits nothing.
+        let head = git.run(&["rev-parse", "HEAD"]).unwrap().stdout;
+        git.setup().unwrap();
+        assert_eq!(git.run(&["rev-parse", "HEAD"]).unwrap().stdout, head);
+        // Settings and the trash are ignored now.
+        std::fs::write(r.notes.join(".syspad.conf"), "font_size = 14\n").unwrap();
+        std::fs::create_dir(r.notes.join(".trash")).unwrap();
+        std::fs::write(r.notes.join(".trash/x.md"), "x").unwrap();
+        assert_eq!(git.run(&["status", "--porcelain"]).unwrap().stdout, "");
+    }
+
+    /// A second clone of the server, with a test user.
+    pub(crate) fn clone(r: &TestRepo, server: &Path, name: &str) -> PathBuf {
+        let dir = r.tmp.path().join(name);
+        r.git_in(r.tmp.path()).run(&["clone", "-q", server.to_str().unwrap(), dir.to_str().unwrap()]).unwrap();
+        let git = r.git_in(&dir);
+        git.run(&["config", "user.name", "Other"]).unwrap();
+        git.run(&["config", "user.email", "other@example.org"]).unwrap();
+        dir
+    }
+
+    fn commit_all(git: &Git, message: &str) {
+        git.run(&["add", "-A"]).unwrap();
+        git.run(&["commit", "-q", "-m", message]).unwrap();
+    }
+
+    pub(crate) fn now() -> chrono::NaiveDateTime {
+        ts("20261211_120000")
+    }
+
+    #[test]
+    fn no_upstream_no_push() {
+        let r = repo();
+        let server = r.tmp.path().join("server.git");
+        r.git_in(r.tmp.path()).run(&["init", "-q", "--bare", "-b", "main", server.to_str().unwrap()]).unwrap();
+        let git = r.git();
+        git.run(&["remote", "add", "origin", server.to_str().unwrap()]).unwrap();
+        std::fs::write(r.notes.join("20261201_090000-infra.md"), "x").unwrap();
+        commit_all(&git, "local");
+        let err = git.sync(now()).unwrap_err();
+        assert_eq!(err.to_string(), "No upstream for branch main: run git push -u once");
+        assert!(!r.git_in(&server).output(&["rev-parse", "-q", "--verify", "main"]).unwrap().ok());
+    }
+
+    #[test]
+    fn pull_then_push_to_upstream() {
+        let r = repo();
+        let server = with_upstream(&r);
+        let other = clone(&r, &server, "other");
+        std::fs::write(other.join("20261202_090000-web.md"), "from the other machine").unwrap();
+        commit_all(&r.git_in(&other), "other");
+        r.git_in(&other).run(&["push", "-q"]).unwrap();
+        let git = r.git();
+        std::fs::write(r.notes.join("20261203_090000-ops.md"), "from here").unwrap();
+        commit_all(&git, "here");
+        let synced = git.sync(now()).unwrap();
+        assert_eq!(std::fs::read_to_string(r.notes.join("20261202_090000-web.md")).unwrap(), "from the other machine");
+        assert!(synced.changed.contains(&"20261202_090000-web.md".to_string()), "{synced:?}");
+        let server_log = r.git_in(&server).run(&["log", "--format=%s", "main"]).unwrap().stdout;
+        assert_eq!(server_log, "here\nother\nfirst\n");
+        // History stays a line: no merge commit.
+        assert_eq!(git.run(&["rev-list", "--merges", "HEAD"]).unwrap().stdout, "");
+    }
+
+    #[test]
+    fn offline_keeps_local_commits() {
+        let r = repo();
+        with_upstream(&r);
+        let git = r.git();
+        git.run(&["remote", "set-url", "origin", r.tmp.path().join("gone.git").to_str().unwrap()]).unwrap();
+        std::fs::write(r.notes.join("20261203_090000-ops.md"), "from here").unwrap();
+        commit_all(&git, "here");
+        let err = git.sync(now()).unwrap_err();
+        let GitError::Failed(line) = &err else { panic!("{err:?}") };
+        assert!(line.contains("gone.git"), "{line}");
+        assert_eq!(last_commit(&git).0, "here");
+        assert_eq!(git.busy(), Ok(None));
+    }
+
+    #[test]
+    fn pull_delete_goes_to_trash() {
+        let r = repo();
+        let server = with_upstream(&r);
+        let other = clone(&r, &server, "other");
+        let og = r.git_in(&other);
+        og.run(&["rm", "-q", "20261201_090000-infra.md"]).unwrap();
+        og.run(&["commit", "-q", "-m", "delete"]).unwrap();
+        og.run(&["push", "-q"]).unwrap();
+        let synced = r.git().sync(now()).unwrap();
+        assert!(!r.notes.join("20261201_090000-infra.md").exists());
+        assert_eq!(std::fs::read_to_string(r.notes.join(".trash/20261201_090000-infra.md")).unwrap(), "first\n");
+        assert_eq!(synced.trashed, vec!["20261201_090000-infra.md".to_string()]);
+        assert!(!r.notes.join(".trash/.syspad-pulled").exists());
+    }
+
+    /// Argument lists syspad must never run.
+    pub(crate) fn destructive(args: &[String]) -> bool {
+        let has = |a: &str| args.iter().any(|x| x == a);
+        let at = |i: usize, a: &str| args.get(i).is_some_and(|x| x == a);
+        has("--force")
+            || has("-f") && at(0, "push")
+            || at(0, "reset") && has("--hard")
+            || at(0, "remote") && ["add", "set-url", "remove", "rm", "rename"].iter().any(|s| at(1, s))
+            || at(0, "branch") && (has("-D") || has("--delete"))
+            || at(0, "push") && (has("--delete") || has("-d"))
+    }
+
+    #[test]
+    fn no_destructive_commands() {
+        let r = repo();
+        let server = with_upstream(&r);
+        let other = clone(&r, &server, "other");
+        std::fs::write(other.join("20261202_090000-web.md"), "x").unwrap();
+        commit_all(&r.git_in(&other), "other");
+        r.git_in(&other).run(&["push", "-q"]).unwrap();
+        let git = r.git();
+        git.inspect().unwrap();
+        git.setup().unwrap();
+        std::fs::write(r.notes.join("20261203_090000-ops.md"), "y").unwrap();
+        git.commit(&["20261203_090000-ops.md".into()], "syspad: save x").unwrap();
+        git.sync(now()).unwrap();
+        let log = git.log.borrow();
+        assert!(log.iter().any(|a| a[0] == "push"));
+        assert!(log.iter().any(|a| a[0] == "pull"));
+        let bad: Vec<_> = log.iter().filter(|a| destructive(a)).collect();
+        assert!(bad.is_empty(), "{bad:?}");
+        assert!(destructive(&["push".into(), "--force".into()]) && destructive(&["remote".into(), "add".into()]));
+    }
+
+    /// The same note changed on both clones; the other one pushed first.
+    fn conflict(r: &TestRepo, file: &str) -> PathBuf {
+        let server = with_upstream(r);
+        let other = clone(r, &server, "other");
+        std::fs::write(other.join(file), "remote text\n").unwrap();
+        commit_all(&r.git_in(&other), "remote change");
+        r.git_in(&other).run(&["push", "-q"]).unwrap();
+        std::fs::write(r.notes.join(file), "local text\n").unwrap();
+        commit_all(&r.git(), "local change");
+        server
+    }
+
+    const NOTE: &str = "20261201_090000-infra.md";
+
+    #[test]
+    fn conflict_aborts_rebase() {
+        let r = repo();
+        conflict(&r, NOTE);
+        let git = r.git();
+        git.sync(now()).unwrap();
+        assert_eq!(git.busy(), Ok(None));
+        assert!(git.log.borrow().iter().any(|a| a[..2] == ["rebase".to_string(), "--abort".to_string()]));
+        assert_eq!(git.run(&["status", "--porcelain"]).unwrap().stdout, "");
+    }
+
+    #[test]
+    fn conflict_keeps_both() {
+        let r = repo();
+        let server = conflict(&r, NOTE);
+        let git = r.git();
+        let synced = git.sync(now()).unwrap();
+        let copy = "20261211_120000-infra.md";
+        assert_eq!(synced.conflicts, vec![(NOTE.to_string(), copy.to_string())]);
+        assert_eq!(std::fs::read_to_string(r.notes.join(NOTE)).unwrap(), "remote text\n");
+        assert_eq!(std::fs::read_to_string(r.notes.join(copy)).unwrap(), "local text\n");
+        let server_files = r.git_in(&server).run(&["ls-tree", "--name-only", "main"]).unwrap().stdout;
+        assert_eq!(server_files, format!("{NOTE}\n{copy}\n"));
+        let bad: Vec<_> = git.log.borrow().iter().filter(|a| destructive(a)).cloned().collect();
+        assert!(bad.is_empty(), "{bad:?}");
+    }
+
+    #[test]
+    fn conflict_commit_message() {
+        let r = repo();
+        conflict(&r, NOTE);
+        let git = r.git();
+        git.sync(now()).unwrap();
+        assert_eq!(last_commit(&git).0, format!("syspad: keep both {NOTE}"));
+        assert_eq!(git.run(&["rev-list", "--count", "--merges", "HEAD"]).unwrap().stdout.trim(), "1");
+    }
+
+    #[test]
+    fn deleted_here_changed_there_takes_their_text() {
+        let r = repo();
+        let server = with_upstream(&r);
+        let other = clone(&r, &server, "other");
+        std::fs::write(other.join(NOTE), "remote text\n").unwrap();
+        commit_all(&r.git_in(&other), "remote change");
+        r.git_in(&other).run(&["push", "-q"]).unwrap();
+        let git = r.git();
+        git.run(&["rm", "-q", NOTE]).unwrap();
+        git.run(&["commit", "-q", "-m", "local delete"]).unwrap();
+        let synced = git.sync(now()).unwrap();
+        assert_eq!(synced.conflicts, vec![(NOTE.to_string(), String::new())]);
+        assert_eq!(std::fs::read_to_string(r.notes.join(NOTE)).unwrap(), "remote text\n");
+    }
+
+    #[test]
+    fn conflict_outside_notes_stops() {
+        let r = repo();
+        conflict(&r, ".gitignore");
+        let git = r.git();
+        let err = git.sync(now()).unwrap_err();
+        assert_eq!(err.to_string(), "Sync stopped: resolve the conflict in .gitignore with git");
+        assert_eq!(git.busy(), Ok(None));
+        assert_eq!(last_commit(&git).0, "local change");
+        assert_eq!(std::fs::read_to_string(r.notes.join(".gitignore")).unwrap(), "local text\n");
+    }
+
+    /// Events of the worker until `done` holds for one, at most 30 seconds.
+    pub(crate) fn wait_for(worker: &Worker, done: impl Fn(&Event) -> bool) -> Vec<Event> {
+        let end = Instant::now() + Duration::from_secs(30);
+        let mut all = Vec::new();
+        while !all.iter().any(&done) {
+            assert!(Instant::now() < end, "no such event: {all:?}");
+            all.extend(worker.events());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        all
+    }
+
+    #[test]
+    fn one_sync_at_a_time() {
+        let r = repo();
+        with_upstream(&r);
+        let woke = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let w = woke.clone();
+        let worker = Worker::start(r.git(), move || {
+            w.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        });
+        for _ in 0..3 {
+            worker.send(Request::Sync);
+        }
+        let mut events = wait_for(&worker, |e| matches!(e, Event::Synced { .. }));
+        std::thread::sleep(Duration::from_millis(300));
+        events.extend(worker.events());
+        assert_eq!(events.iter().filter(|e| **e == Event::Syncing).count(), 1, "{events:?}");
+        assert!(woke.load(std::sync::atomic::Ordering::SeqCst) >= 2);
+    }
+
+    #[test]
+    fn requests_run_in_order() {
+        let r = repo();
+        with_upstream(&r);
+        let worker = Worker::start(r.git(), || {});
+        std::fs::write(r.notes.join("20261203_090000-ops.md"), "x").unwrap();
+        worker.send(Request::Inspect);
+        worker.send(Request::Commit { paths: vec!["20261203_090000-ops.md".into()], message: "syspad: save x".into(), file: "x".into() });
+        worker.send(Request::Sync);
+        let events = wait_for(&worker, |e| matches!(e, Event::Synced { .. } | Event::NotSynced(_)));
+        assert!(matches!(&events[0], Event::Inspected(Ok(repo)) if repo.branch == "main"), "{events:?}");
+        assert_eq!(events[1], Event::Committed { file: "x".into(), result: Ok(true) });
+        assert_eq!(events[2], Event::Syncing);
+        assert!(matches!(events[3], Event::Synced { .. }), "{events:?}");
+    }
+
+    #[test]
+    fn commands_never_prompt() {
+        let r = repo();
+        let git = r.git();
+        let c = git.command(&["pull"], true);
+        let envs: Vec<_> = c.get_envs().map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_string_lossy().into_owned()))).collect();
+        let get = |k: &str| envs.iter().find(|(n, _)| n == k).and_then(|(_, v)| v.clone());
+        assert_eq!(get("GIT_TERMINAL_PROMPT").as_deref(), Some("0"));
+        assert_eq!(get("GIT_SSH_COMMAND").as_deref(), Some("ssh -o BatchMode=yes"));
+        assert!(git.command(&["pull"], false).get_envs().all(|(k, _)| k != "GIT_SSH_COMMAND"));
+    }
+
+    #[test]
+    fn user_ssh_setting_is_kept() {
+        let none = |_: &str| None;
+        assert!(!user_ssh(none, None));
+        assert!(user_ssh(|k: &str| (k == "GIT_SSH").then(|| "plink".into()), None));
+        assert!(user_ssh(|k: &str| (k == "GIT_SSH_COMMAND").then(|| "ssh -i key".into()), None));
+        assert!(user_ssh(none, Some("plink -batch\n")));
+        assert!(!user_ssh(none, Some("")));
+    }
+
+    #[test]
+    fn core_ssh_command_turns_off_batch_ssh() {
+        let r = repo();
+        assert_eq!(r.git().batch_ssh(), Ok(true));
+        r.git().run(&["config", "core.sshCommand", "plink -batch"]).unwrap();
+        assert_eq!(r.git().batch_ssh(), Ok(false));
+    }
+
+    #[test]
+    fn missing_git_is_reported() {
+        let r = repo();
+        let git = Git::new(r.notes.clone(), Options { program: "syspad-no-such-git".into(), env: vec![] }, Duration::from_secs(5));
+        assert_eq!(git.run(&["status"]), Err(GitError::Missing));
+        assert_eq!(GitError::Missing.to_string(), "git not found: install git to sync notes");
+    }
+
+    #[test]
+    fn missing_notes_folder_is_not_missing_git() {
+        let r = repo();
+        let dir = r.notes.join("not-created-yet");
+        let git = Git::new(dir.clone(), r.options(), Duration::from_secs(5));
+        assert_eq!(git.inspect(), Err(GitError::NotRepo(dir)));
+    }
+
+    /// An empty bare repository as a server.
+    pub(crate) fn server(r: &TestRepo, name: &str) -> PathBuf {
+        let server = r.tmp.path().join(name);
+        r.git_in(r.tmp.path()).run(&["init", "-q", "--bare", "-b", "main", server.to_str().unwrap()]).unwrap();
+        server
+    }
+
+    /// A folder with one note and no repository.
+    pub(crate) fn plain(r: &TestRepo) -> PathBuf {
+        let dir = r.tmp.path().join("plain");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("20261205_090000-db.md"), "local\n").unwrap();
+        dir
+    }
+
+    const ME: Option<(&str, &str)> = Some(("Test", "test@example.org"));
+
+    fn server_files(r: &TestRepo, server: &Path) -> Vec<String> {
+        lines(r.git_in(server).run(&["ls-tree", "-r", "--name-only", "main"]).unwrap())
+    }
+
+    #[test]
+    fn folder_inside_another_repo_is_not_a_repo() {
+        let r = repo();
+        let inner = r.notes.join("inner");
+        std::fs::create_dir(&inner).unwrap();
+        assert_eq!(r.git_in(&inner).inspect(), Err(GitError::NotRepo(inner.clone())));
+        let check = r.git_in(&inner).check().unwrap();
+        assert_eq!(check.repo, None);
+    }
+
+    #[test]
+    fn check_of_a_new_folder() {
+        let r = repo();
+        let dir = r.tmp.path().join("new");
+        let check = r.git_in(&dir).check().unwrap();
+        assert!(check.version.starts_with("git version"), "{}", check.version);
+        assert_eq!((check.repo, check.remote, check.identity), (None, None, false));
+        assert!(dir.is_dir());
+    }
+
+    #[test]
+    fn check_offers_the_remote_without_upstream() {
+        let r = repo();
+        r.git().run(&["remote", "add", "origin", "git@example.org:me/notes.git"]).unwrap();
+        let check = r.git().check().unwrap();
+        assert_eq!(check.remote.as_deref(), Some("git@example.org:me/notes.git"));
+        assert!(check.identity);
+        r.git().run(&["remote", "remove", "origin"]).unwrap();
+        with_upstream(&r);
+        assert_eq!(r.git().check().unwrap().remote, None);
+    }
+
+    #[test]
+    fn connect_plain_folder_to_empty_server() {
+        let r = repo();
+        let server = server(&r, "empty.git");
+        let dir = plain(&r);
+        std::fs::write(dir.join("20261205_100000-db.md"), "password=hunter2\n").unwrap();
+        let skip = vec!["20261205_100000-db.md".to_string()];
+        let repo = r.git_in(&dir).connect(server.to_str().unwrap(), ME, &skip).unwrap();
+        assert_eq!(repo.branch, "main");
+        assert_eq!(repo.upstream.unwrap().url, server.to_str().unwrap());
+        assert_eq!(server_files(&r, &server), vec![".gitattributes", ".gitignore", "20261205_090000-db.md"]);
+        assert_eq!(std::fs::read_to_string(dir.join("20261205_100000-db.md")).unwrap(), "password=hunter2\n");
+    }
+
+    #[test]
+    fn connect_plain_folder_to_server_with_notes() {
+        let r = repo();
+        let server = with_upstream(&r);
+        let dir = plain(&r);
+        let git = r.git_in(&dir);
+        git.connect(server.to_str().unwrap(), ME, &[]).unwrap();
+        // The server's note came in, the local one stayed and is committed.
+        assert_eq!(std::fs::read_to_string(dir.join("20261201_090000-infra.md")).unwrap(), "first\n");
+        assert_eq!(std::fs::read_to_string(dir.join("20261205_090000-db.md")).unwrap(), "local\n");
+        assert_eq!(git.run(&["status", "--porcelain"]).unwrap().stdout, "");
+        assert_eq!(last_commit(&git).0, CONNECT_MESSAGE);
+        git.sync(now()).unwrap();
+        assert_eq!(server_files(&r, &server), vec![".gitattributes", ".gitignore", "20261201_090000-infra.md", "20261205_090000-db.md"]);
+    }
+
+    #[test]
+    fn connect_publishes_a_branch_without_upstream() {
+        let r = repo();
+        let server = server(&r, "empty.git");
+        let git = r.git();
+        git.run(&["remote", "add", "origin", server.to_str().unwrap()]).unwrap();
+        std::fs::write(r.notes.join("20261201_090000-infra.md"), "first\n").unwrap();
+        let repo = git.connect("", None, &[]).unwrap();
+        assert_eq!(repo.upstream.unwrap().remote, "origin");
+        assert!(server_files(&r, &server).contains(&"20261201_090000-infra.md".to_string()));
+    }
+
+    #[test]
+    fn connect_keeps_the_remote_of_the_user() {
+        let r = repo();
+        r.git().run(&["remote", "add", "origin", "git@example.org:me/notes.git"]).unwrap();
+        let err = r.git().connect("git@example.org:other.git", None, &[]).unwrap_err();
+        assert_eq!(err.to_string(), "The remote origin of this repository is git@example.org:me/notes.git");
+    }
+
+    #[test]
+    fn connect_to_a_wrong_address_fails() {
+        let r = repo();
+        let missing = r.tmp.path().join("missing.git");
+        let err = r.git().connect(missing.to_str().unwrap(), None, &[]).unwrap_err();
+        assert!(matches!(err, GitError::Failed(_)), "{err:?}");
+        assert_eq!(r.git().inspect().unwrap().upstream, None);
+    }
+
+    #[test]
+    fn failure_gives_the_first_error_line() {
+        let r = repo();
+        let err = r.git().run(&["checkout", "no-such-branch"]).unwrap_err();
+        let GitError::Failed(line) = err else { panic!("{err:?}") };
+        assert!(line.starts_with("error: pathspec 'no-such-branch'"), "{line}");
+    }
+
+    #[test]
+    fn no_prompt_waits() {
+        let r = repo();
+        let git = r.git();
+        git.run(&["remote", "add", "origin", "ssh://nobody@127.0.0.1:9/notes.git"]).unwrap();
+        let start = Instant::now();
+        let err = git.run(&["ls-remote", "origin"]).unwrap_err();
+        assert!(matches!(err, GitError::Failed(_)), "{err:?}");
+        assert!(start.elapsed() < Duration::from_secs(25));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn slow_git_times_out() {
+        use std::os::unix::fs::PermissionsExt;
+        let r = repo();
+        let fake = r.tmp.path().join("slow-git");
+        std::fs::write(&fake, "#!/bin/sh\nsleep 30\n").unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let options = Options { program: fake.into(), env: vec![] };
+        let git = Git::new(r.notes.clone(), options, Duration::from_millis(500));
+        git.batch_ssh.set(true).unwrap();
+        let start = Instant::now();
+        let err = git.run(&["pull", "--rebase"]).unwrap_err();
+        assert_eq!(err, GitError::TimedOut("pull".into()));
+        assert_eq!(err.to_string(), "git pull timed out");
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
+}

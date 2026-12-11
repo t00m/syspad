@@ -8,6 +8,7 @@ mod find;
 mod import;
 mod preview;
 mod sidebar;
+mod sync;
 mod tabs;
 mod templates;
 
@@ -106,6 +107,9 @@ pub struct SyspadApp {
     /// Open `Run a command` dialog, and the last command it ran.
     command: Option<command::CommandDialog>,
     last_command: String,
+    /// How git is started; tests isolate it from the user's git config.
+    git_options: crate::git::Options,
+    sync: sync::SyncState,
 }
 
 /// Picker for a project. `unknown` shows as empty, so a name can be typed right away.
@@ -169,6 +173,8 @@ impl SyspadApp {
             messages: None,
             command: None,
             last_command: String::new(),
+            git_options: crate::git::Options::default(),
+            sync: sync::SyncState::default(),
         };
         app.rescan();
         app
@@ -203,14 +209,18 @@ impl SyspadApp {
         }
         self.bookmarks = Bookmarks::load(&dir);
         self.store = NoteStore::new(dir);
+        self.reset_sync();
         self.sidebar = sidebar::SidebarState { tab: self.sidebar.tab, ..Default::default() };
-        // A folder without settings takes over the current ones.
+        // A folder without settings takes over the current ones, but not sync: it needs the user's yes.
         let file = crate::settings::path(self.store.dir());
         if file.exists() {
             self.settings = Settings::load(&file);
             self.style_ready = false;
-        } else if self.settings != Settings::default() {
-            self.save_settings();
+        } else {
+            self.settings.git_sync = false;
+            if self.settings != Settings::default() {
+                self.save_settings();
+            }
         }
         self.rescan();
     }
@@ -392,6 +402,9 @@ impl SyspadApp {
         {
             self.status = Some(format!("Saved, but couldn't update bookmarks: {e}"));
         }
+        if let Some(new) = &new {
+            self.commit_saved(old.as_deref(), new);
+        }
         if let Some(old) = old.filter(|o| Some(o) != new.as_ref() && o.exists()) {
             self.status = Some(format!("Saved, but couldn't remove {}", old.display()));
         }
@@ -409,6 +422,7 @@ impl SyspadApp {
         };
         match self.store.save_new(now(), &meta.project, &text) {
             Ok(copy) => {
+                self.commit_saved(None, &copy.path);
                 self.rescan();
                 let copy_name = copy.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 self.open_note(copy);
@@ -422,6 +436,7 @@ impl SyspadApp {
         if let Err(e) = self.bookmarks.toggle(&meta.path) {
             self.status = Some(format!("Can't save bookmarks: {e}"));
         }
+        self.commit_bookmarks();
     }
 
     /// True when the note at this path is in the active tab.
@@ -435,6 +450,7 @@ impl SyspadApp {
         if let Err(e) = self.bookmarks.set(notes.iter().map(|n| n.path.as_path()), on) {
             self.status = Some(format!("Can't save bookmarks: {e}"));
         }
+        self.commit_bookmarks();
     }
 
     /// Moves notes to the trash and closes their tabs. A note that fails doesn't stop the others.
@@ -455,6 +471,8 @@ impl SyspadApp {
         if let Err(e) = self.bookmarks.set(moved.iter().map(|(_, p)| p.as_path()), false) {
             errors.push(format!("Can't update bookmarks: {e}"));
         }
+        self.commit_deleted(&moved.iter().map(|(_, p)| p.clone()).collect::<Vec<_>>());
+        self.commit_bookmarks();
         let done = match moved.as_slice() {
             [] => None,
             [(name, _)] if errors.is_empty() => Some(format!("Moved {name} to the trash")),
@@ -621,7 +639,9 @@ impl eframe::App for SyspadApp {
             || self.template_delete.is_some()
             || !self.import_reports.is_empty()
             || self.file_types_result.is_some()
-            || self.command.is_some();
+            || self.command.is_some()
+            || self.sync.window.open
+            || !self.sync.secrets.is_empty();
         if !asking && !dialog {
             self.shortcuts(&ctx);
         }
@@ -632,6 +652,7 @@ impl eframe::App for SyspadApp {
                     let ts = self.session.timestamp.format("%Y-%m-%d %H:%M:%S");
                     let mark = if self.session.is_dirty() { " *" } else { "" };
                     ui.weak(format!("{ts}{mark}"));
+                    sync::status(self, ui);
                 });
             });
         });
@@ -647,7 +668,10 @@ impl eframe::App for SyspadApp {
         import::show(self, &ctx);
         import::show_file_types(self, &ctx);
         command::show(self, &ctx);
+        sync::show(self, &ctx);
+        sync::show_secret(self, &ctx);
         self.poll_import(&ctx);
+        self.poll_sync(&ctx);
         self.poll_messages(&ctx);
         self.watch_folder(&ctx);
     }
