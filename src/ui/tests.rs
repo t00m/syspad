@@ -2726,7 +2726,9 @@ fn git_harness(r: &TestRepo) -> Harness<'static, SyspadApp> {
 }
 
 fn git_harness_with(dir: std::path::PathBuf, options: crate::git::Options) -> Harness<'static, SyspadApp> {
-    let mut h = Harness::builder().with_size(eframe::egui::vec2(1000.0, 700.0)).build_eframe(move |_| {
+    // The git thread asks for repaints while a frame runs; on a slow machine that takes more steps.
+    let builder = Harness::builder().with_size(eframe::egui::vec2(1000.0, 700.0)).with_max_steps(100);
+    let mut h = builder.build_eframe(move |_| {
         let mut app = SyspadApp::new(dir);
         app.git_options = options;
         app
@@ -2741,7 +2743,8 @@ fn settle(h: &mut Harness<'_, SyspadApp>, done: impl Fn(&SyspadApp) -> bool) {
     while !done(h.state()) {
         assert!(std::time::Instant::now() < end, "status: {:?}", h.state().status);
         std::thread::sleep(std::time::Duration::from_millis(10));
-        h.run();
+        // Repaints from the git thread may go on while it works; the loop runs more frames anyway.
+        let _ = h.try_run();
     }
 }
 
