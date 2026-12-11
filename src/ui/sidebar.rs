@@ -128,9 +128,18 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 app.show_settings = true;
                 ui.close();
             }
+            ui.separator();
+            if ui.button("Help…").on_hover_text("How to work with syspad (F1)").clicked() {
+                app.help.open = true;
+                ui.close();
+            }
+            if ui.button("About syspad…").clicked() {
+                app.show_about = true;
+                ui.close();
+            }
         })
         .response
-        .on_hover_text("Backup, restore, notes folder, import, git sync and settings");
+        .on_hover_text("Backup, restore, notes folder, import, git sync, settings and help");
         ui.selectable_value(&mut app.sidebar.tab, Tab::Notes, "Notes");
         ui.selectable_value(&mut app.sidebar.tab, Tab::Bookmarks, "Bookmarks");
         if ui.selectable_value(&mut app.sidebar.tab, Tab::Templates, "Templates").clicked() {

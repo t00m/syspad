@@ -186,7 +186,7 @@ Each new note opens in its own tab; the last one is active. Files that were not 
 
 ## Browse
 
-The left panel starts with the ☰ menu (backup, restore, notes folder, import, git sync, settings), then its three views.
+The left panel starts with the ☰ menu (backup, restore, notes folder, import, git sync, settings, help and about), then its three views.
 
 **Notes** lists every note, newest first. Narrow it down with:
 
@@ -323,6 +323,10 @@ git_timeout = 60
 
 `git_sync_interval` is in minutes (1 to 1440), `git_timeout` in seconds (10 to 600). A value out of range uses the default. If you set `GIT_SSH_COMMAND`, `GIT_SSH` or `core.sshCommand` (for example `plink -batch`), syspad keeps it; otherwise it runs SSH with `BatchMode=yes`.
 
+## Help
+
+**☰ > Help…**, **?** in the editor top bar or F1 opens a guide to all of syspad, git sync included, with a list of its sections. It is built into the program from [docs/help.md](docs/help.md). **☰ > About syspad…** shows the version, the website, the author and the license.
+
 ## Tabs
 
 Each note you open gets its own tab above the editor. A note is open only once: click its row again to go to its tab. In the notes list, notes open in a tab have a light tint, and the note of the active tab also has an outline.
@@ -345,7 +349,7 @@ All actions fit on one line. Hover an icon to see its name and shortcut.
 - ▶ runs a command and inserts its output (Ctrl+R). See [Run a command](#run-a-command).
 - **TOC** shows or hides the list of headings at the right of the note. Click a heading to go to it, in the editor or the preview. Drag the panel edge to make it wider, or to close it.
 - **Aa** opens a menu with **A-** and **A+** for the text size, and a list of all fonts installed on your computer for the editor and preview. **Default font** goes back to the built-in fonts.
-- **?** shows what syspad is, where to get it, who makes it and its license.
+- **?** opens the help (F1).
 
 Text size, font and whether the TOC shows are saved in `notes/.syspad.conf` and used the next time syspad starts.
 
@@ -396,6 +400,7 @@ Tables show as a grid with a bold header row. A table wider than the preview scr
 | Ctrl+click, Shift+click | Select notes in the list |
 | Esc | Close the find bar, or clear the selection |
 | F5 | Rescan the notes folder |
+| F1 | Help |
 
 ## Build from source
 

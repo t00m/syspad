@@ -646,10 +646,12 @@ fn copy_in_preview_gives_markdown_source() {
 }
 
 #[test]
-fn help_button_shows_about_and_closes() {
+fn about_shows_and_closes() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("?").click();
+    h.get_by_label("☰").click();
+    h.run();
+    h.get_by_label("About syspad…").click();
     h.run();
     h.get_by_label_contains("notepad for system administrators");
     h.get_by_label(&format!("Version {}", env!("CARGO_PKG_VERSION")));
@@ -3413,4 +3415,65 @@ fn shorter_interval_brings_the_next_sync_closer() {
     let now = ctx.input(|i| i.time);
     assert!(h.state().sync.next_sync <= now + 60.0);
     assert!(conf(&r.notes).contains("git_sync_interval = 1"));
+}
+
+// Help.
+
+#[test]
+fn help_button_opens_the_guide() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label("?").click();
+    h.run();
+    assert!(h.state().help.open);
+    h.get_by_label_contains("Type in the editor. The note is new until you save it.");
+    // The section list jumps to a section.
+    h.get_by_role_and_label(Role::Button, "Quick start");
+    h.get_by_role_and_label(Role::Button, "Sync with git").click();
+    h.run();
+    assert!(h.state().help.open);
+}
+
+#[test]
+fn help_from_the_menu_and_f1() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label("☰").click();
+    h.run();
+    h.get_by_label("Help…").click();
+    h.run();
+    assert!(h.state().help.open);
+    h.state_mut().help.open = false;
+    h.run();
+    press(&mut h, Modifiers::NONE, Key::F1);
+    h.run();
+    assert!(h.state().help.open);
+}
+
+#[test]
+fn help_names_what_the_window_shows() {
+    let help = super::help::HELP;
+    for text in [
+        "☰ > Sync with git…",
+        "Check again",
+        "Connect",
+        "Turn on sync",
+        "Turn off sync",
+        "Sync now",
+        "✔ Synced",
+        "🔄 Syncing…",
+        "⚠ Not synced",
+        "Redact and commit",
+        "Commit anyway",
+        "Keep local",
+        "☰ > Settings…",
+        "Restore defaults",
+        "☰ > Back up…",
+        "☰ > Restore…",
+        "☰ > Notes folder…",
+        "☰ > Import files…",
+    ] {
+        assert!(help.contains(text), "help lacks {text}");
+    }
+    assert!(!help.contains('\u{2014}'), "help has an em dash");
 }

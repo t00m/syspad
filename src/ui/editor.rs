@@ -62,8 +62,8 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
             let start = ui.cursor().right();
-            if ui.button("?").on_hover_text("Help").clicked() {
-                app.show_help = true;
+            if ui.button("?").on_hover_text("Help (F1)").clicked() {
+                app.help.open = true;
             }
             // Stays open on A- and A+, so the size can change in several steps.
             let stay = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
