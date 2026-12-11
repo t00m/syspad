@@ -173,6 +173,64 @@ impl Git {
     }
 }
 
+/// The upstream of the current branch.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Upstream {
+    pub remote: String,
+    pub branch: String,
+    pub url: String,
+}
+
+/// What `inspect` found: the current branch and its upstream, if any.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Repo {
+    pub branch: String,
+    pub upstream: Option<Upstream>,
+}
+
+impl Git {
+    /// Checks that git runs and the notes folder is a work tree, and finds the branch and its upstream.
+    /// Only reads.
+    pub fn inspect(&self) -> Result<Repo, GitError> {
+        self.run(&["--version"])?;
+        let inside = self.output(&["rev-parse", "--is-inside-work-tree"])?;
+        if !inside.ok() || inside.stdout.trim() != "true" {
+            return Err(GitError::NotRepo(self.dir.clone()));
+        }
+        let branch = self.run(&["symbolic-ref", "--short", "HEAD"])?.stdout.trim().to_string();
+        Ok(Repo { upstream: self.upstream(&branch)?, branch })
+    }
+
+    fn config(&self, key: &str) -> Result<Option<String>, GitError> {
+        let out = self.output(&["config", "--get", key])?;
+        Ok(out.ok().then(|| out.stdout.trim().to_string()).filter(|v| !v.is_empty()))
+    }
+
+    fn upstream(&self, branch: &str) -> Result<Option<Upstream>, GitError> {
+        let remote = self.config(&format!("branch.{branch}.remote"))?;
+        let merge = self.config(&format!("branch.{branch}.merge"))?;
+        let (Some(remote), Some(merge)) = (remote, merge) else { return Ok(None) };
+        // "." means a local branch, which is no server to sync with.
+        if remote == "." {
+            return Ok(None);
+        }
+        let url = self.run(&["remote", "get-url", &remote])?.stdout.trim().to_string();
+        let branch = merge.strip_prefix("refs/heads/").unwrap_or(&merge).to_string();
+        Ok(Some(Upstream { remote, branch, url }))
+    }
+
+    /// The unfinished operation the repository is in, if any: "rebase", "merge" or "cherry-pick".
+    pub fn busy(&self) -> Result<Option<&'static str>, GitError> {
+        for (path, state) in [("rebase-merge", "rebase"), ("rebase-apply", "rebase"), ("MERGE_HEAD", "merge"), ("CHERRY_PICK_HEAD", "cherry-pick")] {
+            let found = self.run(&["rev-parse", "--git-path", path])?.stdout.trim().to_string();
+            if self.dir.join(found).exists() {
+                return Ok(Some(state));
+            }
+        }
+        Ok(None)
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -194,6 +252,7 @@ pub(crate) mod tests {
                 env: vec![
                     ("GIT_CONFIG_GLOBAL".into(), config.into()),
                     ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
+                    ("GIT_CEILING_DIRECTORIES".into(), self.tmp.path().into()),
                     ("GIT_AUTHOR_DATE".into(), "2026-12-10T10:00:00".into()),
                 ],
             }
@@ -224,6 +283,60 @@ pub(crate) mod tests {
         let mut r = TestRepo { notes: PathBuf::new(), tmp };
         r.notes = r.init("notes");
         r
+    }
+
+    /// A bare repository as the server of `notes`, with one note pushed and `main` tracking it.
+    pub(crate) fn with_upstream(r: &TestRepo) -> PathBuf {
+        let server = r.tmp.path().join("server.git");
+        r.git_in(r.tmp.path()).run(&["init", "-q", "--bare", "-b", "main", server.to_str().unwrap()]).unwrap();
+        let git = r.git();
+        git.run(&["remote", "add", "origin", server.to_str().unwrap()]).unwrap();
+        std::fs::write(r.notes.join("20261201_090000-infra.md"), "first\n").unwrap();
+        git.run(&["add", "-A"]).unwrap();
+        git.run(&["commit", "-q", "-m", "first"]).unwrap();
+        git.run(&["push", "-q", "-u", "origin", "main"]).unwrap();
+        server
+    }
+
+    #[test]
+    fn inspect_finds_branch_and_upstream() {
+        let r = repo();
+        let server = with_upstream(&r);
+        let repo = r.git().inspect().unwrap();
+        assert_eq!(repo.branch, "main");
+        let up = repo.upstream.unwrap();
+        assert_eq!((up.remote.as_str(), up.branch.as_str(), up.url.as_str()), ("origin", "main", server.to_str().unwrap()));
+    }
+
+    #[test]
+    fn inspect_without_upstream() {
+        let r = repo();
+        assert_eq!(r.git().inspect(), Ok(Repo { branch: "main".into(), upstream: None }));
+        assert_eq!(GitError::NoUpstream("main".into()).to_string(), "No upstream for branch main: run git push -u once");
+    }
+
+    #[test]
+    fn plain_folder_is_not_a_repo() {
+        let r = repo();
+        let plain = r.tmp.path().join("plain");
+        std::fs::create_dir(&plain).unwrap();
+        let git = r.git_in(&plain);
+        // GIT_CEILING_DIRECTORIES keeps git from finding a repository above the temp folder.
+        let err = git.inspect().unwrap_err();
+        assert_eq!(err, GitError::NotRepo(plain.clone()));
+        assert_eq!(err.to_string(), format!("Not a git repository: {}", plain.display()));
+    }
+
+    #[test]
+    fn busy_repo_is_left_alone() {
+        let r = repo();
+        with_upstream(&r);
+        let git = r.git();
+        assert_eq!(git.busy(), Ok(None));
+        let dir = git.run(&["rev-parse", "--git-path", "rebase-merge"]).unwrap().stdout.trim().to_string();
+        std::fs::create_dir_all(r.notes.join(dir)).unwrap();
+        assert_eq!(git.busy(), Ok(Some("rebase")));
+        assert_eq!(GitError::Busy("rebase").to_string(), "Repository needs attention: rebase");
     }
 
     #[test]
