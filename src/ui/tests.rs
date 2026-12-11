@@ -3084,3 +3084,128 @@ fn keep_local_asks_again() {
     h.get_by_label(&format!("Possible secret in {name}: not committed"));
     assert_eq!(commits(&r).lines().next(), Some("first"));
 }
+
+/// A second clone of the test server that adds or changes a note and pushes it.
+fn push_from_other(r: &TestRepo, server: &Path, file: &str, text: &str) {
+    let other = r.tmp.path().join("other");
+    if !other.exists() {
+        crate::git::tests::clone(r, server, "other");
+    }
+    let git = r.git_in(&other);
+    git.run(&["pull", "-q"]).unwrap();
+    fs::write(other.join(file), text).unwrap();
+    git.run(&["add", "-A"]).unwrap();
+    git.run(&["commit", "-q", "-m", "other"]).unwrap();
+    git.run(&["push", "-q"]).unwrap();
+}
+
+/// A window with sync on, after its first sync.
+fn synced_harness(r: &TestRepo) -> Harness<'static, SyspadApp> {
+    let mut h = sync_harness(r);
+    settle(&mut h, |a| a.sync.last.is_some() && !a.sync.running);
+    h
+}
+
+#[test]
+fn sync_triggers() {
+    let r = repo();
+    let server = with_upstream(&r);
+    // At start.
+    let mut h = synced_harness(&r);
+    assert_eq!(h.state().sync.syncs, 1);
+    // The button.
+    push_from_other(&r, &server, "20261202_090000-web.md", "one");
+    h.get_by_label("Sync now").click();
+    h.run();
+    settle(&mut h, |a| !a.sync.running && a.sync.syncs == 2);
+    assert!(r.notes.join("20261202_090000-web.md").exists());
+    assert!(h.state().notes.iter().any(|n| n.path.ends_with("20261202_090000-web.md")));
+    // The timer.
+    push_from_other(&r, &server, "20261203_090000-web.md", "two");
+    h.state_mut().sync.next_sync = 0.0;
+    h.run();
+    settle(&mut h, |a| !a.sync.running && a.sync.syncs == 3);
+    assert!(r.notes.join("20261203_090000-web.md").exists());
+    assert!(h.state().sync.next_sync > 4.0 * 60.0);
+}
+
+#[test]
+fn one_sync_at_a_time_in_the_window() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = synced_harness(&r);
+    h.get_by_label("Sync now").click();
+    h.run();
+    assert!(h.state().sync.running);
+    h.get_by_label("Sync now").click();
+    h.state_mut().start_sync(1e9);
+    h.run();
+    settle(&mut h, |a| !a.sync.running);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    h.run();
+    assert_eq!(h.state().sync.syncs, 2);
+}
+
+#[test]
+fn pull_under_unsaved_text_asks() {
+    let r = repo();
+    let server = with_upstream(&r);
+    let mut h = synced_harness(&r);
+    at_dec_2026(&mut h);
+    h.get_by_label_contains("first").click();
+    h.run();
+    h.state_mut().session.text = "first\nmine".into();
+    h.run();
+    push_from_other(&r, &server, "20261201_090000-infra.md", "theirs\n");
+    h.get_by_label("Sync now").click();
+    h.run();
+    settle(&mut h, |a| !a.sync.running && a.sync.syncs == 2);
+    h.run();
+    h.get_by_label("The file was changed outside syspad");
+    assert_eq!(h.state().session.text, "first\nmine");
+}
+
+#[test]
+fn pull_reloads_the_open_note() {
+    let r = repo();
+    let server = with_upstream(&r);
+    let mut h = synced_harness(&r);
+    at_dec_2026(&mut h);
+    h.get_by_label_contains("first").click();
+    h.run();
+    push_from_other(&r, &server, "20261201_090000-infra.md", "theirs\n");
+    h.get_by_label("Sync now").click();
+    h.run();
+    settle(&mut h, |a| !a.sync.running && a.sync.syncs == 2);
+    assert_eq!(h.state().session.text, "theirs\n");
+    assert!(!h.state().conflict);
+}
+
+#[test]
+fn status_shows_last_sync() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = synced_harness(&r);
+    let at = chrono::NaiveDate::from_ymd_opt(2026, 12, 11).unwrap().and_hms_opt(10, 42, 0).unwrap();
+    h.state_mut().on_sync_event(crate::git::Event::Synced { at, synced: Default::default() });
+    h.run();
+    h.get_by_label("Synced 10:42");
+    h.state_mut().on_sync_event(crate::git::Event::NotSynced(crate::git::GitError::TimedOut("pull".into())));
+    h.run();
+    h.get_by_label("Not synced: git pull timed out");
+    let conflict = crate::git::Synced { conflicts: vec![("a.md".into(), "b.md".into())], ..Default::default() };
+    h.state_mut().on_sync_event(crate::git::Event::Synced { at, synced: conflict });
+    h.run();
+    assert_eq!(status(&h), "Sync conflict: your version of a.md saved as b.md");
+}
+
+#[test]
+fn sync_state_hides_with_sync_off() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = synced_harness(&r);
+    h.get_by_label("Sync now");
+    menu_sync(&mut h);
+    assert!(h.query_by_label("Sync now").is_none());
+    assert!(h.query_by_label_contains("Synced").is_none());
+}

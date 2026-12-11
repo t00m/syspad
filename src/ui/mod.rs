@@ -652,6 +652,7 @@ impl eframe::App for SyspadApp {
                     let ts = self.session.timestamp.format("%Y-%m-%d %H:%M:%S");
                     let mark = if self.session.is_dirty() { " *" } else { "" };
                     ui.weak(format!("{ts}{mark}"));
+                    sync::status(self, ui);
                 });
             });
         });

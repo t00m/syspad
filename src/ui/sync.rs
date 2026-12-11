@@ -31,6 +31,15 @@ pub(super) struct SyncState {
     pub(super) checked: bool,
     /// Commits held back because a note may hold a secret, first one asked about.
     pub(super) secrets: Vec<Held>,
+    /// A sync is asked for or running.
+    pub(super) running: bool,
+    /// Time of the last good sync, and why the last one failed.
+    pub(super) last: Option<chrono::NaiveDateTime>,
+    pub(super) error: Option<String>,
+    /// Window time of the next timed sync.
+    pub(super) next_sync: f64,
+    /// Syncs started, for the tests.
+    pub(super) syncs: u32,
 }
 
 /// A commit held back for a possible secret in `file`.
@@ -174,12 +183,40 @@ impl SyspadApp {
         self.sync = SyncState::default();
     }
 
-    /// Handles what the git thread did.
+    /// Handles what the git thread did, and starts the timed sync.
     pub(super) fn poll_sync(&mut self, ctx: &egui::Context) {
         self.check_at_start(ctx);
         let events = self.sync.worker.as_ref().map(Worker::events).unwrap_or_default();
         for event in events {
             self.on_sync_event(event);
+        }
+        if self.sync_on() && !self.sync.running {
+            let now = ctx.input(|i| i.time);
+            if now >= self.sync.next_sync {
+                self.start_sync(now);
+            }
+            ctx.request_repaint_after_secs((self.sync.next_sync - now).max(0.0) as f32);
+        }
+    }
+
+    /// Starts a sync unless one runs, and sets the time of the next one.
+    pub(super) fn start_sync(&mut self, now: f64) {
+        if !self.sync_on() || self.sync.running {
+            return;
+        }
+        self.sync.running = true;
+        self.sync.next_sync = now + f64::from(self.settings.git_sync_interval) * 60.0;
+        self.send(Request::Sync);
+    }
+
+    /// After a pull: the lists, and the open note. Unsaved text is never overwritten.
+    fn after_pull(&mut self, changed: &[String]) {
+        self.rescan();
+        let Some(meta) = self.session.meta.clone() else { return };
+        if !self.session.is_dirty() {
+            self.reload_active();
+        } else if changed.contains(&self.rel(&meta.path)) {
+            self.conflict = true;
         }
     }
 
@@ -188,7 +225,31 @@ impl SyspadApp {
             Event::Inspected(result) => self.inspected(result),
             Event::SetUp(Err(e)) => self.status = Some(e.to_string()),
             Event::Committed { file, result: Err(e) } => self.status = Some(format!("Not committed {file}: {e}")),
-            _ => {}
+            Event::Committed { .. } | Event::SetUp(Ok(())) => {}
+            Event::Syncing => {
+                self.sync.running = true;
+                self.sync.syncs += 1;
+            }
+            Event::Synced { at, synced } => {
+                self.sync.running = false;
+                self.sync.last = Some(at);
+                self.sync.error = None;
+                self.after_pull(&synced.changed);
+                let kept: Vec<_> = synced
+                    .conflicts
+                    .iter()
+                    .filter(|(_, copy)| !copy.is_empty())
+                    .map(|(file, copy)| format!("Sync conflict: your version of {file} saved as {copy}"))
+                    .collect();
+                if !kept.is_empty() {
+                    self.status = Some(kept.join(". "));
+                }
+            }
+            Event::NotSynced(e) => {
+                self.sync.running = false;
+                self.sync.error = Some(e.to_string());
+                self.after_pull(&[]);
+            }
         }
     }
 
@@ -206,7 +267,8 @@ impl SyspadApp {
                     None => GitError::NoUpstream(repo.branch).to_string(),
                 });
             }
-            Ok(_) => self.send(Request::Sync),
+            // The timer, due at once, does the first sync.
+            Ok(_) => {}
         }
     }
 
@@ -219,7 +281,7 @@ impl SyspadApp {
         self.settings.git_sync = true;
         self.save_settings();
         self.send(Request::Setup);
-        self.send(Request::Sync);
+        self.sync.next_sync = 0.0;
         self.status = Some("Sync with git is on".into());
     }
 }
@@ -315,6 +377,28 @@ pub(super) fn show_secret(app: &mut SyspadApp, ctx: &egui::Context) {
     if let Some(choice) = choice {
         app.resolve_secret(choice);
     }
+}
+
+/// Sync state and the "Sync now" button, in the status bar (right to left).
+pub(super) fn status(app: &mut SyspadApp, ui: &mut egui::Ui) {
+    if !app.sync_on() {
+        return;
+    }
+    ui.separator();
+    let now = ui.input(|i| i.time);
+    if ui.add_enabled(!app.sync.running, egui::Button::new("Sync now")).on_hover_text("Pull and push the notes").clicked() {
+        app.start_sync(now);
+    }
+    let state = if app.sync.running {
+        "Syncing…".to_string()
+    } else if let Some(e) = &app.sync.error {
+        format!("Not synced: {e}")
+    } else if let Some(at) = app.sync.last {
+        format!("Synced {}", at.format("%H:%M"))
+    } else {
+        "Syncing…".to_string()
+    };
+    ui.label(state);
 }
 
 /// The ☰ menu item.
