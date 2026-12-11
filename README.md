@@ -186,7 +186,7 @@ Each new note opens in its own tab; the last one is active. Files that were not 
 
 ## Browse
 
-The left panel starts with the ☰ menu (backup, restore, notes folder, import, git sync), then its three views.
+The left panel starts with the ☰ menu (backup, restore, notes folder, import, git sync, settings), then its three views.
 
 **Notes** lists every note, newest first. Narrow it down with:
 
@@ -314,7 +314,7 @@ Conflicts:
 - A note that a pull deletes is copied into `.trash/` first.
 - If a pull changes the open note and it has unsaved text, syspad asks what to do, as for any change made outside it.
 
-Timing, in `notes/.syspad.conf`:
+Timing, in **☰ > Settings…** or in `notes/.syspad.conf`:
 
 ```
 git_sync_interval = 5
@@ -348,6 +348,8 @@ All actions fit on one line. Hover an icon to see its name and shortcut.
 - **?** shows what syspad is, where to get it, who makes it and its license.
 
 Text size, font and whether the TOC shows are saved in `notes/.syspad.conf` and used the next time syspad starts.
+
+**☰ > Settings…** shows all the options of `notes/.syspad.conf` in one window: text size, font, TOC, the git sync interval and the git timeout. A change is saved and used at once. **Restore defaults** resets them all, but leaves sync on or off as it is. Sync itself is turned on or off in **☰ > Sync with git…**.
 
 Right click in the editor for Copy, Paste, Insert timestamp, Run command…, Redact secrets and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
 

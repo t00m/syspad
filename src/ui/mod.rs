@@ -7,6 +7,7 @@ mod files;
 mod find;
 mod import;
 mod preview;
+mod settings;
 mod sidebar;
 mod sync;
 mod tabs;
@@ -48,6 +49,8 @@ pub struct SyspadApp {
     index: SearchIndex,
     index_gen: u64,
     show_help: bool,
+    /// The settings window is open.
+    show_settings: bool,
     /// Source byte of a heading picked in the outline, to show on the next frame.
     goto: Option<usize>,
     bookmarks: Bookmarks,
@@ -138,6 +141,7 @@ impl SyspadApp {
             index: SearchIndex::default(),
             index_gen: 0,
             show_help: false,
+            show_settings: false,
             goto: None,
             bookmarks,
             settings,
@@ -634,6 +638,7 @@ impl eframe::App for SyspadApp {
         self.handle_close(&ctx);
         let asking = self.session.pending.is_some() || self.conflict || !self.pending_delete.is_empty();
         let dialog = self.show_help
+            || self.show_settings
             || self.files.is_some()
             || self.template.is_some()
             || self.template_delete.is_some()
@@ -663,6 +668,7 @@ impl eframe::App for SyspadApp {
         dialog::show_conflict(self, &ctx);
         dialog::show_delete(self, &ctx);
         dialog::show_help(self, &ctx);
+        settings::show(self, &ctx);
         files::show(self, &ctx);
         templates::show(self, &ctx);
         import::show(self, &ctx);

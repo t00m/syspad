@@ -283,6 +283,17 @@ impl SyspadApp {
         }
     }
 
+    /// Applies a new sync interval and git timeout to a running sync.
+    pub(super) fn sync_timing_changed(&mut self, before: &crate::settings::Settings, now: f64) {
+        if self.settings.git_timeout != before.git_timeout {
+            self.send(Request::SetTimeout(Duration::from_secs(self.settings.git_timeout.into())));
+        }
+        if self.settings.git_sync_interval != before.git_sync_interval {
+            let next = now + f64::from(self.settings.git_sync_interval) * 60.0;
+            self.sync.next_sync = self.sync.next_sync.min(next);
+        }
+    }
+
     /// Starts a sync unless one runs, and sets the time of the next one.
     pub(super) fn start_sync(&mut self, now: f64) {
         if !self.sync_on() || self.sync.running {

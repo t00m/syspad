@@ -123,9 +123,14 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             }
             super::import::file_types_item(app, ui);
             super::sync::menu_item(app, ui);
+            ui.separator();
+            if ui.button("Settings…").on_hover_text("Text, outline and git sync options of this notes folder").clicked() {
+                app.show_settings = true;
+                ui.close();
+            }
         })
         .response
-        .on_hover_text("Backup, restore, notes folder, import and git sync");
+        .on_hover_text("Backup, restore, notes folder, import, git sync and settings");
         ui.selectable_value(&mut app.sidebar.tab, Tab::Notes, "Notes");
         ui.selectable_value(&mut app.sidebar.tab, Tab::Bookmarks, "Bookmarks");
         if ui.selectable_value(&mut app.sidebar.tab, Tab::Templates, "Templates").clicked() {

@@ -413,7 +413,7 @@ fn picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
     }
 }
 
-const DEFAULT_FONT: &str = "Default font";
+pub(super) const DEFAULT_FONT: &str = "Default font";
 
 /// Font family list. System fonts are scanned when it first opens.
 /// Menu with the text size and the font of the editor and preview.

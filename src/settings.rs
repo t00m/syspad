@@ -8,10 +8,10 @@ pub const MIN_SIZE: f32 = 8.0;
 pub const MAX_SIZE: f32 = 32.0;
 /// Minutes between two git syncs, and the allowed range.
 pub const DEFAULT_SYNC_MINUTES: u32 = 5;
-const SYNC_MINUTES: std::ops::RangeInclusive<u32> = 1..=1440;
+pub const SYNC_MINUTES: std::ops::RangeInclusive<u32> = 1..=1440;
 /// Seconds a git command may run, and the allowed range.
 pub const DEFAULT_GIT_TIMEOUT: u32 = 60;
-const GIT_TIMEOUT: std::ops::RangeInclusive<u32> = 10..=600;
+pub const GIT_TIMEOUT: std::ops::RangeInclusive<u32> = 10..=600;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
