@@ -55,7 +55,7 @@ Hover an icon to see its name and shortcut.
 | 🔍 | Find in this note (Ctrl+G) |
 | ▶ | Run a command and insert its output (Ctrl+R) |
 | TOC | Show or hide the headings of the note at the right |
-| Aa | Text size and font |
+| Aa | Text size, theme and font |
 | ? | This help (F1) |
 
 Right click in the editor for Copy, Paste, Insert timestamp, Run command…, Redact secrets and Select all.
@@ -209,11 +209,16 @@ Hover it for details, such as the time of the next sync. Click it to open the sy
 
 Open **☰ > Sync with git…** and click **Turn off sync**. The repository stays as it is.
 
+## Theme
+
+syspad has a light and a dark theme. **System** follows the light or dark mode of your computer, and is the default. Choose **Light** or **Dark** in the **Aa** menu or in **☰ > Settings…**. The theme is saved with the other settings of the notes folder.
+
 ## Settings
 
 **☰ > Settings…** shows the options of this notes folder. A change is saved and used at once.
 
 - **Text size** and **Font** of the editor and the preview. The **Aa** button changes them too.
+- **Theme**: **System**, **Light** or **Dark**. The **Aa** button changes it too.
 - **TOC**: the list of headings at the right of the note.
 - **Sync every**: minutes between two git syncs, 1 to 1440.
 - **git timeout**: seconds a git command may run before syspad stops it, 10 to 600.

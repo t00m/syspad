@@ -3441,6 +3441,25 @@ fn settings_restore_defaults_keeps_sync_on() {
 }
 
 #[test]
+fn settings_window_changes_the_theme() {
+    use eframe::egui::ThemePreference;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    open_settings(&mut h);
+    h.get_by_label("Dark").click();
+    h.run();
+    assert_eq!(theme(&h), ThemePreference::Dark);
+    assert!(conf(tmp.path()).contains("theme = dark"));
+    h.get_by_label("Light").click();
+    h.run();
+    assert_eq!(theme(&h), ThemePreference::Light);
+    h.get_by_label("Restore defaults").click();
+    h.run();
+    assert_eq!(theme(&h), ThemePreference::System);
+    assert!(conf(tmp.path()).contains("theme = system"));
+}
+
+#[test]
 fn settings_lead_to_the_sync_window() {
     let r = repo();
     with_upstream(&r);
@@ -3519,6 +3538,8 @@ fn help_names_what_the_window_shows() {
         "Keep local",
         "☰ > Settings…",
         "Restore defaults",
+        "## Theme",
+        "**Light** or **Dark**",
         "☰ > Back up…",
         "☰ > Restore…",
         "☰ > Notes folder…",

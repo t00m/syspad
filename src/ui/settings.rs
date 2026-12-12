@@ -34,6 +34,14 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
             let label = ui.label("Font");
             family = font_choice(app, ui, label.id);
             ui.end_row();
+            ui.label("Theme");
+            ui.horizontal(|ui| {
+                use crate::settings::Theme;
+                ui.selectable_value(&mut app.settings.theme, Theme::System, "System").on_hover_text("Light or dark, as your system");
+                ui.selectable_value(&mut app.settings.theme, Theme::Light, "Light");
+                ui.selectable_value(&mut app.settings.theme, Theme::Dark, "Dark");
+            });
+            ui.end_row();
             ui.label("TOC");
             ui.checkbox(&mut app.settings.outline, "Show the headings of the note at the right");
             ui.end_row();
@@ -108,8 +116,11 @@ fn font_choice(app: &mut SyspadApp, ui: &mut egui::Ui, label: egui::Id) -> Optio
 }
 
 impl SyspadApp {
-    /// Saves the settings if they changed, and applies a new font and the new git timing.
+    /// Saves the settings if they changed, and applies a new font, theme and git timing.
     pub(super) fn apply_settings(&mut self, before: &Settings, family: Option<Option<String>>, ctx: &egui::Context) {
+        if self.settings.theme != before.theme {
+            ctx.set_theme(super::theme_preference(self.settings.theme));
+        }
         if let Some(family) = family.filter(|f| *f != self.settings.font_family) {
             // Saves the settings too; on an unknown font it keeps the old one.
             self.set_font_family(family, ctx);

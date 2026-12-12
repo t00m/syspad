@@ -355,7 +355,7 @@ All actions fit on one line. Hover an icon to see its name and shortcut.
 
 Text size, theme, font and whether the TOC shows are saved in `notes/.syspad.conf` and used the next time syspad starts.
 
-**☰ > Settings…** shows all the options of `notes/.syspad.conf` in one window: text size, font, TOC, the git sync interval and the git timeout. A change is saved and used at once. **Restore defaults** resets them all, but leaves sync on or off as it is. Sync itself is turned on or off in **☰ > Sync with git…**.
+**☰ > Settings…** shows all the options of `notes/.syspad.conf` in one window: text size, font, theme, TOC, the git sync interval and the git timeout. A change is saved and used at once. **Restore defaults** resets them all, but leaves sync on or off as it is. Sync itself is turned on or off in **☰ > Sync with git…**.
 
 Right click in the editor for Copy, Paste, Insert timestamp, Run command…, Redact secrets and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
 
