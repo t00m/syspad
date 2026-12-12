@@ -50,7 +50,7 @@ An installed syspad keeps the notes of each user in `~/.local/share/syspad/notes
 
 Notes are saved in a `notes` folder next to the program, unless you installed syspad or use the AppImage. Copy the folder and you keep your notes. They are plain `.md` files, readable with any editor.
 
-To use another folder, choose **☰ > Notes folder…**. syspad remembers it for future sessions. Your notes are not moved: copy them yourself, or use a backup. The choice is kept in `syspad.conf` next to the program, or in your user config folder if the program folder is read-only (`~/.config/syspad` on Linux, `%APPDATA%\syspad` on Windows).
+To use another folder, choose **☰ > Notes folder…**. It can have any name. syspad remembers it for future sessions. Your notes are not moved: copy them yourself, or use a backup. The choice is kept in `syspad.conf` next to the program, or in your user config folder if the program folder is read-only (`~/.config/syspad` on Linux, `%APPDATA%\syspad` on Windows).
 
 To use a folder for one run only, start syspad with `--notes DIR`. This choice is not remembered.
 
@@ -293,7 +293,9 @@ Choose **☰ > Sync with git…**. The window checks each step and tells you wha
    If the connection fails, the window shows git's error and a hint, for example how to set up an SSH key.
 3. **Sync**: for a folder that already had an upstream, the window shows the server and **Turn on sync**. With sync on, it shows the last sync, **Sync now** and **Turn off sync**.
 
-A notes folder inside another repository is not used as is: Connect makes it a repository of its own. If `.syspad.conf` is already in the repository, run `git rm --cached .syspad.conf` and commit: its font settings belong to one machine.
+The notes folder and the repository on the server can have any name.
+
+A notes folder inside another repository is refused: its commits would go to that repository. The window names the repository it is in. Choose another notes folder, or move your notes to a folder of their own. If `.syspad.conf` is already in the repository, run `git rm --cached .syspad.conf` and commit: its font settings belong to one machine.
 
 With sync on:
 

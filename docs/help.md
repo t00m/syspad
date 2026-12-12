@@ -150,7 +150,7 @@ Each note starts with the file name and its full path, then its text. Code files
 
 ## Notes folder
 
-**☰ > Notes folder…** chooses another folder for your notes. syspad remembers it. Your notes are not moved: copy them yourself, or use a backup.
+**☰ > Notes folder…** chooses another folder for your notes. It can have any name. syspad remembers it. Your notes are not moved: copy them yourself, or use a backup.
 
 To use a folder for one run only, start syspad with `--notes DIR`.
 
@@ -167,6 +167,8 @@ Choose **☰ > Sync with git…**. The window checks each step and shows what is
 3. **Sync**: once connected, sync is on. For a folder that was already a clone, click **Turn on sync**.
 
 A repository that already holds the notes of another computer works too: Connect brings those notes into the folder.
+
+The notes folder and the repository on the server can have any name. A notes folder inside another git repository is refused, because its commits would go to that repository. Choose another notes folder with **☰ > Notes folder…**.
 
 ### Logging in
 

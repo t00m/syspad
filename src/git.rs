@@ -44,6 +44,8 @@ impl Out {
 pub enum GitError {
     Missing,
     NotRepo(PathBuf),
+    /// The notes folder is a subfolder of the repository at `top`.
+    InsideRepo { dir: PathBuf, top: PathBuf },
     NoUpstream(String),
     /// The repository is in a merge, rebase or cherry-pick.
     Busy(&'static str),
@@ -60,6 +62,12 @@ impl fmt::Display for GitError {
         match self {
             GitError::Missing => write!(f, "git not found: install git to sync notes"),
             GitError::NotRepo(dir) => write!(f, "Not a git repository: {}", dir.display()),
+            GitError::InsideRepo { dir, top } => write!(
+                f,
+                "The notes folder {} is inside the git repository {}. syspad only syncs a folder that is a repository of its own",
+                dir.display(),
+                top.display()
+            ),
             GitError::NoUpstream(branch) => write!(f, "No upstream for branch {branch}: run git push -u once"),
             GitError::Busy(state) => write!(f, "Repository needs attention: {state}"),
             GitError::Stopped(file) => write!(f, "Sync stopped: resolve the conflict in {file} with git"),
@@ -196,7 +204,7 @@ impl Git {
     pub fn inspect(&self) -> Result<Repo, GitError> {
         self.run(&["--version"])?;
         if !self.own_repo()? {
-            return Err(GitError::NotRepo(self.dir.clone()));
+            return Err(self.outer_repo()?.map_or_else(|| GitError::NotRepo(self.dir.clone()), |top| self.inside(top)));
         }
         let branch = self.run(&["symbolic-ref", "--short", "HEAD"])?.stdout.trim().to_string();
         Ok(Repo { upstream: self.upstream(&branch)?, branch })
@@ -207,6 +215,19 @@ impl Git {
     fn own_repo(&self) -> Result<bool, GitError> {
         let out = self.output(&["rev-parse", "--show-prefix"])?;
         Ok(out.ok() && out.stdout.trim().is_empty())
+    }
+
+    /// The top folder of the repository the notes folder is a subfolder of, if any.
+    fn outer_repo(&self) -> Result<Option<PathBuf>, GitError> {
+        let out = self.output(&["rev-parse", "--show-prefix"])?;
+        if !out.ok() || out.stdout.trim().is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(PathBuf::from(self.run(&["rev-parse", "--show-toplevel"])?.stdout.trim())))
+    }
+
+    fn inside(&self, top: PathBuf) -> GitError {
+        GitError::InsideRepo { dir: self.dir.clone(), top }
     }
 
     fn config(&self, key: &str) -> Result<Option<String>, GitError> {
@@ -506,6 +527,10 @@ impl Git {
         std::fs::create_dir_all(&self.dir).map_err(|e| GitError::Failed(format!("Can't create {}: {e}", self.dir.display())))?;
         let version = self.run(&["--version"])?.stdout.trim().to_string();
         let identity = self.config("user.name")?.is_some() && self.config("user.email")?.is_some();
+        // Connect would make a nested repository there, so the window stops here.
+        if let Some(top) = self.outer_repo()? {
+            return Err(self.inside(top));
+        }
         if !self.own_repo()? {
             return Ok(Check { version, repo: None, remote: None, identity });
         }
@@ -1204,13 +1229,24 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn folder_inside_another_repo_is_not_a_repo() {
+    fn folder_inside_another_repo_is_refused() {
         let r = repo();
         let inner = r.notes.join("inner");
         std::fs::create_dir(&inner).unwrap();
-        assert_eq!(r.git_in(&inner).inspect(), Err(GitError::NotRepo(inner.clone())));
-        let check = r.git_in(&inner).check().unwrap();
-        assert_eq!(check.repo, None);
+        // git may spell the top folder another way, such as C:/ on Windows.
+        let same = |a: &Path, b: &Path| a.canonicalize().unwrap() == b.canonicalize().unwrap();
+        let refused = |result: Result<(), GitError>| match result {
+            Err(GitError::InsideRepo { dir, top }) => dir == inner && same(&top, &r.notes),
+            _ => false,
+        };
+        let git = r.git_in(&inner);
+        assert!(refused(git.inspect().map(drop)));
+        assert!(refused(git.check().map(drop)));
+        assert!(refused(git.connect("git@example.org:me/notes.git", ME, &[]).map(drop)));
+        // No nested repository was made.
+        assert!(!inner.join(".git").exists());
+        let text = GitError::InsideRepo { dir: inner.clone(), top: r.notes.clone() }.to_string();
+        assert!(text.starts_with(&format!("The notes folder {} is inside the git repository {}", inner.display(), r.notes.display())), "{text}");
     }
 
     #[test]

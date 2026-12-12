@@ -422,6 +422,10 @@ pub(super) const LOGIN: &str = "syspad can't type a password for git. Use an SSH
 or a git credential helper for https addresses. With SSH, connect once in a terminal (ssh -T git@github.com) to accept the \
 server's key. In a terminal, git ls-remote ADDRESS must work without questions.";
 
+/// What to do when the notes folder is inside another repository.
+pub(super) const INSIDE_REPO: &str = "Its commits would go to that repository. Choose another notes folder in ☰ > Notes folder…, \
+or keep your notes in a folder that is not inside a git repository and connect it here.";
+
 /// A line of the sync window: a mark for done or to do, and its text.
 fn line(ui: &mut egui::Ui, done: bool, text: &str) {
     ui.horizontal(|ui| {
@@ -495,6 +499,11 @@ fn steps(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<Act> {
             line(ui, false, "git is not installed");
             ui.label("syspad syncs with the git program of this computer. Install git, then check again:");
             ui.hyperlink("https://git-scm.com/downloads");
+            return ui.button("Check again").clicked().then_some(Act::Check);
+        }
+        Err(e @ GitError::InsideRepo { .. }) => {
+            line(ui, false, &e.to_string());
+            ui.label(INSIDE_REPO);
             return ui.button("Check again").clicked().then_some(Act::Check);
         }
         Err(e) => {

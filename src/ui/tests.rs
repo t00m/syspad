@@ -2891,6 +2891,20 @@ fn missing_git_is_explained() {
 }
 
 #[test]
+fn folder_inside_a_repo_is_refused() {
+    let r = repo();
+    let inner = r.notes.join("journal");
+    fs::create_dir(&inner).unwrap();
+    let mut h = git_harness_with(inner.clone(), r.options());
+    sync_window(&mut h);
+    h.get_by_label_contains("is inside the git repository");
+    h.get_by_label(super::sync::INSIDE_REPO);
+    assert!(h.query_by_label("Connect").is_none());
+    h.get_by_label("Check again");
+    assert!(!inner.join(".git").exists());
+}
+
+#[test]
 fn missing_git_at_start() {
     let r = repo();
     fs::write(crate::settings::path(&r.notes), "git_sync = true\n").unwrap();
