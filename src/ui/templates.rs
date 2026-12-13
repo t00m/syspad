@@ -33,11 +33,19 @@ impl SyspadApp {
         }
     }
 
-    /// Gives a notes folder without templates the default ones.
+    /// Gives a notes folder without templates the default ones. With sync on they wait for the
+    /// first pull, which may bring the templates of another computer, and are then committed.
     pub(super) fn add_default_templates(&mut self) {
+        if self.settings.git_sync && !self.sync.pulled {
+            return;
+        }
         match templates::add_defaults(self.store.dir()) {
             Ok(0) => {}
-            Ok(_) => self.reload_templates(),
+            Ok(_) => {
+                self.reload_templates();
+                let paths = templates::DEFAULTS.iter().map(|(name, _)| self.rel(&templates::path(self.store.dir(), name))).collect();
+                self.commit_paths(paths, crate::git::templates_message());
+            }
             Err(e) => self.status = Some(format!("Can't add the default templates: {e}")),
         }
     }

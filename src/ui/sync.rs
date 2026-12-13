@@ -51,6 +51,8 @@ pub(super) struct SyncState {
     pub(super) next_sync: f64,
     /// Syncs started, for the tests.
     pub(super) syncs: u32,
+    /// The first sync of this notes folder is done, with or without success.
+    pub(super) pulled: bool,
 }
 
 /// A commit held back for a possible secret in `file`.
@@ -349,12 +351,21 @@ impl SyspadApp {
                 if !kept.is_empty() {
                     self.status = Some(kept.join(". "));
                 }
+                self.first_pull_done();
             }
             Event::NotSynced(e) => {
                 self.sync.running = false;
                 self.sync.error = Some(e.to_string());
                 self.after_pull(&[]);
+                self.first_pull_done();
             }
+        }
+    }
+
+    /// Adds the default templates the first sync left missing.
+    fn first_pull_done(&mut self) {
+        if !std::mem::replace(&mut self.sync.pulled, true) {
+            self.add_default_templates();
         }
     }
 

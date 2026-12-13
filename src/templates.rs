@@ -98,8 +98,8 @@ pub const DEFAULTS: &[(&str, &str)] = &[
 /// Adds the default templates to a notes folder without a template folder. Returns how many it added.
 pub fn add_defaults(notes_dir: &Path) -> io::Result<usize> {
     let dir = folder(notes_dir);
-    // A missing folder, one with a template folder, even empty, and a git checkout stay as they are.
-    if !notes_dir.is_dir() || fs::symlink_metadata(&dir).is_ok() || notes_dir.join(".git").exists() {
+    // A missing folder and one with a template folder, even empty, stay as they are.
+    if !notes_dir.is_dir() || fs::symlink_metadata(&dir).is_ok() {
         return Ok(0);
     }
     fs::create_dir(&dir)?;
@@ -207,13 +207,14 @@ mod tests {
     }
 
     #[test]
-    fn defaults_go_only_into_a_folder_without_templates() {
+    fn defaults_go_into_any_folder_without_templates() {
         let tmp = tempfile::tempdir().unwrap();
         assert_eq!(add_defaults(&tmp.path().join("missing")).unwrap(), 0);
         assert!(!tmp.path().join("missing").exists());
+        // A git checkout gets them too.
         let repo = tmp.path().join("repo");
         fs::create_dir_all(repo.join(".git")).unwrap();
-        assert_eq!(add_defaults(&repo).unwrap(), 0);
+        assert_eq!(add_defaults(&repo).unwrap(), 8);
         assert_eq!(add_defaults(tmp.path()).unwrap(), 8);
         assert_eq!(list(tmp.path()).unwrap(), ["Change", "Incident", "Meeting", "Note", "Post", "Procedure", "Report", "Task"]);
         fs::remove_file(path(tmp.path(), "Note")).unwrap();

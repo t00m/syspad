@@ -240,7 +240,7 @@ In the **Templates** view:
 - **New template** creates one. ✏ edits its name and text. 🗑 moves it to `.trash`.
 - Files you copy into `.template` show up after F5.
 
-A notes folder without a `.template` folder gets eight templates: Change, Incident, Meeting, Note, Post, Procedure, Report and Task. They are the techdoc skeletons of [KB4IT](https://github.com/t00m/KB4IT/), with the Note's metadata at the top, `{{user}}` as Author and `{{date}}` as Date. syspad adds them once, when it opens the folder. A folder that has a `.template` folder, even an empty one, keeps it as it is. So does a git checkout: its templates come from git.
+A notes folder without a `.template` folder gets eight templates: Change, Incident, Meeting, Note, Post, Procedure, Report and Task. They are the techdoc skeletons of [KB4IT](https://github.com/t00m/KB4IT/), with the Note's metadata at the top, `{{user}}` as Author and `{{date}}` as Date. syspad adds them once, when it opens the folder. A folder that has a `.template` folder, even an empty one, keeps it as it is. A folder that does not exist yet gets them when the first save creates it. A git checkout gets them too. With sync on, syspad first waits for the first sync, so a server that already has templates wins. If none came, syspad adds the defaults and commits them as `syspad: add the default templates`, and the next sync pushes them.
 
 A note from a template is a new note like any other: Ctrl+S saves it.
 

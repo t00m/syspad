@@ -280,6 +280,11 @@ pub fn update_message(name: &str) -> String {
     format!("syspad: update {name}")
 }
 
+/// Commit message for the default templates.
+pub fn templates_message() -> String {
+    "syspad: add the default templates".into()
+}
+
 /// Commit message for the merge that keeps both sides of a conflict.
 pub fn keep_both_message(name: &str) -> String {
     format!("syspad: keep both {name}")
@@ -746,6 +751,8 @@ pub(crate) mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let mut r = TestRepo { notes: PathBuf::new(), tmp };
         r.notes = r.init("notes");
+        // An empty template folder keeps the default templates out of the tests that don't want them.
+        std::fs::create_dir(r.notes.join(".template")).unwrap();
         r
     }
 

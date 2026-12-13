@@ -89,6 +89,8 @@ pub struct SyspadApp {
     find: find::Find,
     /// Names of the templates.
     templates: Vec<String>,
+    /// The notes folder did not exist when it was opened: the first save creates it.
+    folder_missing: bool,
     /// Template open in its dialog, and the one to confirm a delete for.
     template: Option<templates::TemplateDialog>,
     template_delete: Option<String>,
@@ -131,6 +133,7 @@ impl SyspadApp {
     pub fn new(notes_dir: PathBuf) -> Self {
         let settings = Settings::load(&crate::settings::path(&notes_dir));
         let bookmarks = Bookmarks::load(&notes_dir);
+        let folder_missing = !notes_dir.exists();
         let mut app = Self {
             store: NoteStore::new(notes_dir),
             notes: Vec::new(),
@@ -170,6 +173,7 @@ impl SyspadApp {
             save_failed: false,
             find: find::Find::default(),
             templates: Vec::new(),
+            folder_missing,
             template: None,
             template_delete: None,
             files: None,
@@ -227,6 +231,7 @@ impl SyspadApp {
             self.status = Some(format!("Notes folder: {}. Another syspad window shows it too", dir.display()));
         }
         self.bookmarks = Bookmarks::load(&dir);
+        self.folder_missing = !dir.exists();
         self.store = NoteStore::new(dir);
         self.reset_sync();
         self.sidebar = sidebar::SidebarState { tab: self.sidebar.tab, ..Default::default() };
@@ -437,6 +442,10 @@ impl SyspadApp {
         }
         if let Some(new) = &new {
             self.commit_saved(old.as_deref(), new);
+            // The first save into a missing folder creates it, and it gets the templates then.
+            if std::mem::take(&mut self.folder_missing) {
+                self.add_default_templates();
+            }
         }
         if let Some(old) = old.filter(|o| Some(o) != new.as_ref() && o.exists()) {
             self.status = Some(format!("Saved, but couldn't remove {}", old.display()));

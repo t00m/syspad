@@ -1953,6 +1953,17 @@ fn another_folder_gets_the_default_templates_once() {
     assert!(app.templates.is_empty());
 }
 
+#[test]
+fn missing_folder_gets_the_default_templates_on_first_save() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("usb");
+    let mut h = harness(&dir);
+    assert!(h.state().templates.is_empty());
+    type_text(&mut h, "df -h");
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert_eq!(h.state().templates.len(), crate::templates::DEFAULTS.len());
+}
+
 /// Clicks the row of a note with modifier keys held.
 fn click_row(h: &mut Harness<'_, SyspadApp>, title: &str, modifiers: Modifiers) {
     h.get_all_by_label_contains(title).next().unwrap().click_modifiers(modifiers);
@@ -3073,6 +3084,43 @@ fn sync_off_runs_no_git() {
 }
 
 #[test]
+fn git_folder_without_sync_gets_the_default_templates() {
+    let r = repo();
+    fs::remove_dir(r.notes.join(crate::templates::DIR_NAME)).unwrap();
+    let folders = crate::folder::FolderConfig::portable(r.tmp.path().to_path_buf(), None);
+    let app = SyspadApp::with_folders(r.notes.clone(), folders);
+    assert_eq!(app.templates.len(), crate::templates::DEFAULTS.len());
+    assert_eq!(commits(&r), "");
+}
+
+#[test]
+fn synced_folder_commits_the_default_templates_after_the_first_pull() {
+    let r = repo();
+    let server = with_upstream(&r);
+    fs::remove_dir(r.notes.join(crate::templates::DIR_NAME)).unwrap();
+    let mut h = synced_harness(&r);
+    settle_commit(&mut h, &r, &crate::git::templates_message());
+    assert_eq!(h.state().templates.len(), crate::templates::DEFAULTS.len());
+    assert_eq!(crate::git::tests::last_commit(&r.git()).1.len(), crate::templates::DEFAULTS.len());
+    sync_now(&mut h);
+    settle(&mut h, |a| !a.sync.running && a.sync.syncs == 2);
+    let pushed = r.git_in(&server).run(&["ls-tree", "-r", "--name-only", "main"]).unwrap().stdout;
+    assert!(pushed.contains(".template/Change.md"), "{pushed}");
+}
+
+#[test]
+fn synced_folder_takes_the_templates_of_the_server() {
+    let r = repo();
+    let server = with_upstream(&r);
+    fs::remove_dir(r.notes.join(crate::templates::DIR_NAME)).unwrap();
+    push_from_other(&r, &server, ".template/Mine.md", "# Mine\n");
+    let mut h = synced_harness(&r);
+    h.run();
+    assert_eq!(h.state().templates, ["Mine"]);
+    assert_eq!(commits(&r).lines().next(), Some("other"));
+}
+
+#[test]
 fn clean_note_is_checked_and_committed() {
     let r = repo();
     with_upstream(&r);
@@ -3265,6 +3313,7 @@ fn push_from_other(r: &TestRepo, server: &Path, file: &str, text: &str) {
     }
     let git = r.git_in(&other);
     git.run(&["pull", "-q"]).unwrap();
+    fs::create_dir_all(other.join(file).parent().unwrap()).unwrap();
     fs::write(other.join(file), text).unwrap();
     git.run(&["add", "-A"]).unwrap();
     git.run(&["commit", "-q", "-m", "other"]).unwrap();
