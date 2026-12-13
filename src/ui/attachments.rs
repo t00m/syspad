@@ -1,4 +1,4 @@
-//! Attachments view of the left panel: search, copy a link, open, rename, delete and add.
+//! Attachments and Images views of the left panel: search, copy a link, open, rename, delete and add.
 
 use eframe::egui;
 
@@ -6,13 +6,14 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use super::{sidebar, SyspadApp};
-use crate::attachments;
+use crate::attachments::{self, Kind};
 
 /// Opens a file with the system's program. Tests put a fake in its place.
 pub(super) type Opener = Box<dyn Fn(&Path) -> Receiver<Result<(), String>>>;
 
-/// The attachment open in the rename dialog.
+/// The attachment or image open in the rename dialog.
 pub(super) struct RenameDialog {
+    kind: Kind,
     old: String,
     pub name: String,
     pub error: Option<String>,
@@ -31,26 +32,36 @@ pub(super) fn size_text(bytes: u64) -> String {
 
 impl SyspadApp {
     pub(super) fn reload_attachments(&mut self) {
-        match attachments::list(self.store.dir()) {
-            Ok(list) => self.attachments = list,
-            Err(e) => self.status = Some(format!("Can't read the attachments: {e}")),
+        for kind in [Kind::Attachment, Kind::Image] {
+            match attachments::list(self.store.dir(), kind) {
+                Ok(list) => *self.files_of(kind) = list,
+                Err(e) => self.status = Some(format!("Can't read the {}s: {e}", kind.noun())),
+            }
         }
     }
 
-    /// Opens an attachment; a failure shows once the opener answers.
-    pub(super) fn open_attachment(&mut self, name: &str) {
-        let rx = (self.open_file)(&attachments::path(self.store.dir(), name));
+    /// The listed files of one kind.
+    pub(super) fn files_of(&mut self, kind: Kind) -> &mut Vec<attachments::Attachment> {
+        match kind {
+            Kind::Attachment => &mut self.attachments,
+            Kind::Image => &mut self.images,
+        }
+    }
+
+    /// Opens a file; a failure shows once the opener answers.
+    pub(super) fn open_attachment(&mut self, kind: Kind, name: &str) {
+        let rx = (self.open_file)(&attachments::path(self.store.dir(), kind, name));
         self.opening.push((name.to_string(), rx));
     }
 
-    /// Opens the attachment a preview link points to, if it is a file in the attachments folder.
+    /// Opens the file a preview link points to, if it is a file in the attachments or images folder.
     pub(super) fn open_linked(&mut self, ctx: &egui::Context) {
-        let Some(name) = super::preview::take_attachment_click(ctx) else { return };
+        let Some((kind, name)) = super::preview::take_attachment_click(ctx) else { return };
         let plain = !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\']);
-        if plain && attachments::path(self.store.dir(), &name).is_file() {
-            self.open_attachment(&name);
+        if plain && attachments::path(self.store.dir(), kind, &name).is_file() {
+            self.open_attachment(kind, &name);
         } else {
-            self.status = Some(format!("Attachment not found: {name}"));
+            self.status = Some(format!("{} not found: {name}", capitalized(kind.noun())));
         }
     }
 
@@ -70,41 +81,51 @@ impl SyspadApp {
         }
     }
 
-    /// Copies files into the attachments folder and commits each. Failures go to the Import dialog.
-    pub(super) fn add_attachments(&mut self, files: &[PathBuf]) {
+    /// Copies files into the images or attachments folder, by extension, and commits each.
+    /// Failures go to the Import dialog. Returns what was added.
+    pub(super) fn add_attachments(&mut self, files: &[PathBuf]) -> Vec<(Kind, String)> {
         let mut added = Vec::new();
         for file in files {
             let shown = file.file_name().unwrap_or(file.as_os_str()).to_string_lossy();
             match attachments::add(self.store.dir(), file) {
-                Ok(name) => added.push(name),
+                Ok(done) => added.push(done),
                 Err(e) => self.import_reports.push(format!("Can't add {shown}: {e}")),
             }
         }
-        for name in &added {
-            self.commit_attachment_added(name);
+        for (kind, name) in &added {
+            self.commit_attachment_added(*kind, name);
         }
         match added.as_slice() {
             [] => {}
-            [one] => self.status = Some(format!("Added {one}")),
-            more => self.status = Some(format!("Added {} attachments", more.len())),
+            [(_, one)] => self.status = Some(format!("Added {one}")),
+            more => {
+                let images = more.iter().filter(|(k, _)| *k == Kind::Image).count();
+                let what = match images {
+                    0 => "attachments",
+                    n if n == more.len() => "images",
+                    _ => "files",
+                };
+                self.status = Some(format!("Added {} {what}", more.len()));
+            }
         }
         self.reload_attachments();
+        added
     }
 
-    /// Files dropped on the window: added at once on the Attachments view, asked about elsewhere.
+    /// Files dropped on the window: added at once on the Attachments and Images views, asked about elsewhere.
     pub(super) fn take_dropped(&mut self, ctx: &egui::Context) {
         let files: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         if files.is_empty() {
             return;
         }
-        if self.sidebar.tab == sidebar::Tab::Attachments && self.drop_ask.is_none() {
+        if matches!(self.sidebar.tab, sidebar::Tab::Attachments | sidebar::Tab::Images) && self.drop_ask.is_none() {
             self.add_attachments(&files);
         } else {
             self.drop_ask.get_or_insert_with(Vec::new).extend(files);
         }
     }
 
-    /// Adds what the picker of "+ Add attachment" returned, once it answers.
+    /// Adds what the picker of "+ Add attachment" or "+ Add image" returned, once it answers.
     pub(super) fn poll_attachment_pick(&mut self) {
         let Some(rx) = &self.attach_pick else { return };
         let files = match rx.try_recv() {
@@ -118,47 +139,59 @@ impl SyspadApp {
         }
     }
 
-    /// Copies the Markdown link of an attachment, ready to paste into a note.
-    fn copy_link(&mut self, name: &str, ctx: &egui::Context) {
-        let link = attachments::link(name);
+    /// Copies the Markdown link of a file, ready to paste into a note.
+    fn copy_link(&mut self, kind: Kind, name: &str, ctx: &egui::Context) {
+        let link = attachments::link(kind, name);
         ctx.copy_text(link.clone());
         self.status = Some(format!("Copied {link}"));
     }
 }
 
-/// The view: search box, then one row per attachment. A click on a name copies its link.
-pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
+fn capitalized(word: &str) -> String {
+    let mut chars = word.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+/// The Attachments or Images view: search box, then one row per file. A click on a name copies its link.
+pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui, kind: Kind) {
     let ctx = ui.ctx().clone();
-    if ui.button("+ Add attachment").on_hover_text("Copy files into the attachments folder, at most 10 MB each").clicked() && app.attach_pick.is_none() {
+    let noun = kind.noun();
+    let hover = format!("Copy files into the {noun}s folder, at most 10 MB each. Images go to resources/images, other files to resources/attachments");
+    if ui.button(format!("+ Add {noun}")).on_hover_text(hover).clicked() && app.attach_pick.is_none() {
         app.attach_pick = Some((app.pick_attachments)(&ctx));
     }
-    let resp = ui.add(egui::TextEdit::singleline(&mut app.sidebar.attach_query).hint_text("Search attachments").desired_width(f32::INFINITY));
-    if std::mem::take(&mut app.sidebar.attach_focus) {
+    let (query, focus) = match kind {
+        Kind::Attachment => (&mut app.sidebar.attach_query, &mut app.sidebar.attach_focus),
+        Kind::Image => (&mut app.sidebar.image_query, &mut app.sidebar.image_focus),
+    };
+    let resp = ui.add(egui::TextEdit::singleline(query).hint_text(format!("Search {noun}s")).desired_width(f32::INFINITY));
+    if std::mem::take(focus) {
         resp.request_focus();
     }
+    let query = query.clone();
     ui.separator();
-    if app.attachments.is_empty() {
-        ui.add(egui::Label::new(egui::RichText::new("No attachments").weak()).wrap());
+    let files = app.files_of(kind).clone();
+    if files.is_empty() {
+        ui.add(egui::Label::new(egui::RichText::new(format!("No {noun}s")).weak()).wrap());
         return;
     }
-    let query = app.sidebar.attach_query.clone();
-    let shown: Vec<_> = app.attachments.iter().filter(|a| attachments::matches(&a.name, &query)).cloned().collect();
+    let shown: Vec<_> = files.iter().filter(|a| attachments::matches(&a.name, &query)).cloned().collect();
     if shown.is_empty() {
-        ui.add(egui::Label::new(egui::RichText::new("No attachment matches").weak()).wrap());
+        ui.add(egui::Label::new(egui::RichText::new(format!("No {noun} matches")).weak()).wrap());
         return;
     }
     ui.add(egui::Label::new(egui::RichText::new("Click a file to copy its link.").weak()).wrap());
     let (mut copy, mut open, mut rename, mut delete) = (None, None, None, None);
-    egui::ScrollArea::vertical().id_salt("attachment-list").show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt(format!("{noun}-list")).show(ui, |ui| {
         for a in &shown {
             ui.horizontal(|ui| {
                 if sidebar::icon(ui, "↗").on_hover_text("Open with its program").clicked() {
                     open = Some(a.name.clone());
                 }
-                if sidebar::icon(ui, "✏").on_hover_text("Rename attachment").clicked() {
+                if sidebar::icon(ui, "✏").on_hover_text(format!("Rename {noun}")).clicked() {
                     rename = Some(a.name.clone());
                 }
-                if sidebar::icon(ui, "🗑").on_hover_text("Move attachment to trash").clicked() {
+                if sidebar::icon(ui, "🗑").on_hover_text(format!("Move {noun} to trash")).clicked() {
                     delete = Some(a.name.clone());
                 }
                 // Size on the right, the name in the rest of the row, starting after the icons.
@@ -174,16 +207,16 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
         }
     });
     if let Some(name) = copy {
-        app.copy_link(&name, &ctx);
+        app.copy_link(kind, &name, &ctx);
     }
     if let Some(name) = open {
-        app.open_attachment(&name);
+        app.open_attachment(kind, &name);
     }
     if let Some(old) = rename {
-        app.attachment_dialog = Some(RenameDialog { name: old.clone(), old, error: None, focus: true });
+        app.attachment_dialog = Some(RenameDialog { kind, name: old.clone(), old, error: None, focus: true });
     }
-    if delete.is_some() {
-        app.attachment_delete = delete;
+    if let Some(name) = delete {
+        app.attachment_delete = Some((kind, name));
     }
 }
 
@@ -198,7 +231,7 @@ fn show_drop(app: &mut SyspadApp, ctx: &egui::Context) {
     egui::Modal::new(egui::Id::unique("attachment-drop")).show(ctx, |ui| {
         ui.label(format!("Add {what} as"));
         ui.horizontal(|ui| {
-            attach = ui.button("As attachments").on_hover_text("Copy them into the attachments folder, as they are").clicked();
+            attach = ui.button("As attachments").on_hover_text("Copy them as they are: images to resources/images, other files to resources/attachments").clicked();
             notes = ui.button("As notes").on_hover_text("Import text files as new notes").clicked();
             cancel = ui.button("Cancel").clicked();
         });
@@ -208,8 +241,9 @@ fn show_drop(app: &mut SyspadApp, ctx: &egui::Context) {
     }
     let files = app.drop_ask.take().unwrap_or_default();
     if attach {
-        app.sidebar.tab = sidebar::Tab::Attachments;
-        app.add_attachments(&files);
+        let added = app.add_attachments(&files);
+        let only_images = !added.is_empty() && added.iter().all(|(k, _)| *k == Kind::Image);
+        app.sidebar.tab = if only_images { sidebar::Tab::Images } else { sidebar::Tab::Attachments };
     } else if notes {
         let outcome = crate::import::run(&app.store, super::now(), crate::naming::UNKNOWN, &files);
         app.finish_import(outcome);
@@ -224,7 +258,7 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     let (mut rename, mut cancel) = (false, false);
     egui::Modal::new(egui::Id::unique("attachment-rename")).show(ctx, |ui| {
         ui.set_width(420.0);
-        ui.heading("Rename attachment");
+        ui.heading(format!("Rename {}", d.kind.noun()));
         ui.horizontal(|ui| {
             let label = ui.label("Name:");
             let resp = ui.add(egui::TextEdit::singleline(&mut d.name).desired_width(f32::INFINITY)).labelled_by(label.id);
@@ -243,13 +277,13 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         });
     });
     if rename {
-        let old = d.old.clone();
-        match attachments::rename(app.store.dir(), &old, &d.name) {
+        let (kind, old) = (d.kind, d.old.clone());
+        match attachments::rename(app.store.dir(), kind, &old, &d.name) {
             Ok(new) => {
                 app.attachment_dialog = None;
                 if new != old {
                     app.status = Some(format!("Renamed {old} to {new}"));
-                    app.commit_attachment_renamed(&old, &new);
+                    app.commit_attachment_renamed(kind, &old, &new);
                 }
                 app.reload_attachments();
             }
@@ -265,22 +299,23 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
 }
 
 fn show_delete(app: &mut SyspadApp, ctx: &egui::Context) {
-    let Some(name) = app.attachment_delete.clone() else { return };
+    let Some((kind, name)) = app.attachment_delete.clone() else { return };
+    let noun = kind.noun();
     let (mut yes, mut no) = (false, false);
     egui::Modal::new(egui::Id::unique("attachment-delete")).show(ctx, |ui| {
-        ui.label(format!("Move attachment {name} to the trash? You can restore it from .trash in the notes folder."));
+        ui.label(format!("Move {noun} {name} to the trash? You can restore it from .trash in the notes folder."));
         ui.horizontal(|ui| {
             yes = ui.button("Move to trash").clicked();
             no = ui.button("Cancel").clicked();
         });
     });
     if yes {
-        app.status = Some(match app.store.trash(&attachments::path(app.store.dir(), &name)) {
+        app.status = Some(match app.store.trash(&attachments::path(app.store.dir(), kind, &name)) {
             Ok(_) => {
-                app.commit_attachment_deleted(&name);
-                format!("Moved attachment {name} to the trash")
+                app.commit_attachment_deleted(kind, &name);
+                format!("Moved {noun} {name} to the trash")
             }
-            Err(e) => format!("Can't move attachment {name} to the trash: {e}"),
+            Err(e) => format!("Can't move {noun} {name} to the trash: {e}"),
         });
         app.reload_attachments();
     }

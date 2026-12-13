@@ -285,6 +285,11 @@ pub fn add_message(name: &str) -> String {
     format!("syspad: add {name}")
 }
 
+/// Message of the commit that moves the folders of syspad 1.5.0 into `resources`.
+pub fn resources_message() -> String {
+    "syspad: move templates and attachments to resources".to_string()
+}
+
 /// Commit message for the default templates.
 pub fn templates_message() -> String {
     "syspad: add the default templates".into()
@@ -757,7 +762,7 @@ pub(crate) mod tests {
         let mut r = TestRepo { notes: PathBuf::new(), tmp };
         r.notes = r.init("notes");
         // An empty template folder keeps the default templates out of the tests that don't want them.
-        std::fs::create_dir(r.notes.join(".template")).unwrap();
+        std::fs::create_dir_all(r.notes.join("resources/templates")).unwrap();
         r
     }
 

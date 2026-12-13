@@ -1,16 +1,47 @@
-//! Attachments: any files, kept as they are in the `.attachments` folder inside the notes folder.
+//! Attachments and images: any files, kept as they are in `resources/attachments` and `resources/images` inside the notes folder.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::naming::sanitize_file_stem;
+use crate::resources;
 use crate::store::create_file;
 
-pub const DIR_NAME: &str = ".attachments";
 /// Largest file that can be attached: 10 MB.
 pub const LIMIT: u64 = 10 * 1024 * 1024;
 const IMAGES: &[&str] = &["png", "jpg", "jpeg", "gif", "svg", "webp", "bmp"];
+
+/// Where a file goes: images to `resources/images`, any other file to `resources/attachments`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    #[default]
+    Attachment,
+    Image,
+}
+
+impl Kind {
+    /// The kind a file name has, by its extension.
+    pub fn of(name: &str) -> Kind {
+        if is_image(name) { Kind::Image } else { Kind::Attachment }
+    }
+
+    /// The folder, relative to the notes folder, with `/`.
+    pub fn dir(self) -> &'static str {
+        match self {
+            Kind::Attachment => resources::ATTACHMENTS,
+            Kind::Image => resources::IMAGES,
+        }
+    }
+
+    /// The word for one file of this kind.
+    pub fn noun(self) -> &'static str {
+        match self {
+            Kind::Attachment => "attachment",
+            Kind::Image => "image",
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Attachment {
@@ -18,17 +49,22 @@ pub struct Attachment {
     pub size: u64,
 }
 
-pub fn folder(notes_dir: &Path) -> PathBuf {
-    notes_dir.join(DIR_NAME)
+fn is_image(name: &str) -> bool {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+    IMAGES.contains(&ext.as_str())
 }
 
-pub fn path(notes_dir: &Path, name: &str) -> PathBuf {
-    folder(notes_dir).join(name)
+pub fn folder(notes_dir: &Path, kind: Kind) -> PathBuf {
+    resources::dir(notes_dir, kind.dir())
+}
+
+pub fn path(notes_dir: &Path, kind: Kind, name: &str) -> PathBuf {
+    folder(notes_dir, kind).join(name)
 }
 
 /// Files directly in the folder, sorted without looking at case. Hidden files and folders are left out.
-pub fn list(notes_dir: &Path) -> io::Result<Vec<Attachment>> {
-    let entries = match fs::read_dir(folder(notes_dir)) {
+pub fn list(notes_dir: &Path, kind: Kind) -> io::Result<Vec<Attachment>> {
+    let entries = match fs::read_dir(folder(notes_dir, kind)) {
         Ok(e) => e,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e),
@@ -52,12 +88,16 @@ pub fn matches(name: &str, query: &str) -> bool {
     name.to_lowercase().contains(&query.trim().to_lowercase())
 }
 
-/// Markdown link to an attachment. Images get `!`, names with spaces or parentheses a `<...>` target.
-pub fn link(name: &str) -> String {
-    let ext = name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
-    let bang = if IMAGES.contains(&ext.as_str()) { "!" } else { "" };
-    let target = format!("{DIR_NAME}/{name}");
-    let target = if name.contains([' ', '(', ')']) { format!("<{target}>") } else { target };
+/// True when a link target needs `<...>` to stay one target in Markdown.
+pub fn needs_brackets(target: &str) -> bool {
+    target.contains([' ', '(', ')'])
+}
+
+/// Markdown link to a file. Images get `!`, names with spaces or parentheses a `<...>` target.
+pub fn link(kind: Kind, name: &str) -> String {
+    let bang = if is_image(name) { "!" } else { "" };
+    let target = format!("{}/{name}", kind.dir());
+    let target = if needs_brackets(&target) { format!("<{target}>") } else { target };
     format!("{bang}[{name}]({target})")
 }
 
@@ -72,8 +112,9 @@ pub fn numbered_name(name: &str, n: u32) -> String {
     }
 }
 
-/// Copies a file into the folder under its name, or the first free ` (n)` name. Returns the name used.
-pub fn add(notes_dir: &Path, source: &Path) -> io::Result<String> {
+/// Copies a file into the folder its extension gives, under its name or the first free ` (n)` name.
+/// Returns where it went and the name used.
+pub fn add(notes_dir: &Path, source: &Path) -> io::Result<(Kind, String)> {
     let meta = fs::metadata(source)?;
     if meta.is_dir() {
         return Err(io::Error::other("it is a folder"));
@@ -82,29 +123,31 @@ pub fn add(notes_dir: &Path, source: &Path) -> io::Result<String> {
         return Err(io::Error::other("larger than 10 MB"));
     }
     let name = source.file_name().and_then(|n| n.to_str()).and_then(sanitize_file_stem).ok_or_else(|| io::Error::other("the file has no usable name"))?;
+    let kind = Kind::of(&name);
     let bytes = fs::read(source)?;
-    fs::create_dir_all(folder(notes_dir))?;
+    fs::create_dir_all(folder(notes_dir, kind))?;
     let mut n = 1;
     loop {
         let candidate = numbered_name(&name, n);
-        match create_file(&path(notes_dir, &candidate), &bytes) {
-            Ok(()) => return Ok(candidate),
+        match create_file(&path(notes_dir, kind, &candidate), &bytes) {
+            Ok(()) => return Ok((kind, candidate)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => n += 1,
             Err(e) => return Err(e),
         }
     }
 }
 
-/// Renames an attachment and returns its new name.
-pub fn rename(notes_dir: &Path, old: &str, new: &str) -> io::Result<String> {
-    let new = sanitize_file_stem(new).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Give the attachment a name"))?;
-    let (source, target) = (path(notes_dir, old), path(notes_dir, &new));
+/// Renames a file in its folder and returns its new name.
+pub fn rename(notes_dir: &Path, kind: Kind, old: &str, new: &str) -> io::Result<String> {
+    let noun = kind.noun();
+    let new = sanitize_file_stem(new).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("Give the {noun} a name")))?;
+    let (source, target) = (path(notes_dir, kind, old), path(notes_dir, kind, &new));
     if new == old {
         return Ok(new);
     }
     let case_only = crate::store::same_file(&source, &target);
     if target.exists() && !case_only {
-        return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("There is already an attachment called {new}")));
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("There is already an {noun} called {new}")));
     }
     fs::rename(&source, &target)?;
     Ok(new)
@@ -127,7 +170,7 @@ mod tests {
     }
 
     fn names(dir: &Path) -> Vec<String> {
-        list(dir).unwrap().into_iter().map(|a| a.name).collect()
+        list(dir, Kind::Attachment).unwrap().into_iter().map(|a| a.name).collect()
     }
 
     #[test]
@@ -136,22 +179,22 @@ mod tests {
         let (notes, src) = (tmp.path().join("notes"), tmp.path().join("src"));
         fs::create_dir(&notes).unwrap();
         let source = put(&src, "nginx.conf", b"server {}\n");
-        assert_eq!(add(&notes, &source).unwrap(), "nginx.conf");
-        assert_eq!(fs::read(path(&notes, "nginx.conf")).unwrap(), b"server {}\n");
+        assert_eq!(add(&notes, &source).unwrap(), (Kind::Attachment, "nginx.conf".to_string()));
+        assert_eq!(fs::read(path(&notes, Kind::Attachment, "nginx.conf")).unwrap(), b"server {}\n");
         assert_eq!(fs::read(&source).unwrap(), b"server {}\n");
     }
 
     #[test]
     fn lists_only_visible_files() {
         let tmp = tempfile::tempdir().unwrap();
-        assert_eq!(list(tmp.path()).unwrap(), []);
-        let dir = folder(tmp.path());
+        assert_eq!(list(tmp.path(), Kind::Attachment).unwrap(), []);
+        let dir = folder(tmp.path(), Kind::Attachment);
         put(&dir, "b.pdf", b"12345");
         put(&dir, "A.png", b"1");
         put(&dir, ".hidden", b"x");
         fs::create_dir_all(dir.join("sub")).unwrap();
         let want = [Attachment { name: "A.png".into(), size: 1 }, Attachment { name: "b.pdf".into(), size: 5 }];
-        assert_eq!(list(tmp.path()).unwrap(), want);
+        assert_eq!(list(tmp.path(), Kind::Attachment).unwrap(), want);
     }
 
     #[test]
@@ -163,27 +206,27 @@ mod tests {
 
     #[test]
     fn plain_link() {
-        assert_eq!(link("nginx.conf"), "[nginx.conf](.attachments/nginx.conf)");
+        assert_eq!(link(Kind::Attachment, "nginx.conf"), "[nginx.conf](resources/attachments/nginx.conf)");
     }
 
     #[test]
     fn image_link() {
-        assert_eq!(link("error.PNG"), "![error.PNG](.attachments/error.PNG)");
-        assert_eq!(link("a.jpeg"), "![a.jpeg](.attachments/a.jpeg)");
+        assert_eq!(link(Kind::Image, "error.PNG"), "![error.PNG](resources/images/error.PNG)");
+        assert_eq!(link(Kind::Image, "a.jpeg"), "![a.jpeg](resources/images/a.jpeg)");
     }
 
     #[test]
     fn link_with_spaces_parses() {
         let name = "vendor manual (v2).pdf";
-        let link = link(name);
-        assert_eq!(link, "[vendor manual (v2).pdf](<.attachments/vendor manual (v2).pdf>)");
+        let link = link(Kind::Attachment, name);
+        assert_eq!(link, "[vendor manual (v2).pdf](<resources/attachments/vendor manual (v2).pdf>)");
         let dests: Vec<String> = pulldown_cmark::Parser::new(&link)
             .filter_map(|e| match e {
                 pulldown_cmark::Event::Start(pulldown_cmark::Tag::Link { dest_url, .. }) => Some(dest_url.to_string()),
                 _ => None,
             })
             .collect();
-        assert_eq!(dests, [format!(".attachments/{name}")]);
+        assert_eq!(dests, [format!("resources/attachments/{name}")]);
     }
 
     #[test]
@@ -197,12 +240,12 @@ mod tests {
     #[test]
     fn taken_name_is_numbered() {
         let tmp = tempfile::tempdir().unwrap();
-        put(&folder(tmp.path()), "nginx.conf", b"first");
+        put(&folder(tmp.path(), Kind::Attachment), "nginx.conf", b"first");
         let source = put(&tmp.path().join("src"), "nginx.conf", b"second");
-        assert_eq!(add(tmp.path(), &source).unwrap(), "nginx (2).conf");
-        assert_eq!(add(tmp.path(), &source).unwrap(), "nginx (3).conf");
-        assert_eq!(fs::read(path(tmp.path(), "nginx.conf")).unwrap(), b"first");
-        assert_eq!(fs::read(path(tmp.path(), "nginx (2).conf")).unwrap(), b"second");
+        assert_eq!(add(tmp.path(), &source).unwrap().1, "nginx (2).conf");
+        assert_eq!(add(tmp.path(), &source).unwrap().1, "nginx (3).conf");
+        assert_eq!(fs::read(path(tmp.path(), Kind::Attachment, "nginx.conf")).unwrap(), b"first");
+        assert_eq!(fs::read(path(tmp.path(), Kind::Attachment, "nginx (2).conf")).unwrap(), b"second");
     }
 
     #[test]
@@ -214,7 +257,7 @@ mod tests {
         fs::File::create(&exact).unwrap().set_len(LIMIT).unwrap();
         let big = src.join("big.iso");
         fs::File::create(&big).unwrap().set_len(LIMIT + 1).unwrap();
-        assert_eq!(add(tmp.path(), &exact).unwrap(), "ok.iso");
+        assert_eq!(add(tmp.path(), &exact).unwrap().1, "ok.iso");
         assert_eq!(add(tmp.path(), &big).unwrap_err().to_string(), "larger than 10 MB");
         assert_eq!(names(tmp.path()), ["ok.iso"]);
     }
@@ -232,25 +275,25 @@ mod tests {
     #[test]
     fn rename() {
         let tmp = tempfile::tempdir().unwrap();
-        put(&folder(tmp.path()), "a.txt", b"a");
-        put(&folder(tmp.path()), "b.txt", b"b");
-        assert_eq!(super::rename(tmp.path(), "a.txt", " c.txt ").unwrap(), "c.txt");
+        put(&folder(tmp.path(), Kind::Attachment), "a.txt", b"a");
+        put(&folder(tmp.path(), Kind::Attachment), "b.txt", b"b");
+        assert_eq!(super::rename(tmp.path(), Kind::Attachment, "a.txt", " c.txt ").unwrap(), "c.txt");
         assert_eq!(names(tmp.path()), ["b.txt", "c.txt"]);
-        assert_eq!(super::rename(tmp.path(), "c.txt", "C.txt").unwrap(), "C.txt");
+        assert_eq!(super::rename(tmp.path(), Kind::Attachment, "c.txt", "C.txt").unwrap(), "C.txt");
         assert_eq!(names(tmp.path()), ["b.txt", "C.txt"]);
     }
 
     #[test]
     fn rename_refuses_taken_and_empty() {
         let tmp = tempfile::tempdir().unwrap();
-        put(&folder(tmp.path()), "a.txt", b"a");
-        put(&folder(tmp.path()), "b.txt", b"b");
-        let err = super::rename(tmp.path(), "a.txt", "b.txt").unwrap_err();
+        put(&folder(tmp.path(), Kind::Attachment), "a.txt", b"a");
+        put(&folder(tmp.path(), Kind::Attachment), "b.txt", b"b");
+        let err = super::rename(tmp.path(), Kind::Attachment, "a.txt", "b.txt").unwrap_err();
         assert_eq!(err.to_string(), "There is already an attachment called b.txt");
-        let err = super::rename(tmp.path(), "a.txt", " .. ").unwrap_err();
+        let err = super::rename(tmp.path(), Kind::Attachment, "a.txt", " .. ").unwrap_err();
         assert_eq!(err.to_string(), "Give the attachment a name");
         assert_eq!(names(tmp.path()), ["a.txt", "b.txt"]);
-        assert_eq!(fs::read(path(tmp.path(), "b.txt")).unwrap(), b"b");
+        assert_eq!(fs::read(path(tmp.path(), Kind::Attachment, "b.txt")).unwrap(), b"b");
     }
 
     #[test]
@@ -258,5 +301,28 @@ mod tests {
         assert!(is_text(b"password=hunter2\n"));
         assert!(!is_text(b"\x89PNG\x00password=hunter2"));
         assert!(!is_text(&[0xff, 0xfe, b'a']));
+    }
+
+    #[test]
+    fn images_go_to_their_own_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        let png = put(&src, "Error.PNG", b"png");
+        let conf = put(&src, "b.conf", b"conf");
+        assert_eq!(add(tmp.path(), &png).unwrap(), (Kind::Image, "Error.PNG".to_string()));
+        assert_eq!(add(tmp.path(), &conf).unwrap(), (Kind::Attachment, "b.conf".to_string()));
+        assert_eq!(fs::read(tmp.path().join("resources/images/Error.PNG")).unwrap(), b"png");
+        assert_eq!(fs::read(tmp.path().join("resources/attachments/b.conf")).unwrap(), b"conf");
+        assert_eq!(list(tmp.path(), Kind::Image).unwrap().len(), 1);
+        assert_eq!(names(tmp.path()), ["b.conf"]);
+    }
+
+    #[test]
+    fn image_rename_says_image() {
+        let tmp = tempfile::tempdir().unwrap();
+        put(&folder(tmp.path(), Kind::Image), "a.png", b"a");
+        put(&folder(tmp.path(), Kind::Image), "b.png", b"b");
+        assert_eq!(super::rename(tmp.path(), Kind::Image, "a.png", "").unwrap_err().to_string(), "Give the image a name");
+        assert_eq!(super::rename(tmp.path(), Kind::Image, "a.png", "b.png").unwrap_err().to_string(), "There is already an image called b.png");
     }
 }

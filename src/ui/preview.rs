@@ -5,6 +5,7 @@ use std::sync::Arc;
 use eframe::egui;
 use egui_extras::syntax_highlighting::{code_view_ui, CodeTheme};
 
+use crate::attachments::Kind;
 use crate::markdown::{block_at, copy_source, parse, Block, Span};
 
 fn source_id() -> egui::Id {
@@ -19,9 +20,16 @@ fn attachment_click_id() -> egui::Id {
     egui::Id::unique("preview-attachment-click")
 }
 
-/// Name of the attachment whose link was clicked in this frame, taken once.
-pub(super) fn take_attachment_click(ctx: &egui::Context) -> Option<String> {
-    ctx.data_mut(|d| d.remove_temp::<String>(attachment_click_id()))
+/// Kind and name of the attachment or image whose link was clicked in this frame, taken once.
+pub(super) fn take_attachment_click(ctx: &egui::Context) -> Option<(Kind, String)> {
+    ctx.data_mut(|d| d.remove_temp::<(Kind, String)>(attachment_click_id()))
+}
+
+/// The attachment or image a link points to, by its folder.
+fn linked_file(url: &str) -> Option<(Kind, String)> {
+    [Kind::Attachment, Kind::Image]
+        .into_iter()
+        .find_map(|kind| url.strip_prefix(kind.dir()).and_then(|n| n.strip_prefix('/')).map(|name| (kind, name.to_string())))
 }
 
 /// Text of the current label selection, or an empty string.
@@ -246,18 +254,18 @@ fn spans_ui(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>) {
         if span.code {
             t = t.code();
         }
-        match &span.link {
-            // A link into the attachments folder opens the file, not a browser.
-            Some(url) if url.starts_with(".attachments/") => {
+        let file = span.link.as_deref().and_then(linked_file);
+        match (&span.link, file) {
+            // A link into the attachments or images folder opens the file, not a browser.
+            (Some(url), Some(file)) => {
                 if ui.link(t).on_hover_text(url).clicked() {
-                    let name = url[".attachments/".len()..].to_string();
-                    ui.ctx().data_mut(|d| d.insert_temp(attachment_click_id(), name));
+                    ui.ctx().data_mut(|d| d.insert_temp(attachment_click_id(), file));
                 }
             }
-            Some(url) => {
+            (Some(url), None) => {
                 ui.hyperlink_to(t, url);
             }
-            None => {
+            (None, _) => {
                 ui.label(t);
             }
         }
