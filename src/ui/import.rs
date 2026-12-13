@@ -147,6 +147,11 @@ impl SyspadApp {
         self.import_pick = None;
         let Some(files) = files else { return };
         let outcome = import::run(&self.store, now(), &project, &files);
+        self.finish_import(outcome);
+    }
+
+    /// Commits and lists the notes of an import, and opens them if the open note allows it.
+    pub(super) fn finish_import(&mut self, outcome: Outcome) {
         self.commit_imported(&outcome.saved);
         self.rescan();
         // Only the active tab may hold unsaved text, so others open only when it has none.

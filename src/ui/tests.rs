@@ -3993,3 +3993,87 @@ fn large_file_is_not_attached() {
     assert_eq!(status(&h), "Added ok.txt");
     assert_eq!(h.state().import_reports, ["Can't add big.iso: larger than 10 MB"]);
 }
+
+/// A file the test drops on the window.
+#[derive(Debug)]
+struct Dropped(std::path::PathBuf);
+
+impl eframe::egui::DroppedFile for Dropped {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+/// Drops files on the window, as a file manager does.
+fn drop_files(h: &mut Harness<'_, SyspadApp>, paths: &[std::path::PathBuf]) {
+    for path in paths {
+        h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(path.clone())));
+    }
+    h.run();
+}
+
+fn source_file(tmp: &Path, name: &str, text: &str) -> std::path::PathBuf {
+    let src = tmp.join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join(name), text).unwrap();
+    src.join(name)
+}
+
+#[test]
+fn dropped_files_are_attached() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notes = tmp.path().join("notes");
+    fs::create_dir_all(&notes).unwrap();
+    let file = source_file(tmp.path(), "z.log", "log");
+    let mut h = harness(&notes);
+    attachments_view(&mut h);
+    drop_files(&mut h, &[file]);
+    assert_eq!(attachment_names(&h), ["z.log"]);
+    assert_eq!(status(&h), "Added z.log");
+}
+
+#[test]
+fn dropped_folder_is_skipped() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notes = tmp.path().join("notes");
+    fs::create_dir_all(&notes).unwrap();
+    let file = source_file(tmp.path(), "a.txt", "a");
+    let etc = tmp.path().join("etc");
+    fs::create_dir_all(&etc).unwrap();
+    let mut h = harness(&notes);
+    attachments_view(&mut h);
+    drop_files(&mut h, &[etc, file]);
+    assert_eq!(attachment_names(&h), ["a.txt"]);
+    assert_eq!(h.state().import_reports, ["Can't add etc: it is a folder"]);
+}
+
+#[test]
+fn drop_elsewhere_asks_attachment_or_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notes = tmp.path().join("notes");
+    fs::create_dir_all(&notes).unwrap();
+    let file = source_file(tmp.path(), "z.log", "log line");
+    let mut h = harness(&notes);
+    drop_files(&mut h, std::slice::from_ref(&file));
+    h.get_by_label("Add z.log as");
+    assert!(h.state().attachments.is_empty() && names(&notes).is_empty());
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert!(h.query_by_label("Add z.log as").is_none());
+    assert!(h.state().attachments.is_empty() && names(&notes).is_empty());
+    drop_files(&mut h, std::slice::from_ref(&file));
+    h.get_by_label("As notes").click();
+    h.run();
+    let saved = names(&notes);
+    assert_eq!(saved.len(), 1);
+    assert!(saved[0].ends_with("-unknown.md"), "{saved:?}");
+    drop_files(&mut h, &[file]);
+    h.get_by_label("As attachments").click();
+    h.run();
+    assert_eq!(attachment_names(&h), ["z.log"]);
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Attachments);
+}

@@ -80,6 +80,19 @@ impl SyspadApp {
         self.reload_attachments();
     }
 
+    /// Files dropped on the window: added at once on the Attachments view, asked about elsewhere.
+    pub(super) fn take_dropped(&mut self, ctx: &egui::Context) {
+        let files: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        if files.is_empty() {
+            return;
+        }
+        if self.sidebar.tab == sidebar::Tab::Attachments && self.drop_ask.is_none() {
+            self.add_attachments(&files);
+        } else {
+            self.drop_ask.get_or_insert_with(Vec::new).extend(files);
+        }
+    }
+
     /// Adds what the picker of "+ Add attachment" returned, once it answers.
     pub(super) fn poll_attachment_pick(&mut self) {
         let Some(rx) = &self.attach_pick else { return };
@@ -160,8 +173,38 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
     }
 }
 
-/// The rename dialog and the delete question.
+/// Asks whether dropped files are attachments or notes.
+fn show_drop(app: &mut SyspadApp, ctx: &egui::Context) {
+    let Some(files) = &app.drop_ask else { return };
+    let what = match files.as_slice() {
+        [one] => one.file_name().unwrap_or(one.as_os_str()).to_string_lossy().into_owned(),
+        more => format!("{} files", more.len()),
+    };
+    let (mut attach, mut notes, mut cancel) = (false, false, false);
+    egui::Modal::new(egui::Id::unique("attachment-drop")).show(ctx, |ui| {
+        ui.label(format!("Add {what} as"));
+        ui.horizontal(|ui| {
+            attach = ui.button("As attachments").on_hover_text("Copy them into the attachments folder, as they are").clicked();
+            notes = ui.button("As notes").on_hover_text("Import text files as new notes").clicked();
+            cancel = ui.button("Cancel").clicked();
+        });
+    });
+    if !(attach || notes || cancel) {
+        return;
+    }
+    let files = app.drop_ask.take().unwrap_or_default();
+    if attach {
+        app.sidebar.tab = sidebar::Tab::Attachments;
+        app.add_attachments(&files);
+    } else if notes {
+        let outcome = crate::import::run(&app.store, super::now(), crate::naming::UNKNOWN, &files);
+        app.finish_import(outcome);
+    }
+}
+
+/// The rename dialog, the delete question and the drop question.
 pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
+    show_drop(app, ctx);
     show_delete(app, ctx);
     let Some(d) = &mut app.attachment_dialog else { return };
     let (mut rename, mut cancel) = (false, false);

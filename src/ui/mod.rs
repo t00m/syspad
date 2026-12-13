@@ -101,6 +101,8 @@ pub struct SyspadApp {
     /// File picker of "+ Add attachment", and its open answer.
     pick_attachments: import::Launcher,
     attach_pick: Option<import::Picked>,
+    /// Dropped files waiting for the answer: attachments or notes.
+    drop_ask: Option<Vec<PathBuf>>,
     /// The notes folder did not exist when it was opened: the first save creates it.
     folder_missing: bool,
     /// Template open in its dialog, and the one to confirm a delete for.
@@ -192,6 +194,7 @@ impl SyspadApp {
             opening: Vec::new(),
             pick_attachments: Box::new(import::pick_attachments),
             attach_pick: None,
+            drop_ask: None,
             folder_missing,
             template: None,
             template_delete: None,
@@ -708,6 +711,7 @@ impl eframe::App for SyspadApp {
             || self.template_delete.is_some()
             || self.attachment_dialog.is_some()
             || self.attachment_delete.is_some()
+            || self.drop_ask.is_some()
             || !self.import_reports.is_empty()
             || self.file_types_result.is_some()
             || self.command.is_some()
@@ -755,6 +759,7 @@ impl eframe::App for SyspadApp {
         sync::show(self, &ctx);
         sync::show_secret(self, &ctx);
         self.poll_import(&ctx);
+        self.take_dropped(&ctx);
         self.poll_opening();
         self.poll_attachment_pick();
         self.poll_sync(&ctx);
