@@ -124,6 +124,8 @@ A template is the text a new note can start with. Templates are `.md` files in t
 - In **Templates**, click a template to start a new note with its text.
 - **New template** creates one, ✏ edits it, 🗑 moves it to the trash.
 
+A notes folder without a `.template` folder gets the KB4IT templates: Change, Incident, Meeting, Note, Post, Procedure, Report and Task. Each starts with its Note's metadata. Change them or delete them as you like: syspad adds them only once. A git checkout gets its templates from git, so it gets none.
+
 A template can hold placeholders that the new note gets values for:
 
 | Placeholder | Becomes |

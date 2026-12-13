@@ -27,6 +27,7 @@ chmod +x syspad-*.AppImage && ./syspad-*.AppImage
 - PCs need glibc 2.28 or newer, ARM systems 2.31 or newer, such as Raspberry Pi OS 11.
 - The AppImage and the portable program use the graphics libraries of your desktop. In an X11 session they also need `libxkbcommon-x11`.
 - The packages and the AppImage keep notes in `~/.local/share/syspad/notes`. The portable program keeps them next to itself.
+- On Wayland, a desktop shows the icon of a program's desktop entry, not the icon of its window. So when the AppImage or the portable program finds no `syspad.desktop`, it writes one with its icons to `~/.local/share`. This also adds syspad to the menu. If you move the program, the entry follows it at the next start. To remove it, delete `~/.local/share/applications/syspad.desktop` and the `syspad` icons in `~/.local/share/icons/hicolor`. An entry from a package or `scripts/install.sh` is never changed.
 
 ## Install from the sources on Linux
 
@@ -238,6 +239,8 @@ In the **Templates** view:
 - Click a template to start a new note with its text. Templates never change an existing note.
 - **New template** creates one. ✏ edits its name and text. 🗑 moves it to `.trash`.
 - Files you copy into `.template` show up after F5.
+
+A notes folder without a `.template` folder gets eight templates: Change, Incident, Meeting, Note, Post, Procedure, Report and Task. They are the techdoc skeletons of [KB4IT](https://github.com/t00m/KB4IT/), with the Note's metadata at the top, `{{user}}` as Author and `{{date}}` as Date. syspad adds them once, when it opens the folder. A folder that has a `.template` folder, even an empty one, keeps it as it is. So does a git checkout: its templates come from git.
 
 A note from a template is a new note like any other: Ctrl+S saves it.
 

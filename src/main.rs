@@ -163,6 +163,9 @@ fn window(dir: PathBuf, folders: FolderConfig, start: Start, server: Option<Serv
     // The first renderer may fail before the app is made, so the start waits here until then.
     let start = Cell::new(Some(start));
     let server = Cell::new(server);
+    // Wayland desktops show the icon of syspad.desktop, not the one of the window.
+    #[cfg(target_os = "linux")]
+    syspad::desktop::add_for_user();
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).unwrap_or_default();
     let opened = Cell::new(false);
     let open = |renderer| {

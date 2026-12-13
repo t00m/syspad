@@ -83,6 +83,32 @@ pub fn save(notes_dir: &Path, old: Option<(&str, &str)>, name: &str, text: &str)
     Ok(name)
 }
 
+/// Templates a new notes folder starts with: the techdoc skeletons of KB4IT.
+pub const DEFAULTS: &[(&str, &str)] = &[
+    ("Change", include_str!("../assets/templates/Change.md")),
+    ("Incident", include_str!("../assets/templates/Incident.md")),
+    ("Meeting", include_str!("../assets/templates/Meeting.md")),
+    ("Note", include_str!("../assets/templates/Note.md")),
+    ("Post", include_str!("../assets/templates/Post.md")),
+    ("Procedure", include_str!("../assets/templates/Procedure.md")),
+    ("Report", include_str!("../assets/templates/Report.md")),
+    ("Task", include_str!("../assets/templates/Task.md")),
+];
+
+/// Adds the default templates to a notes folder without a template folder. Returns how many it added.
+pub fn add_defaults(notes_dir: &Path) -> io::Result<usize> {
+    let dir = folder(notes_dir);
+    // A missing folder, one with a template folder, even empty, and a git checkout stay as they are.
+    if !notes_dir.is_dir() || fs::symlink_metadata(&dir).is_ok() || notes_dir.join(".git").exists() {
+        return Ok(0);
+    }
+    fs::create_dir(&dir)?;
+    for (name, text) in DEFAULTS {
+        create(&path(notes_dir, name), name, text)?;
+    }
+    Ok(DEFAULTS.len())
+}
+
 fn create(target: &Path, name: &str, text: &str) -> io::Result<()> {
     create_file(target, text.as_bytes()).map_err(|e| match e.kind() {
         io::ErrorKind::AlreadyExists => io::Error::new(e.kind(), format!("There is already a template called {name}")),
@@ -178,6 +204,37 @@ mod tests {
 
     fn read(dir: &Path, name: &str) -> String {
         fs::read_to_string(path(dir, name)).unwrap()
+    }
+
+    #[test]
+    fn defaults_go_only_into_a_folder_without_templates() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(add_defaults(&tmp.path().join("missing")).unwrap(), 0);
+        assert!(!tmp.path().join("missing").exists());
+        let repo = tmp.path().join("repo");
+        fs::create_dir_all(repo.join(".git")).unwrap();
+        assert_eq!(add_defaults(&repo).unwrap(), 0);
+        assert_eq!(add_defaults(tmp.path()).unwrap(), 8);
+        assert_eq!(list(tmp.path()).unwrap(), ["Change", "Incident", "Meeting", "Note", "Post", "Procedure", "Report", "Task"]);
+        fs::remove_file(path(tmp.path(), "Note")).unwrap();
+        assert_eq!(add_defaults(tmp.path()).unwrap(), 0);
+        assert_eq!(list(tmp.path()).unwrap().len(), 7);
+    }
+
+    #[test]
+    fn defaults_follow_the_metadata_rules() {
+        let now = vars().now;
+        for (name, text) in DEFAULTS {
+            let text = fill(text, &vars());
+            assert!(text.starts_with("---\nAuthor: root\n"), "{name}");
+            assert!(text.contains("Date: 2026-12-08\n"), "{name}");
+            assert!(!text.contains('\u{2014}'), "{name}");
+            let ctx = crate::metadata::Context { now, products: &[] };
+            // Only the fields the user fills in are left to do.
+            for issue in crate::metadata::check(&text, &ctx) {
+                assert!(issue.fix.is_none(), "{name}: {}", issue.text);
+            }
+        }
     }
 
     #[test]

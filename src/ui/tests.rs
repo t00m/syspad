@@ -1928,7 +1928,24 @@ fn missing_notes_folder_is_reported() {
     let folders = FolderConfig::portable(tmp.path().to_path_buf(), None);
     let app = SyspadApp::with_folders(tmp.path().join("usb"), folders.clone());
     assert!(app.status.unwrap().contains("does not exist yet"));
-    assert_eq!(SyspadApp::with_folders(folders.default_dir(), folders).status, None);
+    assert!(!tmp.path().join("usb").exists());
+    let app = SyspadApp::with_folders(folders.default_dir(), folders);
+    assert_eq!(app.status, None);
+    assert_eq!(app.templates.len(), crate::templates::DEFAULTS.len());
+}
+
+#[test]
+fn another_folder_gets_the_default_templates_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (one, two) = (tmp.path().join("one"), tmp.path().join("two"));
+    fs::create_dir_all(&one).unwrap();
+    fs::create_dir_all(two.join(crate::templates::DIR_NAME)).unwrap();
+    let mut app = SyspadApp::new(tmp.path().to_path_buf());
+    assert!(app.templates.is_empty());
+    app.use_folder(one.clone());
+    assert_eq!(app.templates.first().map(String::as_str), Some("Change"));
+    app.use_folder(two);
+    assert!(app.templates.is_empty());
 }
 
 /// Clicks the row of a note with modifier keys held.
@@ -3549,6 +3566,7 @@ fn help_names_what_the_window_shows() {
         "**Fix all**",
         "Ctrl+M",
         ".syspad-metadata.json",
+        "gets the KB4IT templates",
     ] {
         assert!(help.contains(text), "help lacks {text}");
     }

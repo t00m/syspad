@@ -20,5 +20,7 @@ pub mod run;
 pub mod git;
 pub mod metadata;
 pub mod dictionary;
+#[cfg(target_os = "linux")]
+pub mod desktop;
 #[cfg(windows)]
 pub mod register;

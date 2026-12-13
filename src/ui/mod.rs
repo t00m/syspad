@@ -196,7 +196,13 @@ impl SyspadApp {
     /// Like `new`, and remembers the notes folder the user chooses.
     pub fn with_folders(notes_dir: PathBuf, folders: FolderConfig) -> Self {
         let missing = notes_dir != folders.default_dir() && !notes_dir.exists();
+        let default = notes_dir == folders.default_dir();
         let mut app = Self::new(notes_dir);
+        // The default folder is made now, so a new installation starts with the templates.
+        if default {
+            let _ = std::fs::create_dir_all(app.store.dir());
+        }
+        app.add_default_templates();
         if missing {
             // A typo or a drive that is not plugged in.
             app.status = Some(format!("{} does not exist yet. The first save creates it", app.store.dir().display()));
@@ -235,6 +241,7 @@ impl SyspadApp {
                 self.save_settings();
             }
         }
+        self.add_default_templates();
         self.rescan();
     }
 

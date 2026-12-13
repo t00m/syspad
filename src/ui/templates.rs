@@ -33,6 +33,15 @@ impl SyspadApp {
         }
     }
 
+    /// Gives a notes folder without templates the default ones.
+    pub(super) fn add_default_templates(&mut self) {
+        match templates::add_defaults(self.store.dir()) {
+            Ok(0) => {}
+            Ok(_) => self.reload_templates(),
+            Err(e) => self.status = Some(format!("Can't add the default templates: {e}")),
+        }
+    }
+
     /// Starts a new note with the text of a template.
     pub(super) fn new_from_template(&mut self, name: &str) {
         match self.store.load(&templates::path(self.store.dir(), name)) {
