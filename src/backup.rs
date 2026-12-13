@@ -13,7 +13,8 @@ use zip::{ZipArchive, ZipWriter};
 use crate::bookmarks::{self, Bookmarks};
 use crate::naming::{format_timestamp, note_filename, parse_filename};
 use crate::store::create_file;
-use crate::{attachments, templates};
+use crate::attachments::{self, Kind};
+use crate::{resources, templates};
 
 pub fn default_name(now: NaiveDateTime) -> String {
     format!("syspad-backup-{}.zip", format_timestamp(now))
@@ -55,20 +56,43 @@ fn is_md(name: &str) -> bool {
     !name.starts_with('.') && name.len() > 3 && name.to_lowercase().ends_with(".md") && !name.contains(['/', '\\', '\0'])
 }
 
+/// A file name without folders, that is not hidden.
+fn is_plain(file: &str) -> bool {
+    !file.is_empty() && !file.starts_with('.') && !file.contains(['/', '\\', '\0'])
+}
+
 /// True for names a backup may hold. Anything else in a zip is ignored, so it can't write elsewhere.
+/// The folders of syspad 1.5.0, `.template` and `.attachments`, are known too, so its backups restore.
 fn is_known(name: &str) -> bool {
-    let template = name.strip_prefix(templates::DIR_NAME).and_then(|n| n.strip_prefix('/'));
-    let attachment = name.strip_prefix(attachments::DIR_NAME).and_then(|n| n.strip_prefix('/'));
-    if let Some(file) = attachment {
-        return !file.is_empty() && !file.starts_with('.') && !file.contains(['/', '\\', '\0']);
+    let inside = |dir: &str| name.strip_prefix(dir).and_then(|n| n.strip_prefix('/'));
+    for dir in [resources::ATTACHMENTS, resources::IMAGES, resources::OLD_ATTACHMENTS] {
+        if let Some(file) = inside(dir) {
+            return is_plain(file);
+        }
     }
+    let template = inside(templates::DIR_NAME).or_else(|| inside(resources::OLD_TEMPLATES));
     name == bookmarks::FILE_NAME || is_md(template.unwrap_or(name))
+}
+
+/// Where a known name goes now: names of syspad 1.5.0 move into `resources`.
+fn current_name(name: &str) -> String {
+    let inside = |dir: &str| name.strip_prefix(dir).and_then(|n| n.strip_prefix('/'));
+    if let Some(file) = inside(resources::OLD_TEMPLATES) {
+        return format!("{}/{file}", templates::DIR_NAME);
+    }
+    if let Some(file) = inside(resources::OLD_ATTACHMENTS) {
+        return format!("{}/{file}", Kind::of(file).dir());
+    }
+    name.to_string()
 }
 
 /// Files of a notes folder that belong in a backup, with their name in the zip.
 fn files(dir: &Path) -> io::Result<Vec<(String, PathBuf)>> {
     let mut found = Vec::new();
-    let folders = [(dir.to_path_buf(), ""), (dir.join(templates::DIR_NAME), ".template/"), (dir.join(attachments::DIR_NAME), ".attachments/")];
+    let mut folders = vec![(dir.to_path_buf(), String::new())];
+    for rel in [templates::DIR_NAME, resources::ATTACHMENTS, resources::IMAGES, resources::OLD_TEMPLATES, resources::OLD_ATTACHMENTS] {
+        folders.push((resources::dir(dir, rel), format!("{rel}/")));
+    }
     for (folder, prefix) in folders {
         let entries = match fs::read_dir(&folder) {
             Ok(e) => e,
@@ -193,8 +217,8 @@ pub fn restore(notes_dir: &Path, source: &Path) -> io::Result<Restored> {
     }
     let mut marks = Vec::new();
     for (name, bytes) in files.iter().filter(|(n, _)| n != bookmarks::FILE_NAME) {
-        let (used, written) = place(notes_dir, name, bytes)?;
-        match (written, used == *name) {
+        let (used, written) = place(notes_dir, &current_name(name), bytes)?;
+        match (written, used == current_name(name)) {
             (false, _) => done.same += 1,
             (true, true) => done.added += 1,
             (true, false) => done.kept_both += 1,
@@ -260,7 +284,7 @@ mod tests {
         put(dir, A, "infra");
         put(dir, B, "ops");
         put(dir, "readme.md", "other tool");
-        put(dir, ".template/change.md", "# Change");
+        put(dir, "resources/templates/change.md", "# Change");
         put(dir, ".bookmarks", &format!("{A}\n20200101_000000-gone.md\n"));
         put(dir, ".trash/20261201_080000-old.md", "old");
         put(dir, ".syspad.conf", "font_size = 20\n");
@@ -277,8 +301,8 @@ mod tests {
         sample(&src);
         assert_eq!(backup(&src, &zip, false).unwrap(), 4);
         assert_eq!(restore(&dst, &zip).unwrap(), Restored { added: 4, same: 0, kept_both: 0 });
-        assert_eq!(all(&dst), [".bookmarks", ".template/change.md", A, B, "readme.md"]);
-        assert_eq!(get(&dst, ".template/change.md"), "# Change");
+        assert_eq!(all(&dst), [".bookmarks", A, B, "readme.md", "resources/templates/change.md"]);
+        assert_eq!(get(&dst, "resources/templates/change.md"), "# Change");
         assert_eq!(get(&dst, ".bookmarks"), format!("{A}\n"));
         assert!(!dst.join(".trash").exists() && !dst.join(".syspad.conf").exists());
     }
@@ -289,16 +313,17 @@ mod tests {
         let (src, zip) = (tmp.path().join("a"), tmp.path().join("x.zip"));
         put(&src, A, "infra");
         let png = [0x89, b'P', b'N', b'G', 0, 1, 2];
-        fs::create_dir_all(src.join(".attachments/sub")).unwrap();
-        fs::write(src.join(".attachments/a.png"), png).unwrap();
-        fs::write(src.join(".attachments/.hidden"), "x").unwrap();
-        assert_eq!(backup(&src, &zip, false).unwrap(), 2);
+        fs::create_dir_all(src.join("resources/images/sub")).unwrap();
+        fs::write(src.join("resources/images/a.png"), png).unwrap();
+        fs::write(src.join("resources/images/.hidden"), "x").unwrap();
+        put(&src, "resources/attachments/b.conf", "conf");
+        assert_eq!(backup(&src, &zip, false).unwrap(), 3);
         let mut archive = ZipArchive::new(File::open(&zip).unwrap()).unwrap();
         let mut names: Vec<String> = archive.file_names().map(|n| n.unwrap().into_owned()).collect();
         names.sort();
-        assert_eq!(names, [".attachments/a.png", A]);
+        assert_eq!(names, [A, "resources/attachments/b.conf", "resources/images/a.png"]);
         let mut bytes = Vec::new();
-        archive.by_name(".attachments/a.png").unwrap().read_to_end(&mut bytes).unwrap();
+        archive.by_name("resources/images/a.png").unwrap().read_to_end(&mut bytes).unwrap();
         assert_eq!(bytes, png);
     }
 
@@ -307,23 +332,45 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (src, dst) = (tmp.path().join("a"), tmp.path().join("b"));
         put(&src, A, "infra");
-        put(&src, ".attachments/a.png", "backup");
-        put(&src, ".attachments/same.txt", "same");
-        put(&dst, ".attachments/a.png", "local");
-        put(&dst, ".attachments/same.txt", "same");
+        put(&src, "resources/images/a.png", "backup");
+        put(&src, "resources/attachments/same.txt", "same");
+        put(&dst, "resources/images/a.png", "local");
+        put(&dst, "resources/attachments/same.txt", "same");
         let done = restore(&dst, &src).unwrap();
         assert_eq!(done, Restored { added: 1, same: 1, kept_both: 1 });
-        assert_eq!(get(&dst, ".attachments/a.png"), "local");
-        assert_eq!(get(&dst, ".attachments/a (2).png"), "backup");
-        assert!(!dst.join(".attachments/same (2).txt").exists());
+        assert_eq!(get(&dst, "resources/images/a.png"), "local");
+        assert_eq!(get(&dst, "resources/images/a (2).png"), "backup");
+        assert!(!dst.join("resources/attachments/same (2).txt").exists());
     }
 
     #[test]
     fn only_plain_attachment_names_are_known() {
-        assert!(is_known(".attachments/a.png"));
-        for name in [".attachments/.hidden", ".attachments/sub/a.png", ".attachments/../a.png", ".attachments/", ".attachments/a\\b"] {
-            assert!(!is_known(name), "{name}");
+        for dir in ["resources/attachments", "resources/images", ".attachments"] {
+            assert!(is_known(&format!("{dir}/a.png")));
+            for file in [".hidden", "sub/a.png", "../a.png", "", "a\\b"] {
+                assert!(!is_known(&format!("{dir}/{file}")), "{dir}/{file}");
+            }
         }
+        assert!(is_known(".template/change.md") && is_known("resources/templates/change.md"));
+        assert!(!is_known("resources/change.md") && !is_known("resources/templates/run.sh"));
+    }
+
+    #[test]
+    fn old_backups_restore_into_resources() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dst, zip) = (tmp.path().join("b"), tmp.path().join("x.zip"));
+        let mut w = ZipWriter::new(File::create(&zip).unwrap());
+        for (name, text) in [(A, "infra"), (".template/change.md", "# Change"), (".attachments/a.png", "png"), (".attachments/b.pdf", "pdf")] {
+            w.start_file(name, SimpleFileOptions::default()).unwrap();
+            w.write_all(text.as_bytes()).unwrap();
+        }
+        w.finish().unwrap();
+        assert_eq!(restore(&dst, &zip).unwrap(), Restored { added: 4, same: 0, kept_both: 0 });
+        assert_eq!(get(&dst, "resources/templates/change.md"), "# Change");
+        assert_eq!(get(&dst, "resources/images/a.png"), "png");
+        assert_eq!(get(&dst, "resources/attachments/b.pdf"), "pdf");
+        assert!(!dst.join(".template").exists() && !dst.join(".attachments").exists());
+        assert_eq!(restore(&dst, &zip).unwrap(), Restored { added: 0, same: 4, kept_both: 0 });
     }
 
     #[test]
@@ -342,11 +389,11 @@ mod tests {
         sample(&src);
         put(&dst, A, "newer");
         put(&dst, B, "ops");
-        put(&dst, ".template/change.md", "newer");
+        put(&dst, "resources/templates/change.md", "newer");
         assert_eq!(restore(&dst, &src).unwrap(), Restored { added: 1, same: 1, kept_both: 2 });
         assert_eq!(get(&dst, A), "newer");
         assert_eq!(get(&dst, "20261201_090001-infra.md"), "infra");
-        assert_eq!(get(&dst, ".template/change (2).md"), "# Change");
+        assert_eq!(get(&dst, "resources/templates/change (2).md"), "# Change");
         // The bookmark follows the restored note.
         assert_eq!(get(&dst, ".bookmarks"), "20261201_090001-infra.md\n");
         assert_eq!(restore(&dst, &src).unwrap(), Restored { added: 0, same: 4, kept_both: 0 });

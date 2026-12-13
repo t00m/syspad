@@ -13,6 +13,7 @@ pub mod cli;
 pub mod folder;
 pub mod templates;
 pub mod attachments;
+pub mod resources;
 pub mod opener;
 pub mod backup;
 pub mod import;

@@ -90,11 +90,12 @@ pub struct SyspadApp {
     find: find::Find,
     /// Names of the templates.
     templates: Vec<String>,
-    /// Files in the attachments folder.
+    /// Files in the attachments folder and in the images folder.
     attachments: Vec<crate::attachments::Attachment>,
+    images: Vec<crate::attachments::Attachment>,
     /// Attachment open in the rename dialog, and the one to confirm a delete for.
     attachment_dialog: Option<attachments::RenameDialog>,
-    attachment_delete: Option<String>,
+    attachment_delete: Option<(crate::attachments::Kind, String)>,
     /// Opens files with the system's program, and the answers still to come.
     open_file: attachments::Opener,
     opening: Vec<(String, std::sync::mpsc::Receiver<Result<(), String>>)>,
@@ -188,6 +189,7 @@ impl SyspadApp {
             find: find::Find::default(),
             templates: Vec::new(),
             attachments: Vec::new(),
+            images: Vec::new(),
             attachment_dialog: None,
             attachment_delete: None,
             open_file: Box::new(crate::opener::open),

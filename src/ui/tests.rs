@@ -1748,8 +1748,8 @@ fn inserted_output_can_hide_secrets() {
 }
 
 fn template(dir: &Path, name: &str, text: &str) {
-    fs::create_dir_all(dir.join(".template")).unwrap();
-    fs::write(dir.join(".template").join(name), text).unwrap();
+    fs::create_dir_all(dir.join("resources/templates")).unwrap();
+    fs::write(dir.join("resources/templates").join(name), text).unwrap();
 }
 
 #[test]
@@ -1765,7 +1765,7 @@ fn template_placeholders_are_filled_in_the_new_note() {
     let want = format!("# {} on {}\n{{{{ ansible_var }}}}\n", vars.host, vars.now.format("%Y-%m-%d"));
     assert_eq!(h.state().session.text, want);
     // The template file keeps its placeholders.
-    assert_eq!(read(tmp.path(), ".template/Check.md"), "# {{hostname}} on {{date}}\n{{ ansible_var }}\n");
+    assert_eq!(read(tmp.path(), "resources/templates/Check.md"), "# {{hostname}} on {{date}}\n{{ ansible_var }}\n");
 }
 
 #[test]
@@ -1791,7 +1791,7 @@ fn template_fills_a_new_note_only() {
     let new = names(tmp.path()).into_iter().find(|n| n.ends_with("-unknown.md")).unwrap();
     assert_eq!(read(tmp.path(), &new), "# Incident\ndb01");
     assert_eq!(read(tmp.path(), "20261203_090000-aaa.md"), "ALPHA");
-    assert_eq!(read(tmp.path(), ".template/Problem.md"), "# Incident\n");
+    assert_eq!(read(tmp.path(), "resources/templates/Problem.md"), "# Incident\n");
 }
 
 #[test]
@@ -1807,16 +1807,16 @@ fn templates_are_created_edited_and_trashed() {
     h.run();
     h.get_by_label("Save template").click();
     h.run();
-    assert_eq!(read(tmp.path(), ".template/Change.md"), "one");
+    assert_eq!(read(tmp.path(), "resources/templates/Change.md"), "one");
     click_nth(&mut h, "✏", 0);
     h.state_mut().template.as_mut().unwrap().name = "Change 2".into();
     h.run();
     press(&mut h, Modifiers::COMMAND, Key::S);
-    assert_eq!(names(&tmp.path().join(".template")), ["Change 2.md"]);
+    assert_eq!(names(&tmp.path().join("resources/templates")), ["Change 2.md"]);
     click_nth(&mut h, "🗑", 0);
     h.get_by_label("Move to trash").click();
     h.run();
-    assert!(names(&tmp.path().join(".template")).is_empty());
+    assert!(names(&tmp.path().join("resources/templates")).is_empty());
     assert_eq!(names(&tmp.path().join(".trash")), ["Change 2.md"]);
     h.get_by_label_contains("No templates");
 }
@@ -3105,7 +3105,35 @@ fn synced_folder_commits_the_default_templates_after_the_first_pull() {
     sync_now(&mut h);
     settle(&mut h, |a| !a.sync.running && a.sync.syncs == 2);
     let pushed = r.git_in(&server).run(&["ls-tree", "-r", "--name-only", "main"]).unwrap().stdout;
-    assert!(pushed.contains(".template/Change.md"), "{pushed}");
+    assert!(pushed.contains("resources/templates/Change.md"), "{pushed}");
+}
+
+#[test]
+fn synced_folder_moves_old_folders_after_the_first_pull() {
+    let r = repo();
+    let server = with_upstream(&r);
+    push_from_other(&r, &server, ".attachments/a.png", "png");
+    push_from_other(&r, &server, "20261213_101010-ops.md", "# Ops\n![a.png](.attachments/a.png)\n");
+    let mut h = synced_harness(&r);
+    settle_commit(&mut h, &r, &crate::git::resources_message());
+    let files = crate::git::tests::last_commit(&r.git()).1;
+    assert_eq!(files, [".attachments/a.png", "20261213_101010-ops.md", "resources/images/a.png"]);
+    assert_eq!(fs::read_to_string(r.notes.join("20261213_101010-ops.md")).unwrap(), "# Ops\n![a.png](resources/images/a.png)\n");
+    assert_eq!(image_names(&h), ["a.png"]);
+}
+
+#[test]
+fn svg_image_is_checked_for_secrets() {
+    let r = repo();
+    with_upstream(&r);
+    let svg = source_file(r.tmp.path(), "a.svg", "<svg><!-- password=hunter2 --></svg>\n");
+    let mut h = synced_harness(&r);
+    h.run();
+    fake_attachment_picker(h.state_mut(), vec![svg]);
+    images_view(&mut h);
+    h.get_by_label("+ Add image").click();
+    h.run();
+    h.get_by_label("Possible secret in a.svg: not committed");
 }
 
 #[test]
@@ -3113,7 +3141,7 @@ fn synced_folder_takes_the_templates_of_the_server() {
     let r = repo();
     let server = with_upstream(&r);
     fs::remove_dir(r.notes.join(crate::templates::DIR_NAME)).unwrap();
-    push_from_other(&r, &server, ".template/Mine.md", "# Mine\n");
+    push_from_other(&r, &server, "resources/templates/Mine.md", "# Mine\n");
     let mut h = synced_harness(&r);
     h.run();
     assert_eq!(h.state().templates, ["Mine"]);
@@ -3213,7 +3241,7 @@ fn template_changes_are_committed() {
     h.get_by_label("Save template").click();
     h.run();
     settle_commit(&mut h, &r, "syspad: update Change.md");
-    assert_eq!(crate::git::tests::last_commit(&r.git()).1, vec![".template/Change.md".to_string()]);
+    assert_eq!(crate::git::tests::last_commit(&r.git()).1, vec!["resources/templates/Change.md".to_string()]);
     click_nth(&mut h, "🗑", 0);
     h.get_by_label("Move to trash").click();
     h.run();
@@ -3783,7 +3811,7 @@ fn summary_names_the_kind_or_says_it_has_none() {
 
 /// Puts a file into the attachments folder.
 fn attach(dir: &Path, name: &str, bytes: &[u8]) {
-    let folder = dir.join(crate::attachments::DIR_NAME);
+    let folder = crate::attachments::folder(dir, crate::attachments::Kind::of(name));
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join(name), bytes).unwrap();
 }
@@ -3809,13 +3837,15 @@ fn clipboard(h: &Harness<'_, SyspadApp>) -> Vec<String> {
 fn attachments_view_lists_files() {
     let tmp = tempfile::tempdir().unwrap();
     attach(tmp.path(), "b.pdf", &[0; 2048]);
-    attach(tmp.path(), "A.png", b"1");
+    attach(tmp.path(), "A.txt", b"1");
+    attach(tmp.path(), "c.png", b"1");
     attach(tmp.path(), ".hidden", b"x");
     let mut h = harness(tmp.path());
     attachments_view(&mut h);
     let names: Vec<_> = h.state().attachments.iter().map(|a| a.name.clone()).collect();
-    assert_eq!(names, ["A.png", "b.pdf"]);
-    h.get_by_label("A.png");
+    assert_eq!(names, ["A.txt", "b.pdf"]);
+    h.get_by_label("A.txt");
+    assert!(h.query_by_label("c.png").is_none());
     h.get_by_label("1 B");
     h.get_by_label("2 KB");
     assert!(h.query_by_label(".hidden").is_none());
@@ -3854,9 +3884,9 @@ fn click_copies_the_link() {
     attachments_view(&mut h);
     h.get_by_label("nginx.conf").click();
     h.step();
-    assert_eq!(clipboard(&h), ["[nginx.conf](.attachments/nginx.conf)"]);
+    assert_eq!(clipboard(&h), ["[nginx.conf](resources/attachments/nginx.conf)"]);
     h.run();
-    assert_eq!(status(&h), "Copied [nginx.conf](.attachments/nginx.conf)");
+    assert_eq!(status(&h), "Copied [nginx.conf](resources/attachments/nginx.conf)");
 }
 
 type Opened = std::sync::Arc<std::sync::Mutex<Vec<std::path::PathBuf>>>;
@@ -3883,7 +3913,7 @@ fn open_button_opens_the_file() {
     attachments_view(&mut h);
     h.get_by_label("↗").click();
     h.run();
-    assert_eq!(*opened.lock().unwrap(), [tmp.path().join(".attachments/nginx.conf")]);
+    assert_eq!(*opened.lock().unwrap(), [tmp.path().join("resources/attachments/nginx.conf")]);
     assert_eq!(status(&h), "");
 }
 
@@ -3958,6 +3988,15 @@ fn attachment_names(h: &Harness<'_, SyspadApp>) -> Vec<String> {
     h.state().attachments.iter().map(|a| a.name.clone()).collect()
 }
 
+fn image_names(h: &Harness<'_, SyspadApp>) -> Vec<String> {
+    h.state().images.iter().map(|a| a.name.clone()).collect()
+}
+
+fn images_view(h: &mut Harness<'_, SyspadApp>) {
+    h.get_by_label("Images").click();
+    h.run();
+}
+
 #[test]
 fn add_attachments_from_the_picker() {
     let tmp = tempfile::tempdir().unwrap();
@@ -3971,8 +4010,10 @@ fn add_attachments_from_the_picker() {
     attachments_view(&mut h);
     h.get_by_label("+ Add attachment").click();
     h.run();
-    assert_eq!(attachment_names(&h), ["x.pdf", "y.png"]);
-    assert_eq!(status(&h), "Added 2 attachments");
+    assert_eq!(attachment_names(&h), ["x.pdf"]);
+    assert_eq!(image_names(&h), ["y.png"]);
+    assert_eq!(status(&h), "Added 2 files");
+    assert!(notes.join("resources/images/y.png").is_file() && notes.join("resources/attachments/x.pdf").is_file());
     assert_eq!(fs::read_to_string(src.join("x.pdf")).unwrap(), "pdf");
 }
 
@@ -4090,10 +4131,10 @@ fn preview_link_opens_attachment() {
     attach(tmp.path(), "nginx.conf", b"x");
     let mut h = harness(tmp.path());
     let opened = fake_opener(h.state_mut(), Ok(()));
-    preview_of(&mut h, "see [cfg](.attachments/nginx.conf)");
+    preview_of(&mut h, "see [cfg](resources/attachments/nginx.conf)");
     h.get_by_label("cfg").click();
     h.run();
-    assert_eq!(*opened.lock().unwrap(), [tmp.path().join(".attachments/nginx.conf")]);
+    assert_eq!(*opened.lock().unwrap(), [tmp.path().join("resources/attachments/nginx.conf")]);
 }
 
 #[test]
@@ -4101,7 +4142,7 @@ fn preview_link_to_missing_attachment() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     let opened = fake_opener(h.state_mut(), Ok(()));
-    preview_of(&mut h, "see [cfg](.attachments/nginx.conf) and [up](.attachments/../secret.md)");
+    preview_of(&mut h, "see [cfg](resources/attachments/nginx.conf) and [up](resources/attachments/../secret.md)");
     h.get_by_label("cfg").click();
     h.run();
     assert_eq!(status(&h), "Attachment not found: nginx.conf");
@@ -4122,16 +4163,16 @@ fn attachment_changes_are_committed() {
     h.get_by_label("+ Add attachment").click();
     h.run();
     settle_commit(&mut h, &r, "syspad: add a.txt");
-    assert_eq!(crate::git::tests::last_commit(&r.git()).1, [".attachments/a.txt"]);
+    assert_eq!(crate::git::tests::last_commit(&r.git()).1, ["resources/attachments/a.txt"]);
     rename_first(&mut h, "b.txt");
     settle_commit(&mut h, &r, "syspad: rename a.txt to b.txt");
-    assert_eq!(crate::git::tests::last_commit(&r.git()).1, [".attachments/a.txt", ".attachments/b.txt"]);
+    assert_eq!(crate::git::tests::last_commit(&r.git()).1, ["resources/attachments/a.txt", "resources/attachments/b.txt"]);
     h.get_by_label("🗑").click();
     h.run();
     h.get_by_label("Move to trash").click();
     h.run();
     settle_commit(&mut h, &r, "syspad: delete b.txt");
-    assert_eq!(crate::git::tests::last_commit(&r.git()).1, [".attachments/b.txt"]);
+    assert_eq!(crate::git::tests::last_commit(&r.git()).1, ["resources/attachments/b.txt"]);
 }
 
 #[test]
@@ -4159,10 +4200,10 @@ fn preview_image_link_opens_attachment() {
     attach(tmp.path(), "error.png", b"png");
     let mut h = harness(tmp.path());
     let opened = fake_opener(h.state_mut(), Ok(()));
-    preview_of(&mut h, "see ![error.png](.attachments/error.png)");
+    preview_of(&mut h, "see ![error.png](resources/images/error.png)");
     h.get_by_label("error.png").click();
     h.run();
-    assert_eq!(*opened.lock().unwrap(), [tmp.path().join(".attachments/error.png")]);
+    assert_eq!(*opened.lock().unwrap(), [tmp.path().join("resources/images/error.png")]);
 }
 
 #[test]
@@ -4170,7 +4211,136 @@ fn view_tabs_fit_on_one_row() {
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
     let top = |label: &str| h.get_by_label(label).rect().top();
-    assert_eq!(top("Attachments"), top("Notes"));
+    for view in ["Bookmarks", "Templates", "Attachments", "Images"] {
+        assert_eq!(top(view), top("Notes"), "{view}");
+    }
+}
+
+#[test]
+fn view_buttons_show_their_name_on_hover() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label("Images").hover();
+    h.run();
+    h.run();
+    assert!(h.query_all_by_label("Images").count() >= 2, "no tooltip");
+}
+
+#[test]
+fn images_view_lists_images_and_copies_their_link() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    images_view(&mut h);
+    h.get_by_label("No images");
+    attach(tmp.path(), "error.png", b"png");
+    attach(tmp.path(), "nginx.conf", b"conf");
+    h.get_by_label("Images").click();
+    h.run();
+    assert_eq!(image_names(&h), ["error.png"]);
+    assert!(h.query_by_label("nginx.conf").is_none());
+    type_text(&mut h, "zzz");
+    h.get_by_label("No image matches");
+}
+
+#[test]
+fn image_click_copies_an_image_link() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "error.png", b"png");
+    let mut h = harness(tmp.path());
+    images_view(&mut h);
+    h.get_by_label("error.png").click();
+    h.step();
+    assert_eq!(clipboard(&h), ["![error.png](resources/images/error.png)"]);
+}
+
+#[test]
+fn image_actions_say_image() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "a.png", b"png");
+    let mut h = harness(tmp.path());
+    images_view(&mut h);
+    h.get_by_label("+ Add image");
+    h.get_by_label("🗑").click();
+    h.run();
+    h.get_by_label("Move to trash").click();
+    h.run();
+    assert_eq!(status(&h), "Moved image a.png to the trash");
+    assert!(image_names(&h).is_empty());
+    assert!(tmp.path().join(".trash/a.png").is_file());
+}
+
+#[test]
+fn file_dropped_on_images_view_goes_by_extension() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notes = tmp.path().join("notes");
+    fs::create_dir_all(&notes).unwrap();
+    let file = source_file(tmp.path(), "notes.txt", "text");
+    let mut h = harness(&notes);
+    images_view(&mut h);
+    drop_files(&mut h, &[file]);
+    assert_eq!(attachment_names(&h), ["notes.txt"]);
+    assert!(image_names(&h).is_empty());
+}
+
+#[test]
+fn dropped_images_open_the_images_view() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notes = tmp.path().join("notes");
+    fs::create_dir_all(&notes).unwrap();
+    let file = source_file(tmp.path(), "shot.png", "png");
+    let mut h = harness(&notes);
+    drop_files(&mut h, &[file]);
+    h.get_by_label("As attachments").click();
+    h.run();
+    assert_eq!(image_names(&h), ["shot.png"]);
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Images);
+}
+
+#[test]
+fn preview_link_to_missing_image() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let opened = fake_opener(h.state_mut(), Ok(()));
+    preview_of(&mut h, "see [shot](resources/images/x.png)");
+    h.get_by_label("shot").click();
+    h.run();
+    assert_eq!(status(&h), "Image not found: x.png");
+    assert!(opened.lock().unwrap().is_empty());
+}
+
+#[test]
+fn old_folders_move_to_resources_on_open() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notes = tmp.path().join("notes");
+    fs::create_dir_all(notes.join(".template")).unwrap();
+    fs::create_dir_all(notes.join(".attachments")).unwrap();
+    fs::write(notes.join(".template/Change.md"), "# Change\n").unwrap();
+    fs::write(notes.join(".attachments/a.png"), "png").unwrap();
+    fs::write(notes.join(".attachments/b.pdf"), "pdf").unwrap();
+    fs::write(notes.join("20261213_101010-ops.md"), "# Ops\n![a.png](.attachments/a.png) [b.pdf](.attachments/b.pdf)\n").unwrap();
+    let folders = crate::folder::FolderConfig::portable(tmp.path().to_path_buf(), None);
+    let app = SyspadApp::with_folders(notes.clone(), folders);
+    assert_eq!(app.templates, ["Change"]);
+    assert_eq!(app.images.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["a.png"]);
+    assert_eq!(app.attachments.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["b.pdf"]);
+    assert!(!notes.join(".template").exists() && !notes.join(".attachments").exists());
+    let note = fs::read_to_string(notes.join("20261213_101010-ops.md")).unwrap();
+    assert_eq!(note, "# Ops\n![a.png](resources/images/a.png) [b.pdf](resources/attachments/b.pdf)\n");
+    assert_eq!(app.status, None);
+}
+
+#[test]
+fn failed_move_to_resources_is_shown() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notes = tmp.path().join("notes");
+    fs::create_dir_all(notes.join(".attachments")).unwrap();
+    fs::write(notes.join(".attachments/a.png"), "png").unwrap();
+    fs::write(notes.join("resources"), "a file").unwrap();
+    let folders = crate::folder::FolderConfig::portable(tmp.path().to_path_buf(), None);
+    let app = SyspadApp::with_folders(notes.clone(), folders);
+    let status = app.status.clone().unwrap_or_default();
+    assert!(status.starts_with("Can't "), "{status}");
+    assert!(notes.join(".attachments/a.png").is_file());
 }
 
 #[test]

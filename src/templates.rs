@@ -1,4 +1,4 @@
-//! Templates for new notes: `.md` files in the `.template` folder inside the notes folder.
+//! Templates for new notes: `.md` files in the `resources/templates` folder inside the notes folder.
 
 use std::fs;
 use std::io;
@@ -7,14 +7,14 @@ use std::path::{Path, PathBuf};
 use crate::naming::sanitize_file_stem;
 use crate::store::{create_file, write_atomic};
 
-pub const DIR_NAME: &str = ".template";
+pub const DIR_NAME: &str = crate::resources::TEMPLATES;
 
 fn invalid(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, msg)
 }
 
 fn folder(notes_dir: &Path) -> PathBuf {
-    notes_dir.join(DIR_NAME)
+    crate::resources::dir(notes_dir, DIR_NAME)
 }
 
 pub fn path(notes_dir: &Path, name: &str) -> PathBuf {
@@ -102,7 +102,7 @@ pub fn add_defaults(notes_dir: &Path) -> io::Result<usize> {
     if !notes_dir.is_dir() || fs::symlink_metadata(&dir).is_ok() {
         return Ok(0);
     }
-    fs::create_dir(&dir)?;
+    fs::create_dir_all(&dir)?;
     for (name, text) in DEFAULTS {
         create(&path(notes_dir, name), name, text)?;
     }

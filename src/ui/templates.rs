@@ -39,6 +39,8 @@ impl SyspadApp {
         if self.settings.git_sync && !self.sync.pulled {
             return;
         }
+        // Templates of an older folder move first, so they are not taken for missing.
+        self.move_to_resources();
         match templates::add_defaults(self.store.dir()) {
             Ok(0) => {}
             Ok(_) => {
@@ -48,6 +50,29 @@ impl SyspadApp {
             }
             Err(e) => self.status = Some(format!("Can't add the default templates: {e}")),
         }
+    }
+
+    /// Moves the folders of syspad 1.5.0, `.template` and `.attachments`, into `resources`, without a word when it works.
+    fn move_to_resources(&mut self) {
+        let moved = crate::resources::migrate(self.store.dir());
+        if let Some(e) = moved.errors.last() {
+            self.status = Some(e.clone());
+        }
+        if moved.paths.is_empty() {
+            return;
+        }
+        self.rescan();
+        // The open note follows its new links, unless it has edits; then the user chooses, as after a pull.
+        if let Some(meta) = self.session.meta.clone()
+            && moved.notes.contains(&meta.path)
+        {
+            if self.session.is_dirty() {
+                self.conflict = true;
+            } else {
+                self.reload_active();
+            }
+        }
+        self.commit_paths(moved.paths, crate::git::resources_message());
     }
 
     /// Starts a new note with the text of a template.

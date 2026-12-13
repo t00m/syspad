@@ -19,6 +19,7 @@ pub(super) enum Tab {
     Bookmarks,
     Templates,
     Attachments,
+    Images,
 }
 
 pub(super) struct SidebarState {
@@ -35,6 +36,9 @@ pub(super) struct SidebarState {
     /// Search of the Attachments view, and a request to focus it.
     pub attach_query: String,
     pub attach_focus: bool,
+    /// The same for the Images view.
+    pub image_query: String,
+    pub image_focus: bool,
 }
 
 /// Selected rows of the note list. Only notes the list shows can be selected.
@@ -59,6 +63,8 @@ impl Default for SidebarState {
             selection: Selection::default(),
             attach_query: String::new(),
             attach_focus: false,
+            image_query: String::new(),
+            image_focus: false,
         }
     }
 }
@@ -118,9 +124,9 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     // Wraps so a narrow panel never grows past its maximum width.
     ui.horizontal_wrapped(|ui| {
-        // Tight enough for the four views to fit in one row at the default width.
-        ui.spacing_mut().item_spacing.x = 2.0;
-        ui.spacing_mut().button_padding.x = 2.0;
+        // Tight enough for the menu and the five view buttons to fit in one row at the default width.
+        ui.spacing_mut().item_spacing.x = 4.0;
+        ui.spacing_mut().button_padding.x = 4.0;
         ui.menu_button("☰", |ui| {
             for (label, kind) in
                 [("Back up…", files::Kind::Backup), ("Restore…", files::Kind::Restore), ("Notes folder…", files::Kind::Folder)]
@@ -153,18 +159,25 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         })
         .response
         .on_hover_text("Backup, restore, notes folder, import, git sync, settings and help");
-        ui.selectable_value(&mut app.sidebar.tab, Tab::Notes, "Notes");
-        ui.selectable_value(&mut app.sidebar.tab, Tab::Bookmarks, "Bookmarks");
-        if ui.selectable_value(&mut app.sidebar.tab, Tab::Templates, "Templates").clicked() {
-            app.reload_templates();
-        }
-        if ui.selectable_value(&mut app.sidebar.tab, Tab::Attachments, "Attachments").clicked() {
-            app.reload_attachments();
-            app.sidebar.attach_focus = true;
+        for (tab, glyph, name) in VIEWS {
+            if view_button(ui, &mut app.sidebar.tab, tab, glyph, name).clicked() {
+                match tab {
+                    Tab::Templates => app.reload_templates(),
+                    Tab::Attachments => {
+                        app.reload_attachments();
+                        app.sidebar.attach_focus = true;
+                    }
+                    Tab::Images => {
+                        app.reload_attachments();
+                        app.sidebar.image_focus = true;
+                    }
+                    Tab::Notes | Tab::Bookmarks => {}
+                }
+            }
         }
     });
     ui.separator();
-    if matches!(app.sidebar.tab, Tab::Templates | Tab::Attachments) {
+    if matches!(app.sidebar.tab, Tab::Templates | Tab::Attachments | Tab::Images) {
         app.sidebar.selection.paths.clear();
     }
     selection_bar(app, ui);
@@ -176,7 +189,11 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             None
         }
         Tab::Attachments => {
-            attachments::list(app, ui);
+            attachments::list(app, ui, crate::attachments::Kind::Attachment);
+            None
+        }
+        Tab::Images => {
+            attachments::list(app, ui, crate::attachments::Kind::Image);
             None
         }
     };
@@ -450,6 +467,23 @@ fn row_text(ui: &egui::Ui, meta: &NoteMeta, text: &str, marked: bool, selected: 
 }
 
 /// A small frameless icon button, to leave room for the row text.
+/// The views of the left panel: icon on the button, name in the tooltip.
+const VIEWS: [(Tab, &str, &str); 5] = [
+    (Tab::Notes, "📝", "Notes"),
+    (Tab::Bookmarks, "🔖", "Bookmarks"),
+    (Tab::Templates, "🗐", "Templates"),
+    (Tab::Attachments, "📎", "Attachments"),
+    (Tab::Images, "🖼", "Images"),
+];
+
+/// A view button. Screen readers and tests know it by its name, not its icon.
+fn view_button(ui: &mut egui::Ui, current: &mut Tab, tab: Tab, glyph: &str, name: &str) -> egui::Response {
+    let resp = ui.selectable_value(current, tab, glyph).on_hover_text(name);
+    let selected = *current == tab;
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, name));
+    resp
+}
+
 pub(super) fn icon(ui: &mut egui::Ui, glyph: &str) -> egui::Response {
     ui.add(egui::Button::new(glyph).small().frame(false))
 }
