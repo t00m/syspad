@@ -687,7 +687,17 @@ impl eframe::App for SyspadApp {
         }
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(self.status.as_deref().unwrap_or(""));
+                let parts = summary(&self.session.text);
+                for (i, part) in parts.iter().enumerate() {
+                    if i > 0 {
+                        ui.separator();
+                    }
+                    ui.label(part);
+                }
+                if let Some(status) = &self.status {
+                    ui.separator();
+                    ui.label(status);
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let ts = self.session.timestamp.format("%Y-%m-%d %H:%M:%S");
                     let mark = if self.session.is_dirty() { " *" } else { "" };
@@ -717,6 +727,23 @@ impl eframe::App for SyspadApp {
         self.poll_messages(&ctx);
         self.watch_folder(&ctx);
     }
+}
+
+/// Kind of note from its metadata, then its lines, words and characters.
+fn summary(text: &str) -> [String; 4] {
+    let kind = crate::metadata::find(text).and_then(|m| {
+        let value = |key: &str| m.get(key).map(|f| f.value.clone()).filter(|v| !v.is_empty());
+        let (category, work_type) = (value("Category"), value("WorkType"));
+        let kind = crate::metadata::Kind::of(category.as_deref(), work_type.as_deref());
+        kind.map(|k| k.name().to_string()).or(category)
+    });
+    let count = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+    [
+        kind.unwrap_or_else(|| "Note not classified yet".to_string()),
+        count(text.lines().count(), "line"),
+        count(text.split_whitespace().count(), "word"),
+        count(text.chars().count(), "character"),
+    ]
 }
 
 fn theme_preference(theme: crate::settings::Theme) -> egui::ThemePreference {

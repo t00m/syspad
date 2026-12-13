@@ -331,7 +331,7 @@ git_timeout = 60
 
 ## Help
 
-**☰ > Help…**, **?** in the editor top bar or F1 opens a guide to all of syspad, git sync included, with a list of its sections. It is built into the program from [docs/help.md](docs/help.md). **☰ > About syspad…** shows the version, the website, the author and the license.
+**☰ > Help…** or F1 opens a guide to all of syspad, git sync included, with a list of its sections. It is built into the program from [docs/help.md](docs/help.md). **☰ > About syspad…** shows the version, the website, the author and the license.
 
 ## Tabs
 
@@ -345,18 +345,22 @@ Each note you open gets its own tab above the editor. A note is open only once: 
 
 ## Editor top bar
 
-All actions fit on one line. Hover an icon to see its name and shortcut.
+All actions fit on one line. Hover an icon to see its name and shortcut. Lines separate the groups: project, saving, clipboard and tools on the left, the views of the note and the text looks on the right.
 
 - **Project** picks the project of the note.
-- 💾 saves (Ctrl+S). 🖹 shows the preview (Ctrl+P).
+- 💾 saves (Ctrl+S).
 - 🗐 copies the selected text, or the whole note when nothing is selected. In the preview it copies the whole note as Markdown.
 - 🗊 pastes the clipboard at the cursor.
 - 🔍 finds text in the note (Ctrl+G).
 - ▶ runs a command and inserts its output (Ctrl+R). See [Run a command](#run-a-command).
-- **Metadata** opens the Note's metadata editor at the right of the note (Ctrl+M). See [Note's metadata](#notes-metadata).
+- 🖹 shows the preview (Ctrl+P).
+- 🏷 (Metadata) opens the Note's metadata editor at the right of the note (Ctrl+M). See [Note's metadata](#notes-metadata).
 - **TOC** shows or hides the list of headings at the right of the note. Click a heading to go to it, in the editor or the preview. Drag the panel edge to make it wider, or to close it.
 - **Aa** opens a menu with **A-** and **A+** for the text size, the theme, and a list of all fonts installed on your computer for the editor and preview. **Theme** is **System** (light or dark, as your system), **Light** or **Dark**. **Default font** goes back to the built-in fonts.
-- **?** opens the help (F1).
+
+Help and About are in the ☰ menu. F1 opens the help.
+
+The status bar at the bottom sums up the note: its kind from the Note's metadata, such as Procedure or Change, or **Note not classified yet**, then its lines, words and characters. Messages from syspad follow. The sync state and the time of the note stay on the right.
 
 Text size, theme, font and whether the TOC and the metadata editor show are saved in `notes/.syspad.conf` and used the next time syspad starts.
 
@@ -412,7 +416,7 @@ WorkType: Knowledge
 # Update the kernel
 ```
 
-**Metadata** in the editor top bar, or Ctrl+M, opens the **Note's metadata editor** at the right of the note:
+🏷 in the editor top bar, or Ctrl+M, opens the **Note's metadata editor** at the right of the note:
 
 - **Add metadata**: for a note without metadata. Choose the kind of note first: Procedure, Note, Post or Report for knowledge, Change, Incident, Task or Meeting for records. syspad adds the properties every KB4IT document needs, with the Category, WorkType, DocType, Status and Priority of that kind, today's date, and the author most of your notes have.
 - **Fields**: the mandatory properties (Author, Category, Date, DocType, Product, Scope, Status, Summary, Tag, Topic and WorkType) are always shown, the empty ones with an orange name. Category, WorkType, DocType, Status and Priority take a value from their list; a new Category sets the WorkType that goes with it, and the other way round. Other fields suggest values while you type: first those your other notes use, most used first, then those KB4IT lists. Several values go on one line, separated by commas.

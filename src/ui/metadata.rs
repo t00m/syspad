@@ -10,7 +10,6 @@ use crate::metadata::{self as meta, Kind};
 const WIDTH: f32 = 380.0;
 /// Most suggestions shown under a field.
 const SUGGESTIONS: usize = 10;
-pub(super) const BUTTON: &str = "Metadata";
 pub(super) const TITLE: &str = "Note's metadata";
 
 #[derive(Default)]

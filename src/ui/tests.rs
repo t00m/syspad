@@ -708,11 +708,16 @@ fn picker_mouse_click_picks_project() {
 }
 
 #[test]
-fn help_button_is_on_the_right() {
+fn view_buttons_are_on_the_right() {
+    use super::editor::{METADATA, OUTLINE, PREVIEW, TEXT};
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
     let width = h.ctx.content_rect().width();
-    assert!(h.get_by_label("?").rect().left() > width * 0.75);
+    for icon in [PREVIEW, METADATA, OUTLINE, TEXT] {
+        assert!(h.get_by_label(icon).rect().left() > width * 0.7, "{icon}");
+    }
+    // Help and About are in the ☰ menu.
+    assert!(h.query_by_label("?").is_none());
 }
 
 fn body_size(h: &Harness<'_, SyspadApp>) -> f32 {
@@ -729,7 +734,7 @@ fn larger_text_changes_only_the_editor_and_is_restored() {
     let mut h = harness(tmp.path());
     type_text(&mut h, "# Big title");
     press(&mut h, Modifiers::COMMAND, Key::P);
-    let (body, heading, help) = (body_size(&h), heading_height(&h), h.get_by_label("?").rect().height());
+    let (body, heading, help) = (body_size(&h), heading_height(&h), h.get_by_label(super::editor::SAVE).rect().height());
     h.get_by_label(super::editor::TEXT).click();
     h.run();
     for _ in 0..3 {
@@ -738,7 +743,7 @@ fn larger_text_changes_only_the_editor_and_is_restored() {
     }
     assert!(heading_height(&h) > heading);
     assert_eq!(body_size(&h), body);
-    assert_eq!(h.get_by_label("?").rect().height(), help);
+    assert_eq!(h.get_by_label(super::editor::SAVE).rect().height(), help);
     let conf = fs::read_to_string(crate::settings::path(tmp.path())).unwrap();
     assert!(conf.contains("font_size = 16"), "{conf}");
     let mut h2 = harness(tmp.path());
@@ -2762,11 +2767,11 @@ fn outline_toggle_hides_and_shows_the_panel() {
 
 #[test]
 fn editor_toolbar_fits_one_line() {
-    use super::editor::{COPY, FIND, OUTLINE, PASTE, PREVIEW, RUN, SAVE, TEXT};
+    use super::editor::{COPY, FIND, METADATA, OUTLINE, PASTE, PREVIEW, RUN, SAVE, TEXT};
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
     let row = h.get_by_label(SAVE).rect().center().y;
-    for icon in [PREVIEW, COPY, PASTE, FIND, RUN, OUTLINE, TEXT, "?"] {
+    for icon in [PREVIEW, COPY, PASTE, FIND, RUN, OUTLINE, TEXT, METADATA] {
         let y = h.get_by_label(icon).rect().center().y;
         assert!((y - row).abs() < 2.0, "{icon} at {y}, row at {row}");
     }
@@ -3449,6 +3454,8 @@ fn settings_restore_defaults_keeps_sync_on() {
     let tmp = tempfile::tempdir().unwrap();
     fs::write(crate::settings::path(tmp.path()), "font_size = 20\ngit_sync_interval = 30\ngit_sync = true\noutline = false\n").unwrap();
     let mut h = harness(tmp.path());
+    // The sync check of the folder wakes the window at any time until it ends.
+    settle(&mut h, |a| !a.sync.starting && !a.sync.running);
     open_settings(&mut h);
     h.get_by_label("Restore defaults").click();
     h.run();
@@ -3507,11 +3514,10 @@ fn shorter_interval_brings_the_next_sync_closer() {
 // Help.
 
 #[test]
-fn help_button_opens_the_guide() {
+fn f1_opens_the_guide() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("?").click();
-    h.run();
+    press(&mut h, Modifiers::NONE, Key::F1);
     assert!(h.state().help.open);
     h.get_by_label_contains("Type in the editor. The note is new until you save it.");
     // The section list jumps to a section.
@@ -3623,7 +3629,7 @@ fn ctrl_m_opens_the_metadata_editor_and_remembers_it() {
     h.get_by_label(super::metadata::TITLE);
     h.get_by_label("This note has no metadata.");
     assert!(conf(tmp.path()).contains("metadata = true"));
-    h.get_by_label(super::metadata::BUTTON).click();
+    h.get_by_label(super::editor::METADATA).click();
     h.run();
     assert!(!h.state().settings.metadata);
 }
@@ -3700,4 +3706,28 @@ fn notes_are_filtered_by_metadata() {
     h.run();
     h.get_by_label("1 note");
     assert_eq!(h.state().sidebar.meta_value.as_deref(), Some("RHEL"));
+}
+
+// Status bar.
+
+#[test]
+fn status_bar_sums_up_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label("Note not classified yet");
+    type_text(&mut h, "---\nCategory: Record\nWorkType: Incident\n---\n\n# Disk full");
+    h.get_by_label("Incident");
+    h.get_by_label("6 lines");
+    h.get_by_label("9 words");
+    h.get_by_label(&format!("{} characters", h.state().session.text.chars().count()));
+}
+
+#[test]
+fn summary_names_the_kind_or_says_it_has_none() {
+    assert_eq!(super::summary(""), ["Note not classified yet", "0 lines", "0 words", "0 characters"]);
+    assert_eq!(super::summary("one word\n")[..3], ["Note not classified yet", "1 line", "2 words"]);
+    assert_eq!(super::summary("---\nCategory: Procedure\nWorkType: Knowledge\n---\n")[0], "Procedure");
+    assert_eq!(super::summary("---\nCategory: Runbook\n---\n")[0], "Runbook");
+    assert_eq!(super::summary("---\nAuthor: ana\n---\n")[0], "Note not classified yet");
+    assert_eq!(super::summary("x")[3], "1 character");
 }

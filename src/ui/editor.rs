@@ -18,7 +18,14 @@ pub(super) const PASTE: &str = "🗊";
 pub(super) const FIND: &str = "🔍";
 pub(super) const RUN: &str = "▶";
 pub(super) const OUTLINE: &str = "TOC";
+pub(super) const METADATA: &str = "🏷";
 pub(super) const TEXT: &str = "Aa";
+
+/// A separator as high as one button, so the toolbar keeps its height.
+fn bar_separator(ui: &mut egui::Ui) {
+    let height = ui.spacing().interact_size.y;
+    ui.add_sized([ui.spacing().item_spacing.x, height], egui::Separator::default().vertical());
+}
 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     super::tabs::show(app, ui);
@@ -38,10 +45,11 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         ui.allocate_ui_with_layout(egui::vec2(left_width, 0.0), left, |ui| {
             ui.label("Project:");
             picker(app, ui);
+            bar_separator(ui);
             if ui.button(SAVE).on_hover_text("Save (Ctrl+S)").clicked() {
                 app.save();
             }
-            ui.toggle_value(&mut app.preview, PREVIEW).on_hover_text("Preview (Ctrl+P)");
+            bar_separator(ui);
             if ui.button(COPY).on_hover_text("Copy the selection, or the whole note").clicked() {
                 copy(app, &ctx);
             }
@@ -49,6 +57,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             if ui.add_enabled(!app.preview, paste_button).on_hover_text("Paste at the cursor").clicked() {
                 paste(app, &ctx);
             }
+            bar_separator(ui);
             if ui.button(FIND).on_hover_text("Find in this note (Ctrl+G)").clicked() {
                 app.open_find();
             }
@@ -62,20 +71,19 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
             let start = ui.cursor().right();
-            if ui.button("?").on_hover_text("Help (F1)").clicked() {
-                app.help.open = true;
-            }
+            // Right to left: text looks, then the views of the note.
             // Stays open on A- and A+, so the size can change in several steps.
             let stay = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
             let menu = egui::containers::menu::MenuButton::new(TEXT).config(stay);
             menu.ui(ui, |ui| text_menu(app, ui)).0.on_hover_text("Text size, theme and font");
+            bar_separator(ui);
             if ui.toggle_value(&mut app.settings.outline, OUTLINE).on_hover_text("Outline: headings of the note").changed() {
                 app.save_settings();
             }
-            let open = app.settings.metadata;
-            if ui.selectable_label(open, super::metadata::BUTTON).on_hover_text("Note's metadata editor (Ctrl+M)").clicked() {
+            if ui.selectable_label(app.settings.metadata, METADATA).on_hover_text("Metadata (Ctrl+M)").clicked() {
                 super::metadata::toggle(app);
             }
+            ui.toggle_value(&mut app.preview, PREVIEW).on_hover_text("Preview (Ctrl+P)");
             let used = start - ui.cursor().right();
             ui.data_mut(|d| d.insert_temp(right_id, used));
         });

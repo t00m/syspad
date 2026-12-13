@@ -2,7 +2,7 @@
 
 syspad is a Markdown notepad for system administrators. It is made to take notes fast: numbers, commands, long text and code. Each note is a plain `.md` file in the notes folder, so any editor can read it.
 
-Open this help with **☰ > Help…**, the **?** button at the top right, or F1.
+Open this help with **☰ > Help…** or F1.
 
 ## Quick start
 
@@ -44,22 +44,25 @@ Each note you open gets its own tab above the editor.
 
 ## Editor top bar
 
-Hover an icon to see its name and shortcut.
+Hover an icon to see its name and shortcut. Lines separate the groups: the project, saving, the clipboard and the tools on the left, the views of the note and the text looks on the right.
 
 | Button | Does |
 |---|---|
 | 💾 | Save (Ctrl+S) |
-| 🖹 | Preview the Markdown (Ctrl+P) |
 | 🗐 | Copy the selection, or the whole note |
 | 🗊 | Paste at the cursor |
 | 🔍 | Find in this note (Ctrl+G) |
 | ▶ | Run a command and insert its output (Ctrl+R) |
-| Metadata | Note's metadata editor (Ctrl+M) |
+| 🖹 | Preview the Markdown (Ctrl+P) |
+| 🏷 | Metadata: the Note's metadata editor (Ctrl+M) |
 | TOC | Show or hide the headings of the note at the right |
 | Aa | Text size, theme and font |
-| ? | This help (F1) |
 
 Right click in the editor for Copy, Paste, Insert timestamp, Run command…, Redact secrets and Select all.
+
+## Status bar
+
+The bottom bar sums up the note: its kind, then its lines, words and characters. The kind comes from the Note's metadata, such as Procedure or Change. A note without it shows **Note not classified yet**. Messages from syspad follow. On the right are the sync state and the time of the note.
 
 ## Preview
 
@@ -74,7 +77,7 @@ Ctrl+P shows the note as Markdown.
 
 A note can start with metadata: lines such as `Author: Tomás Vírseda` between two `---` lines, at the very top. syspad follows the rules of KB4IT for them, so the notes can be published as a KB4IT site.
 
-**Metadata** in the top bar, or Ctrl+M, opens the **Note's metadata editor** at the right of the note.
+🏷 in the top bar, or Ctrl+M, opens the **Note's metadata editor** at the right of the note.
 
 - For a note without metadata, choose the kind of note and click **Add metadata**. The kinds are Procedure, Note, Post, Report, Change, Incident, Task and Meeting. syspad adds the properties KB4IT needs, with the defaults of that kind and the author your other notes have.
 - Each property has a field. The ones every note needs are always there. An empty one has an orange name.
