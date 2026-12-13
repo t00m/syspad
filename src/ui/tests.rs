@@ -4110,3 +4110,45 @@ fn preview_link_to_missing_attachment() {
     assert_eq!(status(&h), "Attachment not found: ../secret.md");
     assert!(opened.lock().unwrap().is_empty());
 }
+
+#[test]
+fn attachment_changes_are_committed() {
+    let r = repo();
+    with_upstream(&r);
+    let file = source_file(r.tmp.path(), "a.txt", "plain text\n");
+    let mut h = synced_harness(&r);
+    fake_attachment_picker(h.state_mut(), vec![file]);
+    attachments_view(&mut h);
+    h.get_by_label("+ Add attachment").click();
+    h.run();
+    settle_commit(&mut h, &r, "syspad: add a.txt");
+    assert_eq!(crate::git::tests::last_commit(&r.git()).1, [".attachments/a.txt"]);
+    rename_first(&mut h, "b.txt");
+    settle_commit(&mut h, &r, "syspad: rename a.txt to b.txt");
+    assert_eq!(crate::git::tests::last_commit(&r.git()).1, [".attachments/a.txt", ".attachments/b.txt"]);
+    h.get_by_label("🗑").click();
+    h.run();
+    h.get_by_label("Move to trash").click();
+    h.run();
+    settle_commit(&mut h, &r, "syspad: delete b.txt");
+    assert_eq!(crate::git::tests::last_commit(&r.git()).1, [".attachments/b.txt"]);
+}
+
+#[test]
+fn text_attachment_is_checked_for_secrets() {
+    let r = repo();
+    with_upstream(&r);
+    let conf = source_file(r.tmp.path(), "app.conf", "password=hunter2\n");
+    let png = r.tmp.path().join("src/a.png");
+    fs::write(&png, b"\x89PNG\x00password=hunter2").unwrap();
+    let mut h = synced_harness(&r);
+    fake_attachment_picker(h.state_mut(), vec![png, conf]);
+    attachments_view(&mut h);
+    h.get_by_label("+ Add attachment").click();
+    h.run();
+    settle_commit(&mut h, &r, "syspad: add a.png");
+    h.get_by_label("Possible secret in app.conf: not committed");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    h.run();
+    assert_eq!(commits(&r).lines().next(), Some("syspad: add a.png"));
+}
