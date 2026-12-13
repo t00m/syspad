@@ -27,6 +27,7 @@ chmod +x syspad-*.AppImage && ./syspad-*.AppImage
 - PCs need glibc 2.28 or newer, ARM systems 2.31 or newer, such as Raspberry Pi OS 11.
 - The AppImage and the portable program use the graphics libraries of your desktop. In an X11 session they also need `libxkbcommon-x11`.
 - The packages and the AppImage keep notes in `~/.local/share/syspad/notes`. The portable program keeps them next to itself.
+- On Wayland, a desktop shows the icon of a program's desktop entry, not the icon of its window. So when the AppImage or the portable program finds no `syspad.desktop`, it writes one with its icons to `~/.local/share`. This also adds syspad to the menu. If you move the program, the entry follows it at the next start. To remove it, delete `~/.local/share/applications/syspad.desktop` and the `syspad` icons in `~/.local/share/icons/hicolor`. An entry from a package or `scripts/install.sh` is never changed.
 
 ## Install from the sources on Linux
 
@@ -50,7 +51,7 @@ An installed syspad keeps the notes of each user in `~/.local/share/syspad/notes
 
 Notes are saved in a `notes` folder next to the program, unless you installed syspad or use the AppImage. Copy the folder and you keep your notes. They are plain `.md` files, readable with any editor.
 
-To use another folder, choose **☰ > Notes folder…**. syspad remembers it for future sessions. Your notes are not moved: copy them yourself, or use a backup. The choice is kept in `syspad.conf` next to the program, or in your user config folder if the program folder is read-only (`~/.config/syspad` on Linux, `%APPDATA%\syspad` on Windows).
+To use another folder, choose **☰ > Notes folder…**. It can have any name. syspad remembers it for future sessions. Your notes are not moved: copy them yourself, or use a backup. The choice is kept in `syspad.conf` next to the program, or in your user config folder if the program folder is read-only (`~/.config/syspad` on Linux, `%APPDATA%\syspad` on Windows).
 
 To use a folder for one run only, start syspad with `--notes DIR`. This choice is not remembered.
 
@@ -186,7 +187,7 @@ Each new note opens in its own tab; the last one is active. Files that were not 
 
 ## Browse
 
-The left panel starts with the ☰ menu (backup, restore, notes folder, import, git sync, settings, help and about), then its three views.
+The left panel starts with the ☰ menu (backup, restore, notes folder, import, git sync, settings, help and about), then its four views.
 
 **Notes** lists every note, newest first. Narrow it down with:
 
@@ -195,11 +196,14 @@ The left panel starts with the ☰ menu (backup, restore, notes folder, import, 
   - Several words find notes that contain all of them, anywhere. Put a phrase in quotes to match it exactly: `"disk full"`.
   - The note text, its project and its filename are searched. Each result shows the first line that matches. Click it to open the note at that line.
 - **Project**: All, or one project. The list shows how many notes each project has.
+- **Metadata**: notes whose metadata gives a value to a property, such as Product is RHEL. Pick the property, then the value; each shows how many notes use it. The filter shows once a note has metadata.
 - **Period**, next to Project: All, Year, Month, Week (Monday to Sunday) or Day. Use `<` and `>` to step to the previous or next period. For Month, Week and Day a calendar shows; days with notes are underlined, and a click shows that day (or its week, in week view).
 
 **Bookmarks** lists the notes you bookmarked, newest first. They have a ★ in every list.
 
 **Templates** lists the texts a new note can start with. See below.
+
+**Attachments** lists the files you keep next to your notes. See [Attachments](#attachments).
 
 Each row shows the time, the project in blue, then the title. Click a row to open the note in a tab. Change its project and save to rename the file.
 
@@ -238,6 +242,8 @@ In the **Templates** view:
 - **New template** creates one. ✏ edits its name and text. 🗑 moves it to `.trash`.
 - Files you copy into `.template` show up after F5.
 
+A notes folder without a `.template` folder gets eight templates: Change, Incident, Meeting, Note, Post, Procedure, Report and Task. They are the techdoc skeletons of [KB4IT](https://github.com/t00m/KB4IT/), with the Note's metadata at the top, `{{user}}` as Author and `{{date}}` as Date. syspad adds them once, when it opens the folder. A folder that has a `.template` folder, even an empty one, keeps it as it is. A folder that does not exist yet gets them when the first save creates it. A git checkout gets them too. With sync on, syspad first waits for the first sync, so a server that already has templates wins. If none came, syspad adds the defaults and commits them as `syspad: add the default templates`, and the next sync pushes them.
+
 A note from a template is a new note like any other: Ctrl+S saves it.
 
 A template can hold placeholders. The new note gets their values; the template keeps them:
@@ -253,6 +259,29 @@ A template can hold placeholders. The new note gets their values; the template k
 
 Write them exactly like this, without spaces. Anything else in braces, such as an Ansible `{{ inventory_hostname }}`, stays as it is.
 
+## Attachments
+
+An attachment is any file you keep with your notes: a config file, a screenshot, a PDF. Attachments are kept as they are in the `.attachments` folder of the notes folder. They are not tied to a note; a note links to them.
+
+In the **Attachments** view:
+
+- The search box filters the list by file name. Case doesn't matter.
+- Click a file to copy its link, ready to paste into a note: `[nginx.conf](.attachments/nginx.conf)`. Images get `![...]`. A name with a space or a parenthesis gets `<...>` around its path, so the link still works. The status bar shows what was copied.
+- ↗ opens the file with the program your system uses for it (`xdg-open` on Linux, Explorer on Windows).
+- ✏ renames it. Links to the old name in notes are not changed.
+- 🗑 moves it to `.trash` after you confirm.
+- **+ Add attachment** copies one or more files in. The original files are not changed.
+
+You can also drop files on the window. On the Attachments view they are added at once. On another view syspad asks: **As attachments**, **As notes** (imported like **☰ > Import files…**) or **Cancel**. Dropping files needs X11, XWayland or Windows: a native Wayland session does not pass dropped files to syspad. **+ Add attachment** works everywhere.
+
+- A file larger than 10 MB is not added.
+- A name that is taken gets ` (2)`, ` (3)` and so on before its extension. Nothing is overwritten.
+- Files that can't be added are listed in a dialog, with the reason.
+
+In the preview, a click on a link to `.attachments/...` opens the file. If it is not there, the status bar shows `Attachment not found: <name>`.
+
+Only the files directly in `.attachments` are listed. Hidden files and subfolders are left out.
+
 ## Find in a note
 
 Ctrl+G or 🔍 opens the find bar. It also opens when you click a search result.
@@ -263,12 +292,14 @@ Ctrl+G or 🔍 opens the find bar. It also opens when you click a search result.
 
 ## Backup and restore
 
-**☰ > Back up…** saves all notes, templates and bookmarks to a zip file, as saved: unsaved changes are left out. The trash, the font settings and files that are not `.md` are not included. On Linux, only you can read the file.
+**☰ > Back up…** saves all notes, templates, attachments and bookmarks to a zip file, as saved: unsaved changes are left out. The trash, the font settings and other files that are not `.md` are not included. On Linux, only you can read the file.
 
 **☰ > Restore…** adds the notes from a backup zip, or from a folder with notes. It never deletes or overwrites anything:
 
 - A note you already have with the same text is skipped.
 - If the text differs, both are kept. The restored note gets the next free second in its timestamp.
+- An attachment that differs from yours is kept as `name (2).ext`; the same file is skipped.
+- Older syspad versions restore such a backup without its attachments.
 
 You can type the paths. The buttons that open a system file dialog need a desktop portal or `zenity` on Linux.
 
@@ -293,18 +324,20 @@ Choose **☰ > Sync with git…**. The window checks each step and tells you wha
    If the connection fails, the window shows git's error and a hint, for example how to set up an SSH key.
 3. **Sync**: for a folder that already had an upstream, the window shows the server and **Turn on sync**. With sync on, it shows the last sync, **Sync now** and **Turn off sync**.
 
-A notes folder inside another repository is not used as is: Connect makes it a repository of its own. If `.syspad.conf` is already in the repository, run `git rm --cached .syspad.conf` and commit: its font settings belong to one machine.
+The notes folder and the repository on the server can have any name.
+
+A notes folder inside another repository is refused: its commits would go to that repository. The window names the repository it is in. Choose another notes folder, or move your notes to a folder of their own. If `.syspad.conf` is already in the repository, run `git rm --cached .syspad.conf` and commit: its font settings belong to one machine.
 
 With sync on:
 
-- Each save, rename, duplicate, import, move to the trash, bookmark change and template change is committed at once, with a message such as `syspad: save 20261210_101500-infra.md`. Only those files go into the commit: anything else you staged stays staged.
-- Before each commit, syspad looks for secrets the same way `syspad --redact` does. If it finds one, it asks: **Redact and commit** replaces each secret with `[REDACTED]` and commits, **Commit anyway** commits the text as it is, **Keep local** leaves the file uncommitted and asks again at its next save.
+- Each save, rename, duplicate, import, move to the trash, bookmark change, template change and attachment change is committed at once, with a message such as `syspad: save 20261210_101500-infra.md`. An added attachment is committed as `syspad: add <name>`. Only those files go into the commit: anything else you staged stays staged.
+- Before each commit, syspad looks for secrets the same way `syspad --redact` does, in notes, templates and text attachments. Images and other binary files are not checked. If it finds one, it asks: **Redact and commit** replaces each secret with `[REDACTED]` and commits, **Commit anyway** commits the text as it is, **Keep local** leaves the file uncommitted and asks again at its next save.
 - A sync pulls with rebase from the upstream, then pushes the current branch to it. It runs when syspad starts, every 5 minutes, and when you click **Sync now** in the sync window. The status bar shows **✔ Synced 10:42**, **🔄 Syncing…** or **⚠ Not synced**; hover over it for details, click it to open the sync window, which shows git's error and what to do. Local commits are kept when a sync fails.
 - syspad never force-pushes, deletes branches or changes a remote. It adds the remote `origin` only when you connect a folder that has none.
 
 When sync is turned on, syspad adds these lines if they are missing, keeps yours, and commits the files as `syspad: set up sync`:
 
-- `.gitignore`: `.syspad.conf` and `.trash/`
+- `.gitignore`: `.syspad.conf`, `.trash/` and `.syspad-metadata.json`
 - `.gitattributes`: `.bookmarks merge=union` (bookmarks of two machines merge) and `*.md text eol=lf`
 
 Conflicts:
@@ -325,7 +358,7 @@ git_timeout = 60
 
 ## Help
 
-**☰ > Help…**, **?** in the editor top bar or F1 opens a guide to all of syspad, git sync included, with a list of its sections. It is built into the program from [docs/help.md](docs/help.md). **☰ > About syspad…** shows the version, the website, the author and the license.
+**☰ > Help…** or F1 opens a guide to all of syspad, git sync included, with a list of its sections. It is built into the program from [docs/help.md](docs/help.md). **☰ > About syspad…** shows the version, the website, the author and the license.
 
 ## Tabs
 
@@ -339,21 +372,26 @@ Each note you open gets its own tab above the editor. A note is open only once: 
 
 ## Editor top bar
 
-All actions fit on one line. Hover an icon to see its name and shortcut.
+All actions fit on one line. Hover an icon to see its name and shortcut. Lines separate the groups: project, saving, clipboard and tools on the left, the views of the note and the text looks on the right.
 
 - **Project** picks the project of the note.
-- 💾 saves (Ctrl+S). 🖹 shows the preview (Ctrl+P).
+- 💾 saves (Ctrl+S).
 - 🗐 copies the selected text, or the whole note when nothing is selected. In the preview it copies the whole note as Markdown.
 - 🗊 pastes the clipboard at the cursor.
 - 🔍 finds text in the note (Ctrl+G).
 - ▶ runs a command and inserts its output (Ctrl+R). See [Run a command](#run-a-command).
+- 🖹 shows the preview (Ctrl+P).
+- 🏷 (Metadata) opens the Note's metadata editor at the right of the note (Ctrl+M). See [Note's metadata](#notes-metadata).
 - **TOC** shows or hides the list of headings at the right of the note. Click a heading to go to it, in the editor or the preview. Drag the panel edge to make it wider, or to close it.
 - **Aa** opens a menu with **A-** and **A+** for the text size, the theme, and a list of all fonts installed on your computer for the editor and preview. **Theme** is **System** (light or dark, as your system), **Light** or **Dark**. **Default font** goes back to the built-in fonts.
-- **?** opens the help (F1).
 
-Text size, theme, font and whether the TOC shows are saved in `notes/.syspad.conf` and used the next time syspad starts.
+Help and About are in the ☰ menu. F1 opens the help.
 
-**☰ > Settings…** shows all the options of `notes/.syspad.conf` in one window: text size, font, TOC, the git sync interval and the git timeout. A change is saved and used at once. **Restore defaults** resets them all, but leaves sync on or off as it is. Sync itself is turned on or off in **☰ > Sync with git…**.
+The status bar at the bottom sums up the note: its kind from the Note's metadata, such as Procedure or Change, or **Note not classified yet**, then its lines, words and characters. Messages from syspad follow. The sync state and the time of the note stay on the right.
+
+Text size, theme, font and whether the TOC and the metadata editor show are saved in `notes/.syspad.conf` and used the next time syspad starts.
+
+**☰ > Settings…** shows all the options of `notes/.syspad.conf` in one window: text size, font, theme, TOC, the git sync interval and the git timeout. A change is saved and used at once. **Restore defaults** resets them all, but leaves sync on or off as it is. Sync itself is turned on or off in **☰ > Sync with git…**.
 
 Right click in the editor for Copy, Paste, Insert timestamp, Run command…, Redact secrets and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
 
@@ -382,6 +420,54 @@ Each code block has a **Copy** button in its top right corner. It copies the cod
 
 Tables show as a grid with a bold header row. A table wider than the preview scrolls sideways. Column alignment (`:---:`) is not shown.
 
+## Note's metadata
+
+A note can start with metadata, also called YAML front matter: `Key: value` lines between two `---` lines at the very top. syspad follows the rules of the kb4itdoc skill of [KB4IT](https://github.com/t00m/KB4IT/), so a notes folder can be published as a KB4IT site.
+
+```markdown
+---
+Author: Tomás Vírseda
+Category: Procedure
+Date: 2026-12-13
+DocType: How-to guide
+Priority: Normal
+Product: RHEL
+Scope: Unix Administration
+Status: Draft
+Summary: Update the kernel of a RHEL 9 host and check that it boots on the new one.
+Tag: patching
+Topic: Upgrade
+WorkType: Knowledge
+---
+
+# Update the kernel
+```
+
+🏷 in the editor top bar, or Ctrl+M, opens the **Note's metadata editor** at the right of the note:
+
+- **Add metadata**: for a note without metadata. Choose the kind of note first: Procedure, Note, Post or Report for knowledge, Change, Incident, Task or Meeting for records. syspad adds the properties every KB4IT document needs, with the Category, WorkType, DocType, Status and Priority of that kind, today's date, and the author most of your notes have.
+- **Fields**: the mandatory properties (Author, Category, Date, DocType, Product, Scope, Status, Summary, Tag, Topic and WorkType) are always shown, the empty ones with an orange name. Category, WorkType, DocType, Status and Priority take a value from their list; a new Category sets the WorkType that goes with it, and the other way round. Other fields suggest values while you type: first those your other notes use, most used first, then those KB4IT lists. Several values go on one line, separated by commas.
+- **Add property** adds a property such as OS, SID, Environment or Server, with suggestions; ✖ removes one. **Now** sets Date to today.
+- **Checks** lists what breaks the rules, each with a fix when a program can make one, and **Fix all**.
+
+The editor and the note text stay in step: a field writes its line in the note, and a line you type in the note shows in its field. Lines syspad doesn't understand, such as a YAML list, are kept as they are. Nothing is saved until Ctrl+S, and Ctrl+Z in the text takes a change back.
+
+syspad has no AI, so it checks only what a program can check:
+
+- Every mandatory property is there and has a value. Date, WorkType, Category, DocType and Status get a value from the kind when one follows from it.
+- Category, WorkType, DocType, Status and Priority hold a known value, one only. `draft` becomes `Draft`, `Done` becomes `Completed`, and the old `Category: Change` becomes `Category: Record` with `WorkType: Change`.
+- Category and WorkType go together, and records use `DocType: Reference`. Procedure, Change, Incident and Task have a Priority (a tip).
+- Property names: no duplicates (KB4IT keeps the last), a capital first letter, singular (`Tags` becomes `Tag`), no spaces, no `Version`, no `Title` (it moves to the `# ` heading). The properties go in alphabetical order.
+- Values: Date is `YYYY-MM-DD`, `YYYY-MM-DD HH:MM` or `YYYY-MM-DD HH:MM:SS`. Summary is one line that ends with a period; it should have 10 to 25 words and not repeat the title (tips). No em dash and no placeholder such as `TBD` or `N/A`.
+- A value goes in one property only. Tags are lowercase, and a tag that is the value of another property is removed from Tag. A tag that looks like a product is a tip. A database engine in Product moves to Database, and OS holds only Linux, Windows or Unix.
+- The note starts with a `# ` title, with one blank line after the metadata.
+
+What needs judgement stays with you: the Product, Scope and Topic of the note, its Summary, and which property a value belongs to when it is in two.
+
+syspad keeps the values your notes use in `.syspad-metadata.json` in the notes folder: for each property, how many notes have it and how many use each value. It is written each time syspad reads or saves notes, and only when it changed. It is made from the notes, so a lost file costs nothing, and git sync leaves it out with a line in `.gitignore`.
+
+The preview shows the metadata closed, as **Note's metadata**, above the note.
+
 ## Shortcuts
 
 | Key | Action |
@@ -396,6 +482,7 @@ Tables show as a grid with a bold header row. A table wider than the preview scr
 | Ctrl+F | Search notes, with the old query selected |
 | Ctrl+G | Find in this note |
 | Ctrl+R | Run a command and insert its output |
+| Ctrl+M | Show or hide the Note's metadata editor |
 | F3, Shift+F3 | Next or previous match |
 | Ctrl+click, Shift+click | Select notes in the list |
 | Esc | Close the find bar, or clear the selection |

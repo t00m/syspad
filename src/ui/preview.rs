@@ -15,6 +15,15 @@ fn selection_id() -> egui::Id {
     egui::Id::unique("preview-selection")
 }
 
+fn attachment_click_id() -> egui::Id {
+    egui::Id::unique("preview-attachment-click")
+}
+
+/// Name of the attachment whose link was clicked in this frame, taken once.
+pub(super) fn take_attachment_click(ctx: &egui::Context) -> Option<String> {
+    ctx.data_mut(|d| d.remove_temp::<String>(attachment_click_id()))
+}
+
 /// Text of the current label selection, or an empty string.
 pub(super) fn selection(ctx: &egui::Context) -> String {
     ctx.data(|d| d.get_temp::<String>(selection_id())).unwrap_or_default()
@@ -179,7 +188,7 @@ pub(super) fn show(
 /// Front matter: closed by default, so the note itself comes first. A find match inside opens it.
 fn properties(ui: &mut egui::Ui, pairs: &[(String, String)], tab: u64, found: bool) {
     let weak = ui.visuals().weak_text_color();
-    let title = egui::RichText::new(format!("Properties ({})", pairs.len())).small().color(weak);
+    let title = egui::RichText::new(format!("{} ({})", super::metadata::TITLE, pairs.len())).small().color(weak);
     egui::CollapsingHeader::new(title)
         .id_salt(("properties", tab))
         .default_open(false)
@@ -238,6 +247,13 @@ fn spans_ui(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>) {
             t = t.code();
         }
         match &span.link {
+            // A link into the attachments folder opens the file, not a browser.
+            Some(url) if url.starts_with(".attachments/") => {
+                if ui.link(t).on_hover_text(url).clicked() {
+                    let name = url[".attachments/".len()..].to_string();
+                    ui.ctx().data_mut(|d| d.insert_temp(attachment_click_id(), name));
+                }
+            }
             Some(url) => {
                 ui.hyperlink_to(t, url);
             }
@@ -266,9 +282,9 @@ mod tests {
             super::show(ui, &text, 1, None, None);
         });
         h.run();
-        assert!(h.query_by_label("Properties (2)").is_some());
+        assert!(h.query_by_label("Note's metadata (2)").is_some());
         assert!(!labels(&h).iter().any(|l| l.contains("Completed")), "{:?}", labels(&h));
-        h.get_by_label("Properties (2)").click();
+        h.get_by_label("Note's metadata (2)").click();
         h.run();
         assert!(labels(&h).iter().any(|l| l == "Completed"), "{:?}", labels(&h));
     }

@@ -708,11 +708,16 @@ fn picker_mouse_click_picks_project() {
 }
 
 #[test]
-fn help_button_is_on_the_right() {
+fn view_buttons_are_on_the_right() {
+    use super::editor::{METADATA, OUTLINE, PREVIEW, TEXT};
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
     let width = h.ctx.content_rect().width();
-    assert!(h.get_by_label("?").rect().left() > width * 0.75);
+    for icon in [PREVIEW, METADATA, OUTLINE, TEXT] {
+        assert!(h.get_by_label(icon).rect().left() > width * 0.7, "{icon}");
+    }
+    // Help and About are in the ☰ menu.
+    assert!(h.query_by_label("?").is_none());
 }
 
 fn body_size(h: &Harness<'_, SyspadApp>) -> f32 {
@@ -729,7 +734,7 @@ fn larger_text_changes_only_the_editor_and_is_restored() {
     let mut h = harness(tmp.path());
     type_text(&mut h, "# Big title");
     press(&mut h, Modifiers::COMMAND, Key::P);
-    let (body, heading, help) = (body_size(&h), heading_height(&h), h.get_by_label("?").rect().height());
+    let (body, heading, help) = (body_size(&h), heading_height(&h), h.get_by_label(super::editor::SAVE).rect().height());
     h.get_by_label(super::editor::TEXT).click();
     h.run();
     for _ in 0..3 {
@@ -738,7 +743,7 @@ fn larger_text_changes_only_the_editor_and_is_restored() {
     }
     assert!(heading_height(&h) > heading);
     assert_eq!(body_size(&h), body);
-    assert_eq!(h.get_by_label("?").rect().height(), help);
+    assert_eq!(h.get_by_label(super::editor::SAVE).rect().height(), help);
     let conf = fs::read_to_string(crate::settings::path(tmp.path())).unwrap();
     assert!(conf.contains("font_size = 16"), "{conf}");
     let mut h2 = harness(tmp.path());
@@ -1928,7 +1933,35 @@ fn missing_notes_folder_is_reported() {
     let folders = FolderConfig::portable(tmp.path().to_path_buf(), None);
     let app = SyspadApp::with_folders(tmp.path().join("usb"), folders.clone());
     assert!(app.status.unwrap().contains("does not exist yet"));
-    assert_eq!(SyspadApp::with_folders(folders.default_dir(), folders).status, None);
+    assert!(!tmp.path().join("usb").exists());
+    let app = SyspadApp::with_folders(folders.default_dir(), folders);
+    assert_eq!(app.status, None);
+    assert_eq!(app.templates.len(), crate::templates::DEFAULTS.len());
+}
+
+#[test]
+fn another_folder_gets_the_default_templates_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (one, two) = (tmp.path().join("one"), tmp.path().join("two"));
+    fs::create_dir_all(&one).unwrap();
+    fs::create_dir_all(two.join(crate::templates::DIR_NAME)).unwrap();
+    let mut app = SyspadApp::new(tmp.path().to_path_buf());
+    assert!(app.templates.is_empty());
+    app.use_folder(one.clone());
+    assert_eq!(app.templates.first().map(String::as_str), Some("Change"));
+    app.use_folder(two);
+    assert!(app.templates.is_empty());
+}
+
+#[test]
+fn missing_folder_gets_the_default_templates_on_first_save() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("usb");
+    let mut h = harness(&dir);
+    assert!(h.state().templates.is_empty());
+    type_text(&mut h, "df -h");
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert_eq!(h.state().templates.len(), crate::templates::DEFAULTS.len());
 }
 
 /// Clicks the row of a note with modifier keys held.
@@ -2745,11 +2778,11 @@ fn outline_toggle_hides_and_shows_the_panel() {
 
 #[test]
 fn editor_toolbar_fits_one_line() {
-    use super::editor::{COPY, FIND, OUTLINE, PASTE, PREVIEW, RUN, SAVE, TEXT};
+    use super::editor::{COPY, FIND, METADATA, OUTLINE, PASTE, PREVIEW, RUN, SAVE, TEXT};
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
     let row = h.get_by_label(SAVE).rect().center().y;
-    for icon in [PREVIEW, COPY, PASTE, FIND, RUN, OUTLINE, TEXT, "?"] {
+    for icon in [PREVIEW, COPY, PASTE, FIND, RUN, OUTLINE, TEXT, METADATA] {
         let y = h.get_by_label(icon).rect().center().y;
         assert!((y - row).abs() < 2.0, "{icon} at {y}, row at {row}");
     }
@@ -2888,6 +2921,20 @@ fn missing_git_is_explained() {
     h.run();
     settle(&mut h, |a| a.sync.window.check.is_some());
     assert!(!h.state().settings.git_sync);
+}
+
+#[test]
+fn folder_inside_a_repo_is_refused() {
+    let r = repo();
+    let inner = r.notes.join("journal");
+    fs::create_dir(&inner).unwrap();
+    let mut h = git_harness_with(inner.clone(), r.options());
+    sync_window(&mut h);
+    h.get_by_label_contains("is inside the git repository");
+    h.get_by_label(super::sync::INSIDE_REPO);
+    assert!(h.query_by_label("Connect").is_none());
+    h.get_by_label("Check again");
+    assert!(!inner.join(".git").exists());
 }
 
 #[test]
@@ -3034,6 +3081,43 @@ fn sync_off_runs_no_git() {
     h.run();
     assert!(h.state().sync.worker.is_none());
     assert_eq!(commits(&r), "");
+}
+
+#[test]
+fn git_folder_without_sync_gets_the_default_templates() {
+    let r = repo();
+    fs::remove_dir(r.notes.join(crate::templates::DIR_NAME)).unwrap();
+    let folders = crate::folder::FolderConfig::portable(r.tmp.path().to_path_buf(), None);
+    let app = SyspadApp::with_folders(r.notes.clone(), folders);
+    assert_eq!(app.templates.len(), crate::templates::DEFAULTS.len());
+    assert_eq!(commits(&r), "");
+}
+
+#[test]
+fn synced_folder_commits_the_default_templates_after_the_first_pull() {
+    let r = repo();
+    let server = with_upstream(&r);
+    fs::remove_dir(r.notes.join(crate::templates::DIR_NAME)).unwrap();
+    let mut h = synced_harness(&r);
+    settle_commit(&mut h, &r, &crate::git::templates_message());
+    assert_eq!(h.state().templates.len(), crate::templates::DEFAULTS.len());
+    assert_eq!(crate::git::tests::last_commit(&r.git()).1.len(), crate::templates::DEFAULTS.len());
+    sync_now(&mut h);
+    settle(&mut h, |a| !a.sync.running && a.sync.syncs == 2);
+    let pushed = r.git_in(&server).run(&["ls-tree", "-r", "--name-only", "main"]).unwrap().stdout;
+    assert!(pushed.contains(".template/Change.md"), "{pushed}");
+}
+
+#[test]
+fn synced_folder_takes_the_templates_of_the_server() {
+    let r = repo();
+    let server = with_upstream(&r);
+    fs::remove_dir(r.notes.join(crate::templates::DIR_NAME)).unwrap();
+    push_from_other(&r, &server, ".template/Mine.md", "# Mine\n");
+    let mut h = synced_harness(&r);
+    h.run();
+    assert_eq!(h.state().templates, ["Mine"]);
+    assert_eq!(commits(&r).lines().next(), Some("other"));
 }
 
 #[test]
@@ -3229,6 +3313,7 @@ fn push_from_other(r: &TestRepo, server: &Path, file: &str, text: &str) {
     }
     let git = r.git_in(&other);
     git.run(&["pull", "-q"]).unwrap();
+    fs::create_dir_all(other.join(file).parent().unwrap()).unwrap();
     fs::write(other.join(file), text).unwrap();
     git.run(&["add", "-A"]).unwrap();
     git.run(&["commit", "-q", "-m", "other"]).unwrap();
@@ -3418,12 +3503,33 @@ fn settings_restore_defaults_keeps_sync_on() {
     let tmp = tempfile::tempdir().unwrap();
     fs::write(crate::settings::path(tmp.path()), "font_size = 20\ngit_sync_interval = 30\ngit_sync = true\noutline = false\n").unwrap();
     let mut h = harness(tmp.path());
+    // The sync check of the folder wakes the window at any time until it ends.
+    settle(&mut h, |a| !a.sync.starting && !a.sync.running);
     open_settings(&mut h);
     h.get_by_label("Restore defaults").click();
     h.run();
     let s = &h.state().settings;
     assert_eq!((s.font_size, s.git_sync_interval, s.outline, s.git_sync), (13.0, 5, true, true));
     assert!(conf(tmp.path()).contains("git_sync_interval = 5"));
+}
+
+#[test]
+fn settings_window_changes_the_theme() {
+    use eframe::egui::ThemePreference;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    open_settings(&mut h);
+    h.get_by_label("Dark").click();
+    h.run();
+    assert_eq!(theme(&h), ThemePreference::Dark);
+    assert!(conf(tmp.path()).contains("theme = dark"));
+    h.get_by_label("Light").click();
+    h.run();
+    assert_eq!(theme(&h), ThemePreference::Light);
+    h.get_by_label("Restore defaults").click();
+    h.run();
+    assert_eq!(theme(&h), ThemePreference::System);
+    assert!(conf(tmp.path()).contains("theme = system"));
 }
 
 #[test]
@@ -3457,11 +3563,10 @@ fn shorter_interval_brings_the_next_sync_closer() {
 // Help.
 
 #[test]
-fn help_button_opens_the_guide() {
+fn f1_opens_the_guide() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("?").click();
-    h.run();
+    press(&mut h, Modifiers::NONE, Key::F1);
     assert!(h.state().help.open);
     h.get_by_label_contains("Type in the editor. The note is new until you save it.");
     // The section list jumps to a section.
@@ -3505,12 +3610,577 @@ fn help_names_what_the_window_shows() {
         "Keep local",
         "☰ > Settings…",
         "Restore defaults",
+        "## Theme",
+        "**Light** or **Dark**",
         "☰ > Back up…",
         "☰ > Restore…",
         "☰ > Notes folder…",
         "☰ > Import files…",
+        "## Note's metadata",
+        "**Add metadata**",
+        "**Fix all**",
+        "Ctrl+M",
+        ".syspad-metadata.json",
+        "gets the KB4IT templates",
     ] {
         assert!(help.contains(text), "help lacks {text}");
     }
     assert!(!help.contains('\u{2014}'), "help has an em dash");
+}
+
+// Note's metadata editor.
+
+const META_NOTE: &str = "---\nAuthor: Tomás Vírseda\nCategory: Procedure\nDate: 2026-12-01\nDocType: How-to guide\nPriority: Normal\n\
+Product: RHEL\nScope: Unix Administration\nStatus: Released\nSummary: Update the kernel of a RHEL 9 host and check that it boots on the new one.\n\
+Tag: patching\nTopic: Upgrade\nWorkType: Knowledge\n---\n\n# Update the kernel\n";
+
+/// A notes folder with one note with metadata, the editor open, and a second note open in it.
+fn metadata_harness(tmp: &Path, second: &str) -> Harness<'static, SyspadApp> {
+    fs::write(tmp.join("20261201_090000-infra.md"), META_NOTE).unwrap();
+    fs::write(tmp.join("20261212_150000-infra.md"), second).unwrap();
+    fs::write(crate::settings::path(tmp), "metadata = true\noutline = false\n").unwrap();
+    let mut h = harness(tmp);
+    open_note(&mut h, "Disk full");
+    h
+}
+
+fn field<'a>(h: &'a Harness<'_, SyspadApp>, name: &'a str) -> egui_kittest::Node<'a> {
+    h.get_by_role_and_label(eframe::egui::accesskit::Role::TextInput, name)
+}
+
+fn click_popup_item(h: &mut Harness<'_, SyspadApp>, label: &str) {
+    let at = h.get_by_label(label).rect().center();
+    h.hover_at(at);
+    h.run();
+    h.drag_at(at);
+    h.run();
+    h.drop_at(at);
+    h.run();
+}
+
+#[test]
+fn metadata_suggestion_is_picked_with_the_mouse() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = metadata_harness(tmp.path(), "---\nCategory: Note\nProduct:\n---\n\n# Disk full\n");
+    field(&h, "Product").click();
+    h.run();
+    type_text(&mut h, "rh");
+    click_popup_item(&mut h, "RHEL");
+    assert!(h.state().session.text.contains("\nProduct: RHEL\n"), "{}", h.state().session.text);
+}
+
+#[test]
+fn ctrl_m_opens_the_metadata_editor_and_remembers_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    assert!(h.query_by_label(super::metadata::TITLE).is_none());
+    press(&mut h, Modifiers::COMMAND, Key::M);
+    h.get_by_label(super::metadata::TITLE);
+    h.get_by_label("This note has no metadata.");
+    assert!(conf(tmp.path()).contains("metadata = true"));
+    h.get_by_label(super::editor::METADATA).click();
+    h.run();
+    assert!(!h.state().settings.metadata);
+}
+
+#[test]
+fn add_metadata_uses_the_author_of_other_notes() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_090000-infra.md"), META_NOTE).unwrap();
+    fs::write(crate::settings::path(tmp.path()), "metadata = true\n").unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "# Restart the web servers\n");
+    h.get_by_label("Kind of note:");
+    h.get_by_label("Add metadata").click();
+    h.run();
+    let text = h.state().session.text.clone();
+    assert!(text.starts_with("---\nAuthor: Tomás Vírseda\nCategory: Procedure\n"), "{text}");
+    assert!(text.ends_with("---\n\n# Restart the web servers\n"), "{text}");
+    // The fields show, and the checks say what is left.
+    field(&h, "Author");
+    h.get_by_label("Product is empty");
+}
+
+#[test]
+fn fix_all_and_single_fixes_change_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = metadata_harness(tmp.path(), "---\nVersion: 2\nCategory: Note\nWorkType: Knowledge\n---\n\n# Disk full\n");
+    // The cross of the field and the fix of the check both remove it.
+    h.get_all_by_label("Remove Version").last().unwrap().click();
+    h.run();
+    assert!(!h.state().session.text.contains("Version"));
+    assert!(h.state().session.is_dirty());
+    h.get_by_label("Fix all").click();
+    h.run();
+    let text = h.state().session.text.clone();
+    assert!(text.contains("\nDocType: Explanation\n") && text.contains("\nStatus: Draft\n"), "{text}");
+    // Saving puts the new values in the dictionary.
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    let dict = crate::dictionary::Dictionary::load(tmp.path());
+    assert_eq!(dict.notes, 2);
+    assert_eq!(dict.properties["DocType"].values["Explanation"], 1);
+}
+
+#[test]
+fn a_changed_field_writes_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = metadata_harness(tmp.path(), "---\nCategory: Note\nWorkType: Knowledge\n---\n\n# Disk full\n");
+    field(&h, "Summary").click();
+    h.run();
+    type_text(&mut h, "Backups: why the disk filled up.");
+    assert!(h.state().session.text.contains("\nSummary: \"Backups: why the disk filled up.\"\n"), "{}", h.state().session.text);
+    field(&h, "Add property:").click();
+    h.run();
+    type_text(&mut h, "SID");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(h.state().session.text.contains("\nSID:\n"), "{}", h.state().session.text);
+    h.get_by_label("Remove SID").click();
+    h.run();
+    assert!(!h.state().session.text.contains("SID"));
+}
+
+#[test]
+fn notes_are_filtered_by_metadata() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = metadata_harness(tmp.path(), "---\nProduct: SAP S/4HANA\n---\n\n# Disk full\n");
+    h.get_by_label("2 notes");
+    h.get_by_role_and_label(Role::ComboBox, "Metadata:").click();
+    h.run();
+    h.get_by_label("Product (2)").click();
+    h.run();
+    assert_eq!(h.state().sidebar.meta_key.as_deref(), Some("Product"));
+    h.get_by_role_and_label(Role::ComboBox, "is").click();
+    h.run();
+    h.get_by_label("RHEL (1)").click();
+    h.run();
+    h.get_by_label("1 note");
+    assert_eq!(h.state().sidebar.meta_value.as_deref(), Some("RHEL"));
+}
+
+// Status bar.
+
+#[test]
+fn status_bar_sums_up_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label("Note not classified yet");
+    type_text(&mut h, "---\nCategory: Record\nWorkType: Incident\n---\n\n# Disk full");
+    h.get_by_label("Incident");
+    h.get_by_label("6 lines");
+    h.get_by_label("9 words");
+    h.get_by_label(&format!("{} characters", h.state().session.text.chars().count()));
+}
+
+#[test]
+fn summary_names_the_kind_or_says_it_has_none() {
+    assert_eq!(super::summary(""), ["Note not classified yet", "0 lines", "0 words", "0 characters"]);
+    assert_eq!(super::summary("one word\n")[..3], ["Note not classified yet", "1 line", "2 words"]);
+    assert_eq!(super::summary("---\nCategory: Procedure\nWorkType: Knowledge\n---\n")[0], "Procedure");
+    assert_eq!(super::summary("---\nCategory: Runbook\n---\n")[0], "Runbook");
+    assert_eq!(super::summary("---\nAuthor: ana\n---\n")[0], "Note not classified yet");
+    assert_eq!(super::summary("x")[3], "1 character");
+}
+
+/// Puts a file into the attachments folder.
+fn attach(dir: &Path, name: &str, bytes: &[u8]) {
+    let folder = dir.join(crate::attachments::DIR_NAME);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(name), bytes).unwrap();
+}
+
+fn attachments_view(h: &mut Harness<'_, SyspadApp>) {
+    h.get_by_label("Attachments").click();
+    h.run();
+}
+
+fn clipboard(h: &Harness<'_, SyspadApp>) -> Vec<String> {
+    h.output()
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            eframe::egui::OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn attachments_view_lists_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "b.pdf", &[0; 2048]);
+    attach(tmp.path(), "A.png", b"1");
+    attach(tmp.path(), ".hidden", b"x");
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    let names: Vec<_> = h.state().attachments.iter().map(|a| a.name.clone()).collect();
+    assert_eq!(names, ["A.png", "b.pdf"]);
+    h.get_by_label("A.png");
+    h.get_by_label("1 B");
+    h.get_by_label("2 KB");
+    assert!(h.query_by_label(".hidden").is_none());
+}
+
+#[test]
+fn attachment_search_filters_by_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "nginx.conf", b"x");
+    attach(tmp.path(), "app.log", b"x");
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    type_text(&mut h, "NGI");
+    h.get_by_label("nginx.conf");
+    assert!(h.query_by_label("app.log").is_none());
+}
+
+#[test]
+fn attachments_view_empty_states() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    h.get_by_label("No attachments");
+    attach(tmp.path(), "a.txt", b"x");
+    h.get_by_label("Attachments").click();
+    h.run();
+    type_text(&mut h, "zzz");
+    h.get_by_label("No attachment matches");
+}
+
+#[test]
+fn click_copies_the_link() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "nginx.conf", b"x");
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    h.get_by_label("nginx.conf").click();
+    h.step();
+    assert_eq!(clipboard(&h), ["[nginx.conf](.attachments/nginx.conf)"]);
+    h.run();
+    assert_eq!(status(&h), "Copied [nginx.conf](.attachments/nginx.conf)");
+}
+
+type Opened = std::sync::Arc<std::sync::Mutex<Vec<std::path::PathBuf>>>;
+
+/// Replaces the system opener: records the paths and answers with `result`.
+fn fake_opener(app: &mut SyspadApp, result: Result<(), String>) -> Opened {
+    let opened = Opened::default();
+    let seen = opened.clone();
+    app.open_file = Box::new(move |path| {
+        seen.lock().unwrap().push(path.to_path_buf());
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(result.clone()).unwrap();
+        rx
+    });
+    opened
+}
+
+#[test]
+fn open_button_opens_the_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "nginx.conf", b"x");
+    let mut h = harness(tmp.path());
+    let opened = fake_opener(h.state_mut(), Ok(()));
+    attachments_view(&mut h);
+    h.get_by_label("↗").click();
+    h.run();
+    assert_eq!(*opened.lock().unwrap(), [tmp.path().join(".attachments/nginx.conf")]);
+    assert_eq!(status(&h), "");
+}
+
+#[test]
+fn failed_open_is_shown() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "nginx.conf", b"x");
+    let mut h = harness(tmp.path());
+    fake_opener(h.state_mut(), Err("no application".into()));
+    attachments_view(&mut h);
+    h.get_by_label("↗").click();
+    h.run();
+    assert_eq!(status(&h), "Can't open nginx.conf: no application");
+}
+
+/// Clicks ✏ on the first row and types a new name in place of the old one.
+fn rename_first(h: &mut Harness<'_, SyspadApp>, name: &str) {
+    h.get_all_by_label("✏").next().unwrap().click();
+    h.run();
+    press(h, Modifiers::COMMAND, Key::A);
+    type_text(h, name);
+    h.get_by_label("Rename").click();
+    h.run();
+}
+
+#[test]
+fn rename_attachment_errors_are_shown() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "a.txt", b"a");
+    attach(tmp.path(), "b.txt", b"b");
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    rename_first(&mut h, "b.txt");
+    h.get_by_label("There is already an attachment called b.txt");
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    type_text(&mut h, "c.txt");
+    h.get_by_label("Rename").click();
+    h.run();
+    assert!(h.state().attachment_dialog.is_none());
+    let names: Vec<_> = h.state().attachments.iter().map(|a| a.name.clone()).collect();
+    assert_eq!(names, ["b.txt", "c.txt"]);
+    assert_eq!(status(&h), "Renamed a.txt to c.txt");
+}
+
+#[test]
+fn delete_attachment_moves_it_to_trash() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "a.txt", b"new");
+    fs::create_dir_all(tmp.path().join(".trash")).unwrap();
+    fs::write(tmp.path().join(".trash/a.txt"), "old").unwrap();
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    h.get_by_label("🗑").click();
+    h.run();
+    h.get_by_label("Move to trash").click();
+    h.run();
+    assert!(h.state().attachments.is_empty());
+    assert_eq!(read(tmp.path(), ".trash/a (2).txt"), "new");
+    assert_eq!(status(&h), "Moved attachment a.txt to the trash");
+}
+
+/// Replaces the picker of "+ Add attachment" with one that returns these files.
+fn fake_attachment_picker(app: &mut SyspadApp, answer: Vec<std::path::PathBuf>) {
+    app.pick_attachments = Box::new(move |_| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(Some(answer.clone())).unwrap();
+        rx
+    });
+}
+
+fn attachment_names(h: &Harness<'_, SyspadApp>) -> Vec<String> {
+    h.state().attachments.iter().map(|a| a.name.clone()).collect()
+}
+
+#[test]
+fn add_attachments_from_the_picker() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, src) = (tmp.path().join("notes"), tmp.path().join("src"));
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&notes).unwrap();
+    fs::write(src.join("x.pdf"), "pdf").unwrap();
+    fs::write(src.join("y.png"), "png").unwrap();
+    let mut h = harness(&notes);
+    fake_attachment_picker(h.state_mut(), vec![src.join("x.pdf"), src.join("y.png")]);
+    attachments_view(&mut h);
+    h.get_by_label("+ Add attachment").click();
+    h.run();
+    assert_eq!(attachment_names(&h), ["x.pdf", "y.png"]);
+    assert_eq!(status(&h), "Added 2 attachments");
+    assert_eq!(fs::read_to_string(src.join("x.pdf")).unwrap(), "pdf");
+}
+
+#[test]
+fn large_file_is_not_attached() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, src) = (tmp.path().join("notes"), tmp.path().join("src"));
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&notes).unwrap();
+    fs::File::create(src.join("big.iso")).unwrap().set_len(crate::attachments::LIMIT + 1).unwrap();
+    fs::write(src.join("ok.txt"), "ok").unwrap();
+    let mut h = harness(&notes);
+    fake_attachment_picker(h.state_mut(), vec![src.join("big.iso"), src.join("ok.txt")]);
+    attachments_view(&mut h);
+    h.get_by_label("+ Add attachment").click();
+    h.run();
+    assert_eq!(attachment_names(&h), ["ok.txt"]);
+    assert_eq!(status(&h), "Added ok.txt");
+    assert_eq!(h.state().import_reports, ["Can't add big.iso: larger than 10 MB"]);
+}
+
+/// A file the test drops on the window.
+#[derive(Debug)]
+struct Dropped(std::path::PathBuf);
+
+impl eframe::egui::DroppedFile for Dropped {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+/// Drops files on the window, as a file manager does.
+fn drop_files(h: &mut Harness<'_, SyspadApp>, paths: &[std::path::PathBuf]) {
+    for path in paths {
+        h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(path.clone())));
+    }
+    h.run();
+}
+
+fn source_file(tmp: &Path, name: &str, text: &str) -> std::path::PathBuf {
+    let src = tmp.join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join(name), text).unwrap();
+    src.join(name)
+}
+
+#[test]
+fn dropped_files_are_attached() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notes = tmp.path().join("notes");
+    fs::create_dir_all(&notes).unwrap();
+    let file = source_file(tmp.path(), "z.log", "log");
+    let mut h = harness(&notes);
+    attachments_view(&mut h);
+    drop_files(&mut h, &[file]);
+    assert_eq!(attachment_names(&h), ["z.log"]);
+    assert_eq!(status(&h), "Added z.log");
+}
+
+#[test]
+fn dropped_folder_is_skipped() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notes = tmp.path().join("notes");
+    fs::create_dir_all(&notes).unwrap();
+    let file = source_file(tmp.path(), "a.txt", "a");
+    let etc = tmp.path().join("etc");
+    fs::create_dir_all(&etc).unwrap();
+    let mut h = harness(&notes);
+    attachments_view(&mut h);
+    drop_files(&mut h, &[etc, file]);
+    assert_eq!(attachment_names(&h), ["a.txt"]);
+    assert_eq!(h.state().import_reports, ["Can't add etc: it is a folder"]);
+}
+
+#[test]
+fn drop_elsewhere_asks_attachment_or_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notes = tmp.path().join("notes");
+    fs::create_dir_all(&notes).unwrap();
+    let file = source_file(tmp.path(), "z.log", "log line");
+    let mut h = harness(&notes);
+    drop_files(&mut h, std::slice::from_ref(&file));
+    h.get_by_label("Add z.log as");
+    assert!(h.state().attachments.is_empty() && names(&notes).is_empty());
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert!(h.query_by_label("Add z.log as").is_none());
+    assert!(h.state().attachments.is_empty() && names(&notes).is_empty());
+    drop_files(&mut h, std::slice::from_ref(&file));
+    h.get_by_label("As notes").click();
+    h.run();
+    let saved = names(&notes);
+    assert_eq!(saved.len(), 1);
+    assert!(saved[0].ends_with("-unknown.md"), "{saved:?}");
+    drop_files(&mut h, &[file]);
+    h.get_by_label("As attachments").click();
+    h.run();
+    assert_eq!(attachment_names(&h), ["z.log"]);
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Attachments);
+}
+
+/// Types a note with these links and shows its preview.
+fn preview_of(h: &mut Harness<'_, SyspadApp>, text: &str) {
+    type_text(h, text);
+    press(h, Modifiers::COMMAND, Key::P);
+}
+
+#[test]
+fn preview_link_opens_attachment() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "nginx.conf", b"x");
+    let mut h = harness(tmp.path());
+    let opened = fake_opener(h.state_mut(), Ok(()));
+    preview_of(&mut h, "see [cfg](.attachments/nginx.conf)");
+    h.get_by_label("cfg").click();
+    h.run();
+    assert_eq!(*opened.lock().unwrap(), [tmp.path().join(".attachments/nginx.conf")]);
+}
+
+#[test]
+fn preview_link_to_missing_attachment() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let opened = fake_opener(h.state_mut(), Ok(()));
+    preview_of(&mut h, "see [cfg](.attachments/nginx.conf) and [up](.attachments/../secret.md)");
+    h.get_by_label("cfg").click();
+    h.run();
+    assert_eq!(status(&h), "Attachment not found: nginx.conf");
+    h.get_by_label("up").click();
+    h.run();
+    assert_eq!(status(&h), "Attachment not found: ../secret.md");
+    assert!(opened.lock().unwrap().is_empty());
+}
+
+#[test]
+fn attachment_changes_are_committed() {
+    let r = repo();
+    with_upstream(&r);
+    let file = source_file(r.tmp.path(), "a.txt", "plain text\n");
+    let mut h = synced_harness(&r);
+    fake_attachment_picker(h.state_mut(), vec![file]);
+    attachments_view(&mut h);
+    h.get_by_label("+ Add attachment").click();
+    h.run();
+    settle_commit(&mut h, &r, "syspad: add a.txt");
+    assert_eq!(crate::git::tests::last_commit(&r.git()).1, [".attachments/a.txt"]);
+    rename_first(&mut h, "b.txt");
+    settle_commit(&mut h, &r, "syspad: rename a.txt to b.txt");
+    assert_eq!(crate::git::tests::last_commit(&r.git()).1, [".attachments/a.txt", ".attachments/b.txt"]);
+    h.get_by_label("🗑").click();
+    h.run();
+    h.get_by_label("Move to trash").click();
+    h.run();
+    settle_commit(&mut h, &r, "syspad: delete b.txt");
+    assert_eq!(crate::git::tests::last_commit(&r.git()).1, [".attachments/b.txt"]);
+}
+
+#[test]
+fn text_attachment_is_checked_for_secrets() {
+    let r = repo();
+    with_upstream(&r);
+    let conf = source_file(r.tmp.path(), "app.conf", "password=hunter2\n");
+    let png = r.tmp.path().join("src/a.png");
+    fs::write(&png, b"\x89PNG\x00password=hunter2").unwrap();
+    let mut h = synced_harness(&r);
+    fake_attachment_picker(h.state_mut(), vec![png, conf]);
+    attachments_view(&mut h);
+    h.get_by_label("+ Add attachment").click();
+    h.run();
+    settle_commit(&mut h, &r, "syspad: add a.png");
+    h.get_by_label("Possible secret in app.conf: not committed");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    h.run();
+    assert_eq!(commits(&r).lines().next(), Some("syspad: add a.png"));
+}
+
+#[test]
+fn preview_image_link_opens_attachment() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "error.png", b"png");
+    let mut h = harness(tmp.path());
+    let opened = fake_opener(h.state_mut(), Ok(()));
+    preview_of(&mut h, "see ![error.png](.attachments/error.png)");
+    h.get_by_label("error.png").click();
+    h.run();
+    assert_eq!(*opened.lock().unwrap(), [tmp.path().join(".attachments/error.png")]);
+}
+
+#[test]
+fn view_tabs_fit_on_one_row() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    let top = |label: &str| h.get_by_label(label).rect().top();
+    assert_eq!(top("Attachments"), top("Notes"));
+}
+
+#[test]
+fn attachment_names_line_up_after_the_icons() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "a.txt", b"a");
+    attach(tmp.path(), "a much longer name.txt", b"b");
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    let left = |label: &str| h.get_by_label(label).rect().left();
+    assert_eq!(left("a.txt"), left("a much longer name.txt"));
+    assert!(left("a.txt") - h.get_all_by_label("🗑").next().unwrap().rect().right() < 16.0);
 }

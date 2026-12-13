@@ -12,11 +12,17 @@ pub mod search;
 pub mod cli;
 pub mod folder;
 pub mod templates;
+pub mod attachments;
+pub mod opener;
 pub mod backup;
 pub mod import;
 pub mod instance;
 pub mod redact;
 pub mod run;
 pub mod git;
+pub mod metadata;
+pub mod dictionary;
+#[cfg(target_os = "linux")]
+pub mod desktop;
 #[cfg(windows)]
 pub mod register;

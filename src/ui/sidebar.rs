@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use chrono::{Datelike, Local, NaiveDate};
 use eframe::egui;
 
-use super::{files, templates, SyspadApp};
+use super::{attachments, files, templates, SyspadApp};
 use crate::bookmarks::Bookmarks;
 use crate::query::{month_grid, Period};
 use crate::search::SearchCache;
@@ -18,6 +18,7 @@ pub(super) enum Tab {
     Notes,
     Bookmarks,
     Templates,
+    Attachments,
 }
 
 pub(super) struct SidebarState {
@@ -25,9 +26,15 @@ pub(super) struct SidebarState {
     pub query: String,
     pub project: Option<String>,
     pub period: Period,
+    /// Filter on the metadata: a property, and one of its values.
+    pub meta_key: Option<String>,
+    pub meta_value: Option<String>,
     pub focus_search: bool,
     pub cache: SearchCache,
     pub selection: Selection,
+    /// Search of the Attachments view, and a request to focus it.
+    pub attach_query: String,
+    pub attach_focus: bool,
 }
 
 /// Selected rows of the note list. Only notes the list shows can be selected.
@@ -45,9 +52,13 @@ impl Default for SidebarState {
             query: String::new(),
             project: None,
             period: Period::All,
+            meta_key: None,
+            meta_value: None,
             focus_search: false,
             cache: SearchCache::default(),
             selection: Selection::default(),
+            attach_query: String::new(),
+            attach_focus: false,
         }
     }
 }
@@ -107,7 +118,9 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     // Wraps so a narrow panel never grows past its maximum width.
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
+        // Tight enough for the four views to fit in one row at the default width.
+        ui.spacing_mut().item_spacing.x = 2.0;
+        ui.spacing_mut().button_padding.x = 2.0;
         ui.menu_button("☰", |ui| {
             for (label, kind) in
                 [("Back up…", files::Kind::Backup), ("Restore…", files::Kind::Restore), ("Notes folder…", files::Kind::Folder)]
@@ -145,9 +158,13 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         if ui.selectable_value(&mut app.sidebar.tab, Tab::Templates, "Templates").clicked() {
             app.reload_templates();
         }
+        if ui.selectable_value(&mut app.sidebar.tab, Tab::Attachments, "Attachments").clicked() {
+            app.reload_attachments();
+            app.sidebar.attach_focus = true;
+        }
     });
     ui.separator();
-    if app.sidebar.tab == Tab::Templates {
+    if matches!(app.sidebar.tab, Tab::Templates | Tab::Attachments) {
         app.sidebar.selection.paths.clear();
     }
     selection_bar(app, ui);
@@ -156,6 +173,10 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         Tab::Bookmarks => bookmarks(app, ui),
         Tab::Templates => {
             templates::list(app, ui);
+            None
+        }
+        Tab::Attachments => {
+            attachments::list(app, ui);
             None
         }
     };
@@ -249,11 +270,54 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     if matches!(s.period, Period::Month(..) | Period::Week(..) | Period::Day(_)) {
         calendar(ui, &app.notes, s.project.as_deref(), &mut s.period);
     }
+    if app.dictionary.notes > 0 {
+        metadata_filter(ui, &app.dictionary, s);
+    }
     ui.separator();
-    let found = s.cache.rows(&app.index, app.index_gen, &s.query, s.project.as_deref(), s.period);
+    let property = s.meta_key.as_deref().zip(s.meta_value.as_deref());
+    let found = s.cache.rows(&app.index, app.index_gen, &s.query, s.project.as_deref(), s.period, property);
     note_count(ui, found.len());
     let rows: Vec<_> = found.iter().map(|(m, line)| (m, line.as_str())).collect();
     note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open)
+}
+
+/// Notes whose metadata gives a value to a property: the property, then one of its values.
+fn metadata_filter(ui: &mut egui::Ui, d: &crate::dictionary::Dictionary, s: &mut SidebarState) {
+    ui.horizontal_wrapped(|ui| {
+        let label = ui.label("Metadata:").on_hover_text("Show the notes whose metadata has this value");
+        let before = s.meta_key.clone();
+        egui::ComboBox::from_id_salt("metadata-key-filter")
+            .width(PROJECT_WIDTH)
+            .selected_text(s.meta_key.clone().unwrap_or_else(|| "All".into()))
+            .truncate()
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut s.meta_key, None, "All");
+                // Free text and dates make poor filters; the Period filter has the dates.
+                for (key, p) in d.properties.iter().filter(|(k, _)| !matches!(k.as_str(), "Summary" | "Date")) {
+                    ui.selectable_value(&mut s.meta_key, Some(key.clone()), format!("{key} ({})", p.notes));
+                }
+            })
+            .response
+            .labelled_by(label.id);
+        if s.meta_key != before {
+            s.meta_value = None;
+        }
+        let Some(p) = s.meta_key.as_ref().and_then(|k| d.properties.get(k)) else { return };
+        let mut values: Vec<(&String, &usize)> = p.values.iter().collect();
+        values.sort_by(|a, b| b.1.cmp(a.1).then(a.0.to_lowercase().cmp(&b.0.to_lowercase())));
+        let is = ui.label("is");
+        egui::ComboBox::from_id_salt("metadata-value-filter")
+            .width(PROJECT_WIDTH)
+            .selected_text(s.meta_value.clone().unwrap_or_else(|| "(choose)".into()))
+            .truncate()
+            .show_ui(ui, |ui| {
+                for (v, n) in values {
+                    ui.selectable_value(&mut s.meta_value, Some(v.clone()), format!("{v} ({n})"));
+                }
+            })
+            .response
+            .labelled_by(is.id);
+    });
 }
 
 /// Bookmarked notes, newest first.

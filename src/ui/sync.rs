@@ -51,6 +51,8 @@ pub(super) struct SyncState {
     pub(super) next_sync: f64,
     /// Syncs started, for the tests.
     pub(super) syncs: u32,
+    /// The first sync of this notes folder is done, with or without success.
+    pub(super) pulled: bool,
 }
 
 /// A commit held back for a possible secret in `file`.
@@ -95,9 +97,13 @@ impl SyspadApp {
             let new: Vec<String> = kept.paths.into_iter().filter(|p| !paths.contains(p)).collect();
             paths.splice(0..0, new);
         }
-        let secret = paths.iter().find(|p| {
-            p.ends_with(".md")
-                && std::fs::read_to_string(self.store.dir().join(p)).is_ok_and(|text| !crate::redact::find(&text).is_empty())
+        // Notes, templates and text attachments are checked; images and other binary files are not.
+        let checked = |p: &String| p.ends_with(".md") || p.starts_with(&format!("{}/", crate::attachments::DIR_NAME));
+        let secret = paths.iter().filter(|p| checked(p)).find(|p| {
+            std::fs::read(self.store.dir().join(p))
+                .ok()
+                .filter(|bytes| if p.ends_with(".md") { std::str::from_utf8(bytes).is_ok() } else { crate::attachments::is_text(bytes) })
+                .is_some_and(|bytes| !crate::redact::find(&String::from_utf8_lossy(&bytes)).is_empty())
         });
         if let Some(file) = secret.cloned() {
             self.sync.secrets.retain(|h| h.file != file);
@@ -147,6 +153,25 @@ impl SyspadApp {
         let rel = self.rel(&crate::templates::path(self.store.dir(), name));
         let message = crate::git::delete_message(file_name(&rel));
         self.commit_paths(vec![rel], message);
+    }
+
+    /// Commits an added attachment.
+    pub(super) fn commit_attachment_added(&mut self, name: &str) {
+        let rel = self.rel(&crate::attachments::path(self.store.dir(), name));
+        self.commit_paths(vec![rel], crate::git::add_message(name));
+    }
+
+    /// Commits an attachment renamed from `old` to `new`.
+    pub(super) fn commit_attachment_renamed(&mut self, old: &str, new: &str) {
+        let path = |n: &str| self.rel(&crate::attachments::path(self.store.dir(), n));
+        let message = crate::git::rename_message(old, new);
+        self.commit_paths(vec![path(old), path(new)], message);
+    }
+
+    /// Commits an attachment moved to the trash.
+    pub(super) fn commit_attachment_deleted(&mut self, name: &str) {
+        let rel = self.rel(&crate::attachments::path(self.store.dir(), name));
+        self.commit_paths(vec![rel], crate::git::delete_message(name));
     }
 
     /// Commits notes saved by an import.
@@ -349,12 +374,21 @@ impl SyspadApp {
                 if !kept.is_empty() {
                     self.status = Some(kept.join(". "));
                 }
+                self.first_pull_done();
             }
             Event::NotSynced(e) => {
                 self.sync.running = false;
                 self.sync.error = Some(e.to_string());
                 self.after_pull(&[]);
+                self.first_pull_done();
             }
+        }
+    }
+
+    /// Adds the default templates the first sync left missing.
+    fn first_pull_done(&mut self) {
+        if !std::mem::replace(&mut self.sync.pulled, true) {
+            self.add_default_templates();
         }
     }
 
@@ -421,6 +455,10 @@ pub(super) fn hint(error: &str) -> Option<&'static str> {
 pub(super) const LOGIN: &str = "syspad can't type a password for git. Use an SSH key with an address like git@github.com:you/notes.git, \
 or a git credential helper for https addresses. With SSH, connect once in a terminal (ssh -T git@github.com) to accept the \
 server's key. In a terminal, git ls-remote ADDRESS must work without questions.";
+
+/// What to do when the notes folder is inside another repository.
+pub(super) const INSIDE_REPO: &str = "Its commits would go to that repository. Choose another notes folder in ☰ > Notes folder…, \
+or keep your notes in a folder that is not inside a git repository and connect it here.";
 
 /// A line of the sync window: a mark for done or to do, and its text.
 fn line(ui: &mut egui::Ui, done: bool, text: &str) {
@@ -495,6 +533,11 @@ fn steps(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<Act> {
             line(ui, false, "git is not installed");
             ui.label("syspad syncs with the git program of this computer. Install git, then check again:");
             ui.hyperlink("https://git-scm.com/downloads");
+            return ui.button("Check again").clicked().then_some(Act::Check);
+        }
+        Err(e @ GitError::InsideRepo { .. }) => {
+            line(ui, false, &e.to_string());
+            ui.label(INSIDE_REPO);
             return ui.button("Check again").clicked().then_some(Act::Check);
         }
         Err(e) => {

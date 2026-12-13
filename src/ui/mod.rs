@@ -7,12 +7,14 @@ mod files;
 mod find;
 mod help;
 mod import;
+mod metadata;
 mod preview;
 mod settings;
 mod sidebar;
 mod sync;
 mod tabs;
 mod templates;
+mod attachments;
 
 use std::path::PathBuf;
 
@@ -49,6 +51,9 @@ pub struct SyspadApp {
     pending_delete: Vec<NoteMeta>,
     index: SearchIndex,
     index_gen: u64,
+    /// Values used in the metadata of the notes, kept in step with the index.
+    dictionary: crate::dictionary::Dictionary,
+    meta_panel: metadata::Panel,
     show_about: bool,
     help: help::HelpState,
     /// The settings window is open.
@@ -85,6 +90,21 @@ pub struct SyspadApp {
     find: find::Find,
     /// Names of the templates.
     templates: Vec<String>,
+    /// Files in the attachments folder.
+    attachments: Vec<crate::attachments::Attachment>,
+    /// Attachment open in the rename dialog, and the one to confirm a delete for.
+    attachment_dialog: Option<attachments::RenameDialog>,
+    attachment_delete: Option<String>,
+    /// Opens files with the system's program, and the answers still to come.
+    open_file: attachments::Opener,
+    opening: Vec<(String, std::sync::mpsc::Receiver<Result<(), String>>)>,
+    /// File picker of "+ Add attachment", and its open answer.
+    pick_attachments: import::Launcher,
+    attach_pick: Option<import::Picked>,
+    /// Dropped files waiting for the answer: attachments or notes.
+    drop_ask: Option<Vec<PathBuf>>,
+    /// The notes folder did not exist when it was opened: the first save creates it.
+    folder_missing: bool,
     /// Template open in its dialog, and the one to confirm a delete for.
     template: Option<templates::TemplateDialog>,
     template_delete: Option<String>,
@@ -127,6 +147,7 @@ impl SyspadApp {
     pub fn new(notes_dir: PathBuf) -> Self {
         let settings = Settings::load(&crate::settings::path(&notes_dir));
         let bookmarks = Bookmarks::load(&notes_dir);
+        let folder_missing = !notes_dir.exists();
         let mut app = Self {
             store: NoteStore::new(notes_dir),
             notes: Vec::new(),
@@ -142,6 +163,8 @@ impl SyspadApp {
             pending_delete: Vec::new(),
             index: SearchIndex::default(),
             index_gen: 0,
+            dictionary: Default::default(),
+            meta_panel: Default::default(),
             show_about: false,
             help: help::HelpState::default(),
             show_settings: false,
@@ -164,6 +187,15 @@ impl SyspadApp {
             save_failed: false,
             find: find::Find::default(),
             templates: Vec::new(),
+            attachments: Vec::new(),
+            attachment_dialog: None,
+            attachment_delete: None,
+            open_file: Box::new(crate::opener::open),
+            opening: Vec::new(),
+            pick_attachments: Box::new(import::pick_attachments),
+            attach_pick: None,
+            drop_ask: None,
+            folder_missing,
             template: None,
             template_delete: None,
             files: None,
@@ -190,7 +222,13 @@ impl SyspadApp {
     /// Like `new`, and remembers the notes folder the user chooses.
     pub fn with_folders(notes_dir: PathBuf, folders: FolderConfig) -> Self {
         let missing = notes_dir != folders.default_dir() && !notes_dir.exists();
+        let default = notes_dir == folders.default_dir();
         let mut app = Self::new(notes_dir);
+        // The default folder is made now, so a new installation starts with the templates.
+        if default {
+            let _ = std::fs::create_dir_all(app.store.dir());
+        }
+        app.add_default_templates();
         if missing {
             // A typo or a drive that is not plugged in.
             app.status = Some(format!("{} does not exist yet. The first save creates it", app.store.dir().display()));
@@ -215,6 +253,7 @@ impl SyspadApp {
             self.status = Some(format!("Notes folder: {}. Another syspad window shows it too", dir.display()));
         }
         self.bookmarks = Bookmarks::load(&dir);
+        self.folder_missing = !dir.exists();
         self.store = NoteStore::new(dir);
         self.reset_sync();
         self.sidebar = sidebar::SidebarState { tab: self.sidebar.tab, ..Default::default() };
@@ -229,6 +268,7 @@ impl SyspadApp {
                 self.save_settings();
             }
         }
+        self.add_default_templates();
         self.rescan();
     }
 
@@ -258,6 +298,7 @@ impl SyspadApp {
         self.index.update(&self.notes, |p| read.remove(p).unwrap_or_else(|| store.load_lossy(p)));
         self.bookmarks.reload();
         self.reload_templates();
+        self.reload_attachments();
         self.lists_changed();
     }
 
@@ -286,6 +327,11 @@ impl SyspadApp {
     fn lists_changed(&mut self) {
         self.projects = project_counts(&self.notes);
         self.index_gen += 1;
+        self.dictionary = self.index.dictionary();
+        if let Err(e) = self.dictionary.save(self.store.dir()) {
+            self.status = Some(format!("Can't write {}: {e}", crate::dictionary::FILE_NAME));
+        }
+        metadata::forget_missing(self);
         // Forget filters that point to a project with no notes left.
         let known = |p: &String| self.projects.iter().any(|c| &c.name == p);
         if self.sidebar.project.as_ref().is_some_and(|p| !known(p)) {
@@ -419,6 +465,10 @@ impl SyspadApp {
         }
         if let Some(new) = &new {
             self.commit_saved(old.as_deref(), new);
+            // The first save into a missing folder creates it, and it gets the templates then.
+            if std::mem::take(&mut self.folder_missing) {
+                self.add_default_templates();
+            }
         }
         if let Some(old) = old.filter(|o| Some(o) != new.as_ref() && o.exists()) {
             self.status = Some(format!("Saved, but couldn't remove {}", old.display()));
@@ -585,6 +635,9 @@ impl SyspadApp {
         if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::R)) {
             self.open_command();
         }
+        if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::M)) {
+            metadata::toggle(self);
+        }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1)) {
             self.help.open = true;
         }
@@ -656,6 +709,9 @@ impl eframe::App for SyspadApp {
             || self.files.is_some()
             || self.template.is_some()
             || self.template_delete.is_some()
+            || self.attachment_dialog.is_some()
+            || self.attachment_delete.is_some()
+            || self.drop_ask.is_some()
             || !self.import_reports.is_empty()
             || self.file_types_result.is_some()
             || self.command.is_some()
@@ -666,7 +722,17 @@ impl eframe::App for SyspadApp {
         }
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(self.status.as_deref().unwrap_or(""));
+                let parts = summary(&self.session.text);
+                for (i, part) in parts.iter().enumerate() {
+                    if i > 0 {
+                        ui.separator();
+                    }
+                    ui.label(part);
+                }
+                if let Some(status) = &self.status {
+                    ui.separator();
+                    ui.label(status);
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let ts = self.session.timestamp.format("%Y-%m-%d %H:%M:%S");
                     let mark = if self.session.is_dirty() { " *" } else { "" };
@@ -686,16 +752,38 @@ impl eframe::App for SyspadApp {
         settings::show(self, &ctx);
         files::show(self, &ctx);
         templates::show(self, &ctx);
+        attachments::show(self, &ctx);
         import::show(self, &ctx);
         import::show_file_types(self, &ctx);
         command::show(self, &ctx);
         sync::show(self, &ctx);
         sync::show_secret(self, &ctx);
         self.poll_import(&ctx);
+        self.take_dropped(&ctx);
+        self.open_linked(&ctx);
+        self.poll_opening();
+        self.poll_attachment_pick();
         self.poll_sync(&ctx);
         self.poll_messages(&ctx);
         self.watch_folder(&ctx);
     }
+}
+
+/// Kind of note from its metadata, then its lines, words and characters.
+fn summary(text: &str) -> [String; 4] {
+    let kind = crate::metadata::find(text).and_then(|m| {
+        let value = |key: &str| m.get(key).map(|f| f.value.clone()).filter(|v| !v.is_empty());
+        let (category, work_type) = (value("Category"), value("WorkType"));
+        let kind = crate::metadata::Kind::of(category.as_deref(), work_type.as_deref());
+        kind.map(|k| k.name().to_string()).or(category)
+    });
+    let count = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+    [
+        kind.unwrap_or_else(|| "Note not classified yet".to_string()),
+        count(text.lines().count(), "line"),
+        count(text.split_whitespace().count(), "word"),
+        count(text.chars().count(), "character"),
+    ]
 }
 
 fn theme_preference(theme: crate::settings::Theme) -> egui::ThemePreference {

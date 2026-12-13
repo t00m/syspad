@@ -13,7 +13,7 @@ use zip::{ZipArchive, ZipWriter};
 use crate::bookmarks::{self, Bookmarks};
 use crate::naming::{format_timestamp, note_filename, parse_filename};
 use crate::store::create_file;
-use crate::templates;
+use crate::{attachments, templates};
 
 pub fn default_name(now: NaiveDateTime) -> String {
     format!("syspad-backup-{}.zip", format_timestamp(now))
@@ -58,13 +58,18 @@ fn is_md(name: &str) -> bool {
 /// True for names a backup may hold. Anything else in a zip is ignored, so it can't write elsewhere.
 fn is_known(name: &str) -> bool {
     let template = name.strip_prefix(templates::DIR_NAME).and_then(|n| n.strip_prefix('/'));
+    let attachment = name.strip_prefix(attachments::DIR_NAME).and_then(|n| n.strip_prefix('/'));
+    if let Some(file) = attachment {
+        return !file.is_empty() && !file.starts_with('.') && !file.contains(['/', '\\', '\0']);
+    }
     name == bookmarks::FILE_NAME || is_md(template.unwrap_or(name))
 }
 
 /// Files of a notes folder that belong in a backup, with their name in the zip.
 fn files(dir: &Path) -> io::Result<Vec<(String, PathBuf)>> {
     let mut found = Vec::new();
-    for (folder, prefix) in [(dir.to_path_buf(), ""), (dir.join(templates::DIR_NAME), ".template/")] {
+    let folders = [(dir.to_path_buf(), ""), (dir.join(templates::DIR_NAME), ".template/"), (dir.join(attachments::DIR_NAME), ".attachments/")];
+    for (folder, prefix) in folders {
         let entries = match fs::read_dir(&folder) {
             Ok(e) => e,
             Err(e) if e.kind() == io::ErrorKind::NotFound && !prefix.is_empty() => continue,
@@ -121,7 +126,7 @@ pub fn export(notes: &[PathBuf], target: &Path, replace: bool) -> io::Result<()>
     })
 }
 
-/// Writes all notes, templates and bookmarks to a zip file. Returns how many notes and templates it holds.
+/// Writes all notes, templates, attachments and bookmarks to a zip file. Returns how many files it holds, bookmarks left out.
 /// An existing file is replaced only if `replace` is set.
 pub fn backup(notes_dir: &Path, target: &Path, replace: bool) -> io::Result<usize> {
     let files = files(notes_dir)?;
@@ -173,7 +178,7 @@ fn read_source(source: &Path) -> io::Result<Vec<(String, Vec<u8>)>> {
     Ok(out)
 }
 
-/// Adds the notes, templates and bookmarks of a backup. Never deletes or overwrites a file.
+/// Adds the notes, templates, attachments and bookmarks of a backup. Never deletes or overwrites a file.
 pub fn restore(notes_dir: &Path, source: &Path) -> io::Result<Restored> {
     let files = read_source(source)?;
     if files.iter().all(|(n, _)| n == bookmarks::FILE_NAME) {
@@ -225,15 +230,12 @@ fn place(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<(String, bool)> {
     }
 }
 
-/// The name for the n-th try: notes move by a second, other files get ` (2)`, ` (3)` and so on.
+/// The name for the n-th try: notes move by a second, other files get ` (2)`, ` (3)` and so on before the extension.
 fn numbered(name: &str, n: u32) -> String {
     match parse_filename(name) {
         _ if n == 0 => name.to_string(),
         Some((ts, sep, project)) => note_filename(ts + Duration::seconds(n.into()), sep, &project),
-        None => {
-            let (stem, ext) = name.split_at(name.len() - 3);
-            format!("{stem} ({}){ext}", n + 1)
-        }
+        None => attachments::numbered_name(name, n + 1),
     }
 }
 
@@ -279,6 +281,49 @@ mod tests {
         assert_eq!(get(&dst, ".template/change.md"), "# Change");
         assert_eq!(get(&dst, ".bookmarks"), format!("{A}\n"));
         assert!(!dst.join(".trash").exists() && !dst.join(".syspad.conf").exists());
+    }
+
+    #[test]
+    fn attachments_are_backed_up() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, zip) = (tmp.path().join("a"), tmp.path().join("x.zip"));
+        put(&src, A, "infra");
+        let png = [0x89, b'P', b'N', b'G', 0, 1, 2];
+        fs::create_dir_all(src.join(".attachments/sub")).unwrap();
+        fs::write(src.join(".attachments/a.png"), png).unwrap();
+        fs::write(src.join(".attachments/.hidden"), "x").unwrap();
+        assert_eq!(backup(&src, &zip, false).unwrap(), 2);
+        let mut archive = ZipArchive::new(File::open(&zip).unwrap()).unwrap();
+        let mut names: Vec<String> = archive.file_names().map(|n| n.unwrap().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, [".attachments/a.png", A]);
+        let mut bytes = Vec::new();
+        archive.by_name(".attachments/a.png").unwrap().read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, png);
+    }
+
+    #[test]
+    fn attachments_are_restored_without_overwrite() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, dst) = (tmp.path().join("a"), tmp.path().join("b"));
+        put(&src, A, "infra");
+        put(&src, ".attachments/a.png", "backup");
+        put(&src, ".attachments/same.txt", "same");
+        put(&dst, ".attachments/a.png", "local");
+        put(&dst, ".attachments/same.txt", "same");
+        let done = restore(&dst, &src).unwrap();
+        assert_eq!(done, Restored { added: 1, same: 1, kept_both: 1 });
+        assert_eq!(get(&dst, ".attachments/a.png"), "local");
+        assert_eq!(get(&dst, ".attachments/a (2).png"), "backup");
+        assert!(!dst.join(".attachments/same (2).txt").exists());
+    }
+
+    #[test]
+    fn only_plain_attachment_names_are_known() {
+        assert!(is_known(".attachments/a.png"));
+        for name in [".attachments/.hidden", ".attachments/sub/a.png", ".attachments/../a.png", ".attachments/", ".attachments/a\\b"] {
+            assert!(!is_known(name), "{name}");
+        }
     }
 
     #[test]
