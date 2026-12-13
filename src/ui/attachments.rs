@@ -2,8 +2,22 @@
 
 use eframe::egui;
 
-use super::SyspadApp;
+use std::path::Path;
+use std::sync::mpsc::{Receiver, TryRecvError};
+
+use super::{sidebar, SyspadApp};
 use crate::attachments;
+
+/// Opens a file with the system's program. Tests put a fake in its place.
+pub(super) type Opener = Box<dyn Fn(&Path) -> Receiver<Result<(), String>>>;
+
+/// The attachment open in the rename dialog.
+pub(super) struct RenameDialog {
+    old: String,
+    pub name: String,
+    pub error: Option<String>,
+    focus: bool,
+}
 
 /// Size as people read it: bytes, KB or MB.
 pub(super) fn size_text(bytes: u64) -> String {
@@ -20,6 +34,28 @@ impl SyspadApp {
         match attachments::list(self.store.dir()) {
             Ok(list) => self.attachments = list,
             Err(e) => self.status = Some(format!("Can't read the attachments: {e}")),
+        }
+    }
+
+    /// Opens an attachment; a failure shows once the opener answers.
+    pub(super) fn open_attachment(&mut self, name: &str) {
+        let rx = (self.open_file)(&attachments::path(self.store.dir(), name));
+        self.opening.push((name.to_string(), rx));
+    }
+
+    /// Shows what the openers answered.
+    pub(super) fn poll_opening(&mut self) {
+        let mut errors = Vec::new();
+        self.opening.retain(|(name, rx)| match rx.try_recv() {
+            Err(TryRecvError::Empty) => true,
+            Ok(Err(e)) => {
+                errors.push(format!("Can't open {name}: {e}"));
+                false
+            }
+            Ok(Ok(())) | Err(TryRecvError::Disconnected) => false,
+        });
+        if let Some(e) = errors.pop() {
+            self.status = Some(e);
         }
     }
 
@@ -50,10 +86,19 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
         return;
     }
     ui.add(egui::Label::new(egui::RichText::new("Click a file to copy its link.").weak()).wrap());
-    let mut copy = None;
+    let (mut copy, mut open, mut rename, mut delete) = (None, None, None, None);
     egui::ScrollArea::vertical().id_salt("attachment-list").show(ui, |ui| {
         for a in &shown {
             ui.horizontal(|ui| {
+                if sidebar::icon(ui, "↗").on_hover_text("Open with its program").clicked() {
+                    open = Some(a.name.clone());
+                }
+                if sidebar::icon(ui, "✏").on_hover_text("Rename attachment").clicked() {
+                    rename = Some(a.name.clone());
+                }
+                if sidebar::icon(ui, "🗑").on_hover_text("Move attachment to trash").clicked() {
+                    delete = Some(a.name.clone());
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(egui::RichText::new(size_text(a.size)).weak());
                     if ui.add(egui::Button::selectable(false, &a.name).truncate()).on_hover_text("Copy its link").clicked() {
@@ -65,6 +110,87 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
     });
     if let Some(name) = copy {
         app.copy_link(&name, &ctx);
+    }
+    if let Some(name) = open {
+        app.open_attachment(&name);
+    }
+    if let Some(old) = rename {
+        app.attachment_dialog = Some(RenameDialog { name: old.clone(), old, error: None, focus: true });
+    }
+    if delete.is_some() {
+        app.attachment_delete = delete;
+    }
+}
+
+/// The rename dialog and the delete question.
+pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
+    show_delete(app, ctx);
+    let Some(d) = &mut app.attachment_dialog else { return };
+    let (mut rename, mut cancel) = (false, false);
+    egui::Modal::new(egui::Id::unique("attachment-rename")).show(ctx, |ui| {
+        ui.set_width(420.0);
+        ui.heading("Rename attachment");
+        ui.horizontal(|ui| {
+            let label = ui.label("Name:");
+            let resp = ui.add(egui::TextEdit::singleline(&mut d.name).desired_width(f32::INFINITY)).labelled_by(label.id);
+            if std::mem::take(&mut d.focus) {
+                resp.request_focus();
+            }
+            rename = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        });
+        ui.label(egui::RichText::new("Links to the old name in notes are not changed.").weak());
+        if let Some(e) = &d.error {
+            ui.colored_label(ui.visuals().error_fg_color, e);
+        }
+        ui.horizontal(|ui| {
+            rename |= ui.button("Rename").clicked();
+            cancel = ui.button("Cancel").clicked();
+        });
+    });
+    if rename {
+        let old = d.old.clone();
+        match attachments::rename(app.store.dir(), &old, &d.name) {
+            Ok(new) => {
+                app.attachment_dialog = None;
+                if new != old {
+                    app.status = Some(format!("Renamed {old} to {new}"));
+                    app.commit_attachment_renamed(&old, &new);
+                }
+                app.reload_attachments();
+            }
+            Err(e) => {
+                d.error = Some(e.to_string());
+                // Back to the name, so it can be fixed at once.
+                d.focus = true;
+            }
+        }
+    } else if cancel {
+        app.attachment_dialog = None;
+    }
+}
+
+fn show_delete(app: &mut SyspadApp, ctx: &egui::Context) {
+    let Some(name) = app.attachment_delete.clone() else { return };
+    let (mut yes, mut no) = (false, false);
+    egui::Modal::new(egui::Id::unique("attachment-delete")).show(ctx, |ui| {
+        ui.label(format!("Move attachment {name} to the trash? You can restore it from .trash in the notes folder."));
+        ui.horizontal(|ui| {
+            yes = ui.button("Move to trash").clicked();
+            no = ui.button("Cancel").clicked();
+        });
+    });
+    if yes {
+        app.status = Some(match app.store.trash(&attachments::path(app.store.dir(), &name)) {
+            Ok(_) => {
+                app.commit_attachment_deleted(&name);
+                format!("Moved attachment {name} to the trash")
+            }
+            Err(e) => format!("Can't move attachment {name} to the trash: {e}"),
+        });
+        app.reload_attachments();
+    }
+    if yes || no {
+        app.attachment_delete = None;
     }
 }
 

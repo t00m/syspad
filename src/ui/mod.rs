@@ -92,6 +92,12 @@ pub struct SyspadApp {
     templates: Vec<String>,
     /// Files in the attachments folder.
     attachments: Vec<crate::attachments::Attachment>,
+    /// Attachment open in the rename dialog, and the one to confirm a delete for.
+    attachment_dialog: Option<attachments::RenameDialog>,
+    attachment_delete: Option<String>,
+    /// Opens files with the system's program, and the answers still to come.
+    open_file: attachments::Opener,
+    opening: Vec<(String, std::sync::mpsc::Receiver<Result<(), String>>)>,
     /// The notes folder did not exist when it was opened: the first save creates it.
     folder_missing: bool,
     /// Template open in its dialog, and the one to confirm a delete for.
@@ -177,6 +183,10 @@ impl SyspadApp {
             find: find::Find::default(),
             templates: Vec::new(),
             attachments: Vec::new(),
+            attachment_dialog: None,
+            attachment_delete: None,
+            open_file: Box::new(crate::opener::open),
+            opening: Vec::new(),
             folder_missing,
             template: None,
             template_delete: None,
@@ -691,6 +701,8 @@ impl eframe::App for SyspadApp {
             || self.files.is_some()
             || self.template.is_some()
             || self.template_delete.is_some()
+            || self.attachment_dialog.is_some()
+            || self.attachment_delete.is_some()
             || !self.import_reports.is_empty()
             || self.file_types_result.is_some()
             || self.command.is_some()
@@ -731,12 +743,14 @@ impl eframe::App for SyspadApp {
         settings::show(self, &ctx);
         files::show(self, &ctx);
         templates::show(self, &ctx);
+        attachments::show(self, &ctx);
         import::show(self, &ctx);
         import::show_file_types(self, &ctx);
         command::show(self, &ctx);
         sync::show(self, &ctx);
         sync::show_secret(self, &ctx);
         self.poll_import(&ctx);
+        self.poll_opening();
         self.poll_sync(&ctx);
         self.poll_messages(&ctx);
         self.watch_folder(&ctx);

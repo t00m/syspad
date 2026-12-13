@@ -151,6 +151,19 @@ impl SyspadApp {
         self.commit_paths(vec![rel], message);
     }
 
+    /// Commits an attachment renamed from `old` to `new`.
+    pub(super) fn commit_attachment_renamed(&mut self, old: &str, new: &str) {
+        let path = |n: &str| self.rel(&crate::attachments::path(self.store.dir(), n));
+        let message = crate::git::rename_message(old, new);
+        self.commit_paths(vec![path(old), path(new)], message);
+    }
+
+    /// Commits an attachment moved to the trash.
+    pub(super) fn commit_attachment_deleted(&mut self, name: &str) {
+        let rel = self.rel(&crate::attachments::path(self.store.dir(), name));
+        self.commit_paths(vec![rel], crate::git::delete_message(name));
+    }
+
     /// Commits notes saved by an import.
     pub(super) fn commit_imported(&mut self, notes: &[crate::store::NoteMeta]) {
         for meta in notes {

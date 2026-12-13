@@ -3858,3 +3858,89 @@ fn click_copies_the_link() {
     h.run();
     assert_eq!(status(&h), "Copied [nginx.conf](.attachments/nginx.conf)");
 }
+
+type Opened = std::sync::Arc<std::sync::Mutex<Vec<std::path::PathBuf>>>;
+
+/// Replaces the system opener: records the paths and answers with `result`.
+fn fake_opener(app: &mut SyspadApp, result: Result<(), String>) -> Opened {
+    let opened = Opened::default();
+    let seen = opened.clone();
+    app.open_file = Box::new(move |path| {
+        seen.lock().unwrap().push(path.to_path_buf());
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(result.clone()).unwrap();
+        rx
+    });
+    opened
+}
+
+#[test]
+fn open_button_opens_the_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "nginx.conf", b"x");
+    let mut h = harness(tmp.path());
+    let opened = fake_opener(h.state_mut(), Ok(()));
+    attachments_view(&mut h);
+    h.get_by_label("↗").click();
+    h.run();
+    assert_eq!(*opened.lock().unwrap(), [tmp.path().join(".attachments/nginx.conf")]);
+    assert_eq!(status(&h), "");
+}
+
+#[test]
+fn failed_open_is_shown() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "nginx.conf", b"x");
+    let mut h = harness(tmp.path());
+    fake_opener(h.state_mut(), Err("no application".into()));
+    attachments_view(&mut h);
+    h.get_by_label("↗").click();
+    h.run();
+    assert_eq!(status(&h), "Can't open nginx.conf: no application");
+}
+
+/// Clicks ✏ on the first row and types a new name in place of the old one.
+fn rename_first(h: &mut Harness<'_, SyspadApp>, name: &str) {
+    h.get_all_by_label("✏").next().unwrap().click();
+    h.run();
+    press(h, Modifiers::COMMAND, Key::A);
+    type_text(h, name);
+    h.get_by_label("Rename").click();
+    h.run();
+}
+
+#[test]
+fn rename_attachment_errors_are_shown() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "a.txt", b"a");
+    attach(tmp.path(), "b.txt", b"b");
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    rename_first(&mut h, "b.txt");
+    h.get_by_label("There is already an attachment called b.txt");
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    type_text(&mut h, "c.txt");
+    h.get_by_label("Rename").click();
+    h.run();
+    assert!(h.state().attachment_dialog.is_none());
+    let names: Vec<_> = h.state().attachments.iter().map(|a| a.name.clone()).collect();
+    assert_eq!(names, ["b.txt", "c.txt"]);
+    assert_eq!(status(&h), "Renamed a.txt to c.txt");
+}
+
+#[test]
+fn delete_attachment_moves_it_to_trash() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "a.txt", b"new");
+    fs::create_dir_all(tmp.path().join(".trash")).unwrap();
+    fs::write(tmp.path().join(".trash/a.txt"), "old").unwrap();
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    h.get_by_label("🗑").click();
+    h.run();
+    h.get_by_label("Move to trash").click();
+    h.run();
+    assert!(h.state().attachments.is_empty());
+    assert_eq!(read(tmp.path(), ".trash/a (2).txt"), "new");
+    assert_eq!(status(&h), "Moved attachment a.txt to the trash");
+}
