@@ -18,5 +18,7 @@ pub mod instance;
 pub mod redact;
 pub mod run;
 pub mod git;
+pub mod metadata;
+pub mod dictionary;
 #[cfg(windows)]
 pub mod register;

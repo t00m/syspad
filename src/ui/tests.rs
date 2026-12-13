@@ -3544,8 +3544,142 @@ fn help_names_what_the_window_shows() {
         "☰ > Restore…",
         "☰ > Notes folder…",
         "☰ > Import files…",
+        "## Note's metadata",
+        "**Add metadata**",
+        "**Fix all**",
+        "Ctrl+M",
+        ".syspad-metadata.json",
     ] {
         assert!(help.contains(text), "help lacks {text}");
     }
     assert!(!help.contains('\u{2014}'), "help has an em dash");
+}
+
+// Note's metadata editor.
+
+const META_NOTE: &str = "---\nAuthor: Tomás Vírseda\nCategory: Procedure\nDate: 2026-12-01\nDocType: How-to guide\nPriority: Normal\n\
+Product: RHEL\nScope: Unix Administration\nStatus: Released\nSummary: Update the kernel of a RHEL 9 host and check that it boots on the new one.\n\
+Tag: patching\nTopic: Upgrade\nWorkType: Knowledge\n---\n\n# Update the kernel\n";
+
+/// A notes folder with one note with metadata, the editor open, and a second note open in it.
+fn metadata_harness(tmp: &Path, second: &str) -> Harness<'static, SyspadApp> {
+    fs::write(tmp.join("20261201_090000-infra.md"), META_NOTE).unwrap();
+    fs::write(tmp.join("20261212_150000-infra.md"), second).unwrap();
+    fs::write(crate::settings::path(tmp), "metadata = true\noutline = false\n").unwrap();
+    let mut h = harness(tmp);
+    open_note(&mut h, "Disk full");
+    h
+}
+
+fn field<'a>(h: &'a Harness<'_, SyspadApp>, name: &'a str) -> egui_kittest::Node<'a> {
+    h.get_by_role_and_label(eframe::egui::accesskit::Role::TextInput, name)
+}
+
+fn click_popup_item(h: &mut Harness<'_, SyspadApp>, label: &str) {
+    let at = h.get_by_label(label).rect().center();
+    h.hover_at(at);
+    h.run();
+    h.drag_at(at);
+    h.run();
+    h.drop_at(at);
+    h.run();
+}
+
+#[test]
+fn metadata_suggestion_is_picked_with_the_mouse() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = metadata_harness(tmp.path(), "---\nCategory: Note\nProduct:\n---\n\n# Disk full\n");
+    field(&h, "Product").click();
+    h.run();
+    type_text(&mut h, "rh");
+    click_popup_item(&mut h, "RHEL");
+    assert!(h.state().session.text.contains("\nProduct: RHEL\n"), "{}", h.state().session.text);
+}
+
+#[test]
+fn ctrl_m_opens_the_metadata_editor_and_remembers_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    assert!(h.query_by_label(super::metadata::TITLE).is_none());
+    press(&mut h, Modifiers::COMMAND, Key::M);
+    h.get_by_label(super::metadata::TITLE);
+    h.get_by_label("This note has no metadata.");
+    assert!(conf(tmp.path()).contains("metadata = true"));
+    h.get_by_label(super::metadata::BUTTON).click();
+    h.run();
+    assert!(!h.state().settings.metadata);
+}
+
+#[test]
+fn add_metadata_uses_the_author_of_other_notes() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_090000-infra.md"), META_NOTE).unwrap();
+    fs::write(crate::settings::path(tmp.path()), "metadata = true\n").unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "# Restart the web servers\n");
+    h.get_by_label("Kind of note:");
+    h.get_by_label("Add metadata").click();
+    h.run();
+    let text = h.state().session.text.clone();
+    assert!(text.starts_with("---\nAuthor: Tomás Vírseda\nCategory: Procedure\n"), "{text}");
+    assert!(text.ends_with("---\n\n# Restart the web servers\n"), "{text}");
+    // The fields show, and the checks say what is left.
+    field(&h, "Author");
+    h.get_by_label("Product is empty");
+}
+
+#[test]
+fn fix_all_and_single_fixes_change_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = metadata_harness(tmp.path(), "---\nVersion: 2\nCategory: Note\nWorkType: Knowledge\n---\n\n# Disk full\n");
+    // The cross of the field and the fix of the check both remove it.
+    h.get_all_by_label("Remove Version").last().unwrap().click();
+    h.run();
+    assert!(!h.state().session.text.contains("Version"));
+    assert!(h.state().session.is_dirty());
+    h.get_by_label("Fix all").click();
+    h.run();
+    let text = h.state().session.text.clone();
+    assert!(text.contains("\nDocType: Explanation\n") && text.contains("\nStatus: Draft\n"), "{text}");
+    // Saving puts the new values in the dictionary.
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    let dict = crate::dictionary::Dictionary::load(tmp.path());
+    assert_eq!(dict.notes, 2);
+    assert_eq!(dict.properties["DocType"].values["Explanation"], 1);
+}
+
+#[test]
+fn a_changed_field_writes_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = metadata_harness(tmp.path(), "---\nCategory: Note\nWorkType: Knowledge\n---\n\n# Disk full\n");
+    field(&h, "Summary").click();
+    h.run();
+    type_text(&mut h, "Backups: why the disk filled up.");
+    assert!(h.state().session.text.contains("\nSummary: \"Backups: why the disk filled up.\"\n"), "{}", h.state().session.text);
+    field(&h, "Add property:").click();
+    h.run();
+    type_text(&mut h, "SID");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(h.state().session.text.contains("\nSID:\n"), "{}", h.state().session.text);
+    h.get_by_label("Remove SID").click();
+    h.run();
+    assert!(!h.state().session.text.contains("SID"));
+}
+
+#[test]
+fn notes_are_filtered_by_metadata() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = metadata_harness(tmp.path(), "---\nProduct: SAP S/4HANA\n---\n\n# Disk full\n");
+    h.get_by_label("2 notes");
+    h.get_by_role_and_label(Role::ComboBox, "Metadata:").click();
+    h.run();
+    h.get_by_label("Product (2)").click();
+    h.run();
+    assert_eq!(h.state().sidebar.meta_key.as_deref(), Some("Product"));
+    h.get_by_role_and_label(Role::ComboBox, "is").click();
+    h.run();
+    h.get_by_label("RHEL (1)").click();
+    h.run();
+    h.get_by_label("1 note");
+    assert_eq!(h.state().sidebar.meta_value.as_deref(), Some("RHEL"));
 }

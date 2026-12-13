@@ -39,6 +39,8 @@ pub struct Settings {
     pub font_family: Option<String>,
     /// The outline of headings shows at the right of the note.
     pub outline: bool,
+    /// The Note's metadata editor shows at the right of the note.
+    pub metadata: bool,
     /// The notes folder is synced with its git upstream.
     pub git_sync: bool,
     pub git_sync_interval: u32,
@@ -52,6 +54,7 @@ impl Default for Settings {
             font_size: DEFAULT_SIZE,
             font_family: None,
             outline: true,
+            metadata: false,
             git_sync: false,
             git_sync_interval: DEFAULT_SYNC_MINUTES,
             git_timeout: DEFAULT_GIT_TIMEOUT,
@@ -77,6 +80,7 @@ impl Settings {
                 }
                 "font_family" => s.font_family = (!value.is_empty()).then(|| value.to_string()),
                 "outline" => s.outline = value != "false",
+                "metadata" => s.metadata = value == "true",
                 // Only an explicit true turns sync on: it sends notes to a server.
                 "git_sync" => s.git_sync = value == "true",
                 "git_sync_interval" => s.git_sync_interval = in_range(value, SYNC_MINUTES, DEFAULT_SYNC_MINUTES),
@@ -100,9 +104,10 @@ impl Settings {
         }
         let family = self.font_family.as_deref().unwrap_or("");
         let text = format!(
-            "font_size = {}\nfont_family = {family}\noutline = {}\ntheme = {}\ngit_sync = {}\ngit_sync_interval = {}\ngit_timeout = {}\n",
+            "font_size = {}\nfont_family = {family}\noutline = {}\nmetadata = {}\ntheme = {}\ngit_sync = {}\ngit_sync_interval = {}\ngit_timeout = {}\n",
             self.font_size,
             self.outline,
+            self.metadata,
             self.theme.name(),
             self.git_sync,
             self.git_sync_interval,
@@ -161,10 +166,19 @@ mod tests {
     }
 
     #[test]
+    fn metadata_editor_is_closed_unless_opened() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = path(tmp.path());
+        assert!(!Settings::load(&file).metadata);
+        std::fs::write(&file, "metadata = true\n").unwrap();
+        assert!(Settings::load(&file).metadata);
+    }
+
+    #[test]
     fn save_then_load_round_trips() {
         let tmp = tempfile::tempdir().unwrap();
         let file = path(&tmp.path().join("notes"));
-        let s = Settings { font_size: 17.0, font_family: Some("DejaVu Sans Mono".into()), outline: false, ..Settings::default() };
+        let s = Settings { font_size: 17.0, font_family: Some("DejaVu Sans Mono".into()), outline: false, metadata: true, ..Settings::default() };
         s.save(&file).unwrap();
         assert_eq!(Settings::load(&file), s);
     }

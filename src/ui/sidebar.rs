@@ -25,6 +25,9 @@ pub(super) struct SidebarState {
     pub query: String,
     pub project: Option<String>,
     pub period: Period,
+    /// Filter on the metadata: a property, and one of its values.
+    pub meta_key: Option<String>,
+    pub meta_value: Option<String>,
     pub focus_search: bool,
     pub cache: SearchCache,
     pub selection: Selection,
@@ -45,6 +48,8 @@ impl Default for SidebarState {
             query: String::new(),
             project: None,
             period: Period::All,
+            meta_key: None,
+            meta_value: None,
             focus_search: false,
             cache: SearchCache::default(),
             selection: Selection::default(),
@@ -249,11 +254,54 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     if matches!(s.period, Period::Month(..) | Period::Week(..) | Period::Day(_)) {
         calendar(ui, &app.notes, s.project.as_deref(), &mut s.period);
     }
+    if app.dictionary.notes > 0 {
+        metadata_filter(ui, &app.dictionary, s);
+    }
     ui.separator();
-    let found = s.cache.rows(&app.index, app.index_gen, &s.query, s.project.as_deref(), s.period);
+    let property = s.meta_key.as_deref().zip(s.meta_value.as_deref());
+    let found = s.cache.rows(&app.index, app.index_gen, &s.query, s.project.as_deref(), s.period, property);
     note_count(ui, found.len());
     let rows: Vec<_> = found.iter().map(|(m, line)| (m, line.as_str())).collect();
     note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open)
+}
+
+/// Notes whose metadata gives a value to a property: the property, then one of its values.
+fn metadata_filter(ui: &mut egui::Ui, d: &crate::dictionary::Dictionary, s: &mut SidebarState) {
+    ui.horizontal_wrapped(|ui| {
+        let label = ui.label("Metadata:").on_hover_text("Show the notes whose metadata has this value");
+        let before = s.meta_key.clone();
+        egui::ComboBox::from_id_salt("metadata-key-filter")
+            .width(PROJECT_WIDTH)
+            .selected_text(s.meta_key.clone().unwrap_or_else(|| "All".into()))
+            .truncate()
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut s.meta_key, None, "All");
+                // Free text and dates make poor filters; the Period filter has the dates.
+                for (key, p) in d.properties.iter().filter(|(k, _)| !matches!(k.as_str(), "Summary" | "Date")) {
+                    ui.selectable_value(&mut s.meta_key, Some(key.clone()), format!("{key} ({})", p.notes));
+                }
+            })
+            .response
+            .labelled_by(label.id);
+        if s.meta_key != before {
+            s.meta_value = None;
+        }
+        let Some(p) = s.meta_key.as_ref().and_then(|k| d.properties.get(k)) else { return };
+        let mut values: Vec<(&String, &usize)> = p.values.iter().collect();
+        values.sort_by(|a, b| b.1.cmp(a.1).then(a.0.to_lowercase().cmp(&b.0.to_lowercase())));
+        let is = ui.label("is");
+        egui::ComboBox::from_id_salt("metadata-value-filter")
+            .width(PROJECT_WIDTH)
+            .selected_text(s.meta_value.clone().unwrap_or_else(|| "(choose)".into()))
+            .truncate()
+            .show_ui(ui, |ui| {
+                for (v, n) in values {
+                    ui.selectable_value(&mut s.meta_value, Some(v.clone()), format!("{v} ({n})"));
+                }
+            })
+            .response
+            .labelled_by(is.id);
+    });
 }
 
 /// Bookmarked notes, newest first.

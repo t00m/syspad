@@ -7,6 +7,7 @@ mod files;
 mod find;
 mod help;
 mod import;
+mod metadata;
 mod preview;
 mod settings;
 mod sidebar;
@@ -49,6 +50,9 @@ pub struct SyspadApp {
     pending_delete: Vec<NoteMeta>,
     index: SearchIndex,
     index_gen: u64,
+    /// Values used in the metadata of the notes, kept in step with the index.
+    dictionary: crate::dictionary::Dictionary,
+    meta_panel: metadata::Panel,
     show_about: bool,
     help: help::HelpState,
     /// The settings window is open.
@@ -142,6 +146,8 @@ impl SyspadApp {
             pending_delete: Vec::new(),
             index: SearchIndex::default(),
             index_gen: 0,
+            dictionary: Default::default(),
+            meta_panel: Default::default(),
             show_about: false,
             help: help::HelpState::default(),
             show_settings: false,
@@ -286,6 +292,11 @@ impl SyspadApp {
     fn lists_changed(&mut self) {
         self.projects = project_counts(&self.notes);
         self.index_gen += 1;
+        self.dictionary = self.index.dictionary();
+        if let Err(e) = self.dictionary.save(self.store.dir()) {
+            self.status = Some(format!("Can't write {}: {e}", crate::dictionary::FILE_NAME));
+        }
+        metadata::forget_missing(self);
         // Forget filters that point to a project with no notes left.
         let known = |p: &String| self.projects.iter().any(|c| &c.name == p);
         if self.sidebar.project.as_ref().is_some_and(|p| !known(p)) {
@@ -584,6 +595,9 @@ impl SyspadApp {
         });
         if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::R)) {
             self.open_command();
+        }
+        if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::M)) {
+            metadata::toggle(self);
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1)) {
             self.help.open = true;

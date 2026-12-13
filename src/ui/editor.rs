@@ -72,12 +72,17 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             if ui.toggle_value(&mut app.settings.outline, OUTLINE).on_hover_text("Outline: headings of the note").changed() {
                 app.save_settings();
             }
+            let open = app.settings.metadata;
+            if ui.selectable_label(open, super::metadata::BUTTON).on_hover_text("Note's metadata editor (Ctrl+M)").clicked() {
+                super::metadata::toggle(app);
+            }
             let used = start - ui.cursor().right();
             ui.data_mut(|d| d.insert_temp(right_id, used));
         });
     });
     ui.separator();
     super::find::show(app, ui);
+    super::metadata::show(app, ui);
     outline(app, ui);
     // Font size and family apply to this area only.
     if ui.ctx().cumulative_pass_nr() > app.fonts_pass && app.style_ready {

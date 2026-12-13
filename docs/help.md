@@ -54,6 +54,7 @@ Hover an icon to see its name and shortcut.
 | 🗊 | Paste at the cursor |
 | 🔍 | Find in this note (Ctrl+G) |
 | ▶ | Run a command and insert its output (Ctrl+R) |
+| Metadata | Note's metadata editor (Ctrl+M) |
 | TOC | Show or hide the headings of the note at the right |
 | Aa | Text size, theme and font |
 | ? | This help (F1) |
@@ -68,6 +69,25 @@ Ctrl+P shows the note as Markdown.
 - Each code block has a **Copy** button. In a `console` block it copies only the commands, without the prompt and the output.
 - Text copied from the preview goes to the clipboard as Markdown.
 - Tables show as a grid. A wide table scrolls sideways.
+
+## Note's metadata
+
+A note can start with metadata: lines such as `Author: Tomás Vírseda` between two `---` lines, at the very top. syspad follows the rules of KB4IT for them, so the notes can be published as a KB4IT site.
+
+**Metadata** in the top bar, or Ctrl+M, opens the **Note's metadata editor** at the right of the note.
+
+- For a note without metadata, choose the kind of note and click **Add metadata**. The kinds are Procedure, Note, Post, Report, Change, Incident, Task and Meeting. syspad adds the properties KB4IT needs, with the defaults of that kind and the author your other notes have.
+- Each property has a field. The ones every note needs are always there. An empty one has an orange name.
+- Category, WorkType, DocType, Status and Priority take a value from a list. A new Category sets the WorkType that goes with it, and the other way round.
+- The other fields suggest values while you type: first the ones your other notes use, then the ones KB4IT lists. Separate several values with commas.
+- **Now** puts today's date in Date. **Add property** adds another one, such as OS, SID or Environment. ✖ removes it.
+- A change in the editor changes the text of the note. Ctrl+S saves it, and Ctrl+Z in the text takes it back.
+
+**Checks** lists the rules the metadata breaks. The button next to a rule fixes it, and **Fix all** applies every fix. syspad has no AI: it fixes what a program can decide, such as the order of the properties, a misspelled name, a tag that repeats another property or an old `Category: Change`. A missing Product, Scope or Topic is up to you. A **Tip** is advice, not a rule.
+
+syspad keeps the values your notes use in `.syspad-metadata.json` in the notes folder, and updates it each time it reads or saves notes. It is made from the notes, so git sync leaves it out.
+
+The preview shows the metadata closed, as **Note's metadata**, above the note.
 
 ## Find in a note
 
@@ -85,6 +105,7 @@ In **Notes**:
 
 - **Search** finds notes that contain all the words, in the text, the project or the filename. Put a phrase in quotes to match it exactly. Case and accents don't matter. Ctrl+F jumps to the search field.
 - **Project** shows one project, with its number of notes.
+- **Metadata** shows the notes whose metadata gives a value to a property, such as Product is RHEL. It is there once a note has metadata.
 - **Period** shows a year, month, week or day. `<` and `>` step to the previous or next one; a calendar shows for month, week and day.
 
 The ••• button or a right click on a note opens its actions: **Open**, **Edit**, **Duplicate**, **Bookmark**, **Export…** and **Move to trash**.
@@ -185,7 +206,7 @@ In a terminal, `git ls-remote ADDRESS` must work without questions. If Connect f
 - A sync pulls the changes of the server, then pushes yours. It runs when syspad starts, every few minutes (5 by default), and when you click **Sync now** in the sync window.
 - Before each commit, syspad looks for secrets. If a note may hold one, it asks: **Redact and commit**, **Commit anyway** or **Keep local**.
 - syspad never force-pushes, deletes branches or changes a remote you set up.
-- Per-computer files stay out of git: `.syspad.conf` and the `.trash` folder.
+- Per-computer files stay out of git: `.syspad.conf`, `.syspad-metadata.json` and the `.trash` folder.
 
 ### The status bar
 
@@ -258,6 +279,7 @@ If a window is already open on the same notes folder, a new start hands its work
 | Ctrl+F | Search notes |
 | Ctrl+G | Find in this note |
 | Ctrl+R | Run a command |
+| Ctrl+M | Note's metadata editor |
 | F3, Shift+F3 | Next or previous match |
 | Esc | Close the find bar, or clear the selection |
 | F5 | Rescan the notes folder |

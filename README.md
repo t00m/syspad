@@ -195,6 +195,7 @@ The left panel starts with the ☰ menu (backup, restore, notes folder, import, 
   - Several words find notes that contain all of them, anywhere. Put a phrase in quotes to match it exactly: `"disk full"`.
   - The note text, its project and its filename are searched. Each result shows the first line that matches. Click it to open the note at that line.
 - **Project**: All, or one project. The list shows how many notes each project has.
+- **Metadata**: notes whose metadata gives a value to a property, such as Product is RHEL. Pick the property, then the value; each shows how many notes use it. The filter shows once a note has metadata.
 - **Period**, next to Project: All, Year, Month, Week (Monday to Sunday) or Day. Use `<` and `>` to step to the previous or next period. For Month, Week and Day a calendar shows; days with notes are underlined, and a click shows that day (or its week, in week view).
 
 **Bookmarks** lists the notes you bookmarked, newest first. They have a ★ in every list.
@@ -306,7 +307,7 @@ With sync on:
 
 When sync is turned on, syspad adds these lines if they are missing, keeps yours, and commits the files as `syspad: set up sync`:
 
-- `.gitignore`: `.syspad.conf` and `.trash/`
+- `.gitignore`: `.syspad.conf`, `.trash/` and `.syspad-metadata.json`
 - `.gitattributes`: `.bookmarks merge=union` (bookmarks of two machines merge) and `*.md text eol=lf`
 
 Conflicts:
@@ -349,11 +350,12 @@ All actions fit on one line. Hover an icon to see its name and shortcut.
 - 🗊 pastes the clipboard at the cursor.
 - 🔍 finds text in the note (Ctrl+G).
 - ▶ runs a command and inserts its output (Ctrl+R). See [Run a command](#run-a-command).
+- **Metadata** opens the Note's metadata editor at the right of the note (Ctrl+M). See [Note's metadata](#notes-metadata).
 - **TOC** shows or hides the list of headings at the right of the note. Click a heading to go to it, in the editor or the preview. Drag the panel edge to make it wider, or to close it.
 - **Aa** opens a menu with **A-** and **A+** for the text size, the theme, and a list of all fonts installed on your computer for the editor and preview. **Theme** is **System** (light or dark, as your system), **Light** or **Dark**. **Default font** goes back to the built-in fonts.
 - **?** opens the help (F1).
 
-Text size, theme, font and whether the TOC shows are saved in `notes/.syspad.conf` and used the next time syspad starts.
+Text size, theme, font and whether the TOC and the metadata editor show are saved in `notes/.syspad.conf` and used the next time syspad starts.
 
 **☰ > Settings…** shows all the options of `notes/.syspad.conf` in one window: text size, font, theme, TOC, the git sync interval and the git timeout. A change is saved and used at once. **Restore defaults** resets them all, but leaves sync on or off as it is. Sync itself is turned on or off in **☰ > Sync with git…**.
 
@@ -384,6 +386,54 @@ Each code block has a **Copy** button in its top right corner. It copies the cod
 
 Tables show as a grid with a bold header row. A table wider than the preview scrolls sideways. Column alignment (`:---:`) is not shown.
 
+## Note's metadata
+
+A note can start with metadata, also called YAML front matter: `Key: value` lines between two `---` lines at the very top. syspad follows the rules of the kb4itdoc skill of [KB4IT](https://github.com/t00m/KB4IT/), so a notes folder can be published as a KB4IT site.
+
+```markdown
+---
+Author: Tomás Vírseda
+Category: Procedure
+Date: 2026-12-13
+DocType: How-to guide
+Priority: Normal
+Product: RHEL
+Scope: Unix Administration
+Status: Draft
+Summary: Update the kernel of a RHEL 9 host and check that it boots on the new one.
+Tag: patching
+Topic: Upgrade
+WorkType: Knowledge
+---
+
+# Update the kernel
+```
+
+**Metadata** in the editor top bar, or Ctrl+M, opens the **Note's metadata editor** at the right of the note:
+
+- **Add metadata**: for a note without metadata. Choose the kind of note first: Procedure, Note, Post or Report for knowledge, Change, Incident, Task or Meeting for records. syspad adds the properties every KB4IT document needs, with the Category, WorkType, DocType, Status and Priority of that kind, today's date, and the author most of your notes have.
+- **Fields**: the mandatory properties (Author, Category, Date, DocType, Product, Scope, Status, Summary, Tag, Topic and WorkType) are always shown, the empty ones with an orange name. Category, WorkType, DocType, Status and Priority take a value from their list; a new Category sets the WorkType that goes with it, and the other way round. Other fields suggest values while you type: first those your other notes use, most used first, then those KB4IT lists. Several values go on one line, separated by commas.
+- **Add property** adds a property such as OS, SID, Environment or Server, with suggestions; ✖ removes one. **Now** sets Date to today.
+- **Checks** lists what breaks the rules, each with a fix when a program can make one, and **Fix all**.
+
+The editor and the note text stay in step: a field writes its line in the note, and a line you type in the note shows in its field. Lines syspad doesn't understand, such as a YAML list, are kept as they are. Nothing is saved until Ctrl+S, and Ctrl+Z in the text takes a change back.
+
+syspad has no AI, so it checks only what a program can check:
+
+- Every mandatory property is there and has a value. Date, WorkType, Category, DocType and Status get a value from the kind when one follows from it.
+- Category, WorkType, DocType, Status and Priority hold a known value, one only. `draft` becomes `Draft`, `Done` becomes `Completed`, and the old `Category: Change` becomes `Category: Record` with `WorkType: Change`.
+- Category and WorkType go together, and records use `DocType: Reference`. Procedure, Change, Incident and Task have a Priority (a tip).
+- Property names: no duplicates (KB4IT keeps the last), a capital first letter, singular (`Tags` becomes `Tag`), no spaces, no `Version`, no `Title` (it moves to the `# ` heading). The properties go in alphabetical order.
+- Values: Date is `YYYY-MM-DD`, `YYYY-MM-DD HH:MM` or `YYYY-MM-DD HH:MM:SS`. Summary is one line that ends with a period; it should have 10 to 25 words and not repeat the title (tips). No em dash and no placeholder such as `TBD` or `N/A`.
+- A value goes in one property only. Tags are lowercase, and a tag that is the value of another property is removed from Tag. A tag that looks like a product is a tip. A database engine in Product moves to Database, and OS holds only Linux, Windows or Unix.
+- The note starts with a `# ` title, with one blank line after the metadata.
+
+What needs judgement stays with you: the Product, Scope and Topic of the note, its Summary, and which property a value belongs to when it is in two.
+
+syspad keeps the values your notes use in `.syspad-metadata.json` in the notes folder: for each property, how many notes have it and how many use each value. It is written each time syspad reads or saves notes, and only when it changed. It is made from the notes, so a lost file costs nothing, and git sync leaves it out with a line in `.gitignore`.
+
+The preview shows the metadata closed, as **Note's metadata**, above the note.
+
 ## Shortcuts
 
 | Key | Action |
@@ -398,6 +448,7 @@ Tables show as a grid with a bold header row. A table wider than the preview scr
 | Ctrl+F | Search notes, with the old query selected |
 | Ctrl+G | Find in this note |
 | Ctrl+R | Run a command and insert its output |
+| Ctrl+M | Show or hide the Note's metadata editor |
 | F3, Shift+F3 | Next or previous match |
 | Ctrl+click, Shift+click | Select notes in the list |
 | Esc | Close the find bar, or clear the selection |

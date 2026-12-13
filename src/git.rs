@@ -309,8 +309,8 @@ impl Git {
     }
 }
 
-/// Lines syspad needs in `.gitignore`: per-machine settings and deleted notes stay home.
-pub const IGNORE: &[&str] = &[".syspad.conf", ".trash/"];
+/// Lines syspad needs in `.gitignore`: per-machine settings, deleted notes and the metadata dictionary stay home.
+pub const IGNORE: &[&str] = &[".syspad.conf", ".trash/", crate::dictionary::FILE_NAME];
 /// Lines syspad needs in `.gitattributes`: bookmarks of two machines merge, notes keep LF.
 pub const ATTRIBUTES: &[&str] = &[".bookmarks merge=union", "*.md text eol=lf"];
 
@@ -890,7 +890,7 @@ pub(crate) mod tests {
         std::fs::write(r.notes.join(".gitignore"), "*.bak").unwrap();
         std::fs::write(r.notes.join(".gitattributes"), "*.md text eol=lf\n").unwrap();
         git.setup().unwrap();
-        assert_eq!(std::fs::read_to_string(r.notes.join(".gitignore")).unwrap(), "*.bak\n.syspad.conf\n.trash/\n");
+        assert_eq!(std::fs::read_to_string(r.notes.join(".gitignore")).unwrap(), "*.bak\n.syspad.conf\n.trash/\n.syspad-metadata.json\n");
         assert_eq!(std::fs::read_to_string(r.notes.join(".gitattributes")).unwrap(), "*.md text eol=lf\n.bookmarks merge=union\n");
         let (subject, mut files) = last_commit(&git);
         files.sort();

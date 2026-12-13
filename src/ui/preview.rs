@@ -179,7 +179,7 @@ pub(super) fn show(
 /// Front matter: closed by default, so the note itself comes first. A find match inside opens it.
 fn properties(ui: &mut egui::Ui, pairs: &[(String, String)], tab: u64, found: bool) {
     let weak = ui.visuals().weak_text_color();
-    let title = egui::RichText::new(format!("Properties ({})", pairs.len())).small().color(weak);
+    let title = egui::RichText::new(format!("{} ({})", super::metadata::TITLE, pairs.len())).small().color(weak);
     egui::CollapsingHeader::new(title)
         .id_salt(("properties", tab))
         .default_open(false)
@@ -266,9 +266,9 @@ mod tests {
             super::show(ui, &text, 1, None, None);
         });
         h.run();
-        assert!(h.query_by_label("Properties (2)").is_some());
+        assert!(h.query_by_label("Note's metadata (2)").is_some());
         assert!(!labels(&h).iter().any(|l| l.contains("Completed")), "{:?}", labels(&h));
-        h.get_by_label("Properties (2)").click();
+        h.get_by_label("Note's metadata (2)").click();
         h.run();
         assert!(labels(&h).iter().any(|l| l == "Completed"), "{:?}", labels(&h));
     }
