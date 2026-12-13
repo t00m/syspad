@@ -102,7 +102,7 @@ Ctrl+G or 🔍 opens the find bar.
 
 ## Browse notes
 
-The left panel has four views: **Notes**, **Bookmarks**, **Templates** and **Attachments**.
+The left panel has five views, shown as icons: 📝 **Notes**, 🔖 **Bookmarks**, 🗐 **Templates**, 📎 **Attachments** and 🖼 **Images**. Hover an icon to see its name.
 
 In **Notes**:
 
@@ -122,12 +122,12 @@ The list follows the notes folder: a note another program adds, renames or remov
 
 ## Templates
 
-A template is the text a new note can start with. Templates are `.md` files in the `.template` folder of the notes folder.
+A template is the text a new note can start with. Templates are `.md` files in the `resources/templates` folder of the notes folder.
 
 - In **Templates**, click a template to start a new note with its text.
 - **New template** creates one, ✏ edits it, 🗑 moves it to the trash.
 
-A notes folder without a `.template` folder gets the KB4IT templates: Change, Incident, Meeting, Note, Post, Procedure, Report and Task. Each starts with its Note's metadata. Change them or delete them as you like: syspad adds them only once. A folder that does not exist yet gets them with its first note. With sync on, syspad waits for the first sync: if the server already has templates, those are used. Otherwise it adds the defaults and commits them, and the next sync pushes them.
+A notes folder without a `resources/templates` folder gets the KB4IT templates: Change, Incident, Meeting, Note, Post, Procedure, Report and Task. Each starts with its Note's metadata. Change them or delete them as you like: syspad adds them only once. A folder that does not exist yet gets them with its first note. With sync on, syspad waits for the first sync: if the server already has templates, those are used. Otherwise it adds the defaults and commits them, and the next sync pushes them.
 
 A template can hold placeholders that the new note gets values for:
 
@@ -169,20 +169,23 @@ syspad can copy files into new notes. The files themselves are never changed.
 
 Each note starts with the file name and its full path, then its text. Code files go in a code block with their language. Binary files and files larger than 5 MB are not imported.
 
-## Attachments
+## Attachments and images
 
-An attachment is any file you keep with your notes, such as a config file, a screenshot or a PDF. Attachments are in the `.attachments` folder of the notes folder. A note links to them.
+An attachment is any file you keep with your notes, such as a config file or a PDF. Images are pictures: png, jpg, jpeg, gif, svg, webp and bmp. They live in the KB4IT folders of the notes folder: `resources/attachments` and `resources/images`. Templates are in `resources/templates`. A note links to them.
 
-- In **Attachments**, the search box filters by file name.
+- **Attachments** lists `resources/attachments`, **Images** lists `resources/images`. The search box filters by file name.
 - Click a file to copy its link, then paste it into a note.
 - ↗ opens the file with its program, ✏ renames it, 🗑 moves it to the trash.
-- **+ Add attachment** copies files in. You can also drop files on the window; outside the Attachments view syspad asks whether they are attachments or notes. Drops don't work in a native Wayland session.
+- **+ Add attachment** and **+ Add image** copy files in. The extension decides the folder: images to `resources/images`, other files to `resources/attachments`.
+- You can also drop files on the window; outside the Attachments and Images views syspad asks whether they are attachments or notes. Drops don't work in a native Wayland session.
 - A file can be at most 10 MB. A taken name gets ` (2)`.
-- In the preview, a click on an attachment link opens the file.
+- In the preview, a click on a link to an attachment or an image opens the file.
+
+A folder from syspad 1.5.0 or older, with `.template` and `.attachments`, moves to the new folders when syspad opens it. Links in notes follow. With sync on, this waits for the first sync and goes into one commit.
 
 ## Backup and restore
 
-- **☰ > Back up…** saves all notes, templates, attachments and bookmarks to a zip file.
+- **☰ > Back up…** saves all notes, templates, attachments, images and bookmarks to a zip file. A backup made by 1.5.0 restores into the new folders.
 - **☰ > Restore…** adds the notes of a backup zip or a folder. It never deletes or overwrites: a note with the same text is skipped, a note with other text is kept next to yours.
 
 ## Notes folder

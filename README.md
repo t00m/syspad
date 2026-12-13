@@ -187,7 +187,7 @@ Each new note opens in its own tab; the last one is active. Files that were not 
 
 ## Browse
 
-The left panel starts with the ☰ menu (backup, restore, notes folder, import, git sync, settings, help and about), then its four views.
+The left panel starts with the ☰ menu (backup, restore, notes folder, import, git sync, settings, help and about), then its five views. Each view is an icon: 📝 Notes, 🔖 Bookmarks, 🗐 Templates, 📎 Attachments and 🖼 Images. Hover an icon to see its name.
 
 **Notes** lists every note, newest first. Narrow it down with:
 
@@ -203,7 +203,7 @@ The left panel starts with the ☰ menu (backup, restore, notes folder, import, 
 
 **Templates** lists the texts a new note can start with. See below.
 
-**Attachments** lists the files you keep next to your notes. See [Attachments](#attachments).
+**Attachments** lists the files you keep next to your notes, and **Images** the pictures. See [Attachments and images](#attachments-and-images).
 
 Each row shows the time, the project in blue, then the title. Click a row to open the note in a tab. Change its project and save to rename the file.
 
@@ -234,15 +234,15 @@ One note is saved as a `.md` file, several notes as a zip file. Notes are export
 
 ## Templates
 
-A template is a `.md` file in the `.template` folder inside the notes folder. Its filename is its name.
+A template is a `.md` file in the `resources/templates` folder inside the notes folder. Its filename is its name.
 
 In the **Templates** view:
 
 - Click a template to start a new note with its text. Templates never change an existing note.
 - **New template** creates one. ✏ edits its name and text. 🗑 moves it to `.trash`.
-- Files you copy into `.template` show up after F5.
+- Files you copy into `resources/templates` show up after F5.
 
-A notes folder without a `.template` folder gets eight templates: Change, Incident, Meeting, Note, Post, Procedure, Report and Task. They are the techdoc skeletons of [KB4IT](https://github.com/t00m/KB4IT/), with the Note's metadata at the top, `{{user}}` as Author and `{{date}}` as Date. syspad adds them once, when it opens the folder. A folder that has a `.template` folder, even an empty one, keeps it as it is. A folder that does not exist yet gets them when the first save creates it. A git checkout gets them too. With sync on, syspad first waits for the first sync, so a server that already has templates wins. If none came, syspad adds the defaults and commits them as `syspad: add the default templates`, and the next sync pushes them.
+A notes folder without a `resources/templates` folder gets eight templates: Change, Incident, Meeting, Note, Post, Procedure, Report and Task. They are the techdoc skeletons of [KB4IT](https://github.com/t00m/KB4IT/), with the Note's metadata at the top, `{{user}}` as Author and `{{date}}` as Date. syspad adds them once, when it opens the folder. A folder that has a `resources/templates` folder, even an empty one, keeps it as it is. A folder that does not exist yet gets them when the first save creates it. A git checkout gets them too. With sync on, syspad first waits for the first sync, so a server that already has templates wins. If none came, syspad adds the defaults and commits them as `syspad: add the default templates`, and the next sync pushes them.
 
 A note from a template is a new note like any other: Ctrl+S saves it.
 
@@ -259,28 +259,49 @@ A template can hold placeholders. The new note gets their values; the template k
 
 Write them exactly like this, without spaces. Anything else in braces, such as an Ansible `{{ inventory_hostname }}`, stays as it is.
 
-## Attachments
+## Attachments and images
 
-An attachment is any file you keep with your notes: a config file, a screenshot, a PDF. Attachments are kept as they are in the `.attachments` folder of the notes folder. They are not tied to a note; a note links to them.
+An attachment is any file you keep with your notes: a config file, a PDF, a log. Images are pictures: png, jpg, jpeg, gif, svg, webp and bmp. Both are kept as they are, in the KB4IT layout of the notes folder:
 
-In the **Attachments** view:
+| Folder | Holds |
+|---|---|
+| `resources/templates` | templates |
+| `resources/attachments` | attachments |
+| `resources/images` | images |
+
+They are not tied to a note; a note links to them. The **Attachments** view lists `resources/attachments`, the **Images** view lists `resources/images`. Both work the same way:
 
 - The search box filters the list by file name. Case doesn't matter.
-- Click a file to copy its link, ready to paste into a note: `[nginx.conf](.attachments/nginx.conf)`. Images get `![...]`. A name with a space or a parenthesis gets `<...>` around its path, so the link still works. The status bar shows what was copied.
+- Click a file to copy its link, ready to paste into a note: `[nginx.conf](resources/attachments/nginx.conf)` or `![error.png](resources/images/error.png)`. A name with a space or a parenthesis gets `<...>` around its path, so the link still works. The status bar shows what was copied.
 - ↗ opens the file with the program your system uses for it (`xdg-open` on Linux, Explorer on Windows).
 - ✏ renames it. Links to the old name in notes are not changed.
 - 🗑 moves it to `.trash` after you confirm.
-- **+ Add attachment** copies one or more files in. The original files are not changed.
+- **+ Add attachment** and **+ Add image** copy one or more files in. The original files are not changed.
 
-You can also drop files on the window. On the Attachments view they are added at once. On another view syspad asks: **As attachments**, **As notes** (imported like **☰ > Import files…**) or **Cancel**. Dropping files needs X11, XWayland or Windows: a native Wayland session does not pass dropped files to syspad. **+ Add attachment** works everywhere.
+The extension decides where a file goes, whatever view you add it from: images to `resources/images`, any other file to `resources/attachments`.
+
+You can also drop files on the window. On the Attachments or Images view they are added at once. On another view syspad asks: **As attachments**, **As notes** (imported like **☰ > Import files…**) or **Cancel**. Dropping files needs X11, XWayland or Windows: a native Wayland session does not pass dropped files to syspad. The add buttons work everywhere.
 
 - A file larger than 10 MB is not added.
 - A name that is taken gets ` (2)`, ` (3)` and so on before its extension. Nothing is overwritten.
 - Files that can't be added are listed in a dialog, with the reason.
 
-In the preview, a click on a link to `.attachments/...` opens the file. If it is not there, the status bar shows `Attachment not found: <name>`.
+In the preview, a click on a link to `resources/attachments/...` or `resources/images/...` opens the file. If it is not there, the status bar shows `Attachment not found: <name>` or `Image not found: <name>`.
 
-Only the files directly in `.attachments` are listed. Hidden files and subfolders are left out.
+Only the files directly in each folder are listed. Hidden files and subfolders are left out.
+
+### Folders of syspad 1.5.0
+
+syspad 1.5.0 and older kept templates in `.template` and attachments in `.attachments`. When syspad opens such a folder, it moves them by itself:
+
+- Templates go to `resources/templates`. Attachments go to `resources/images` or `resources/attachments`, by extension.
+- Links in notes, `(.attachments/name)` and `(<.attachments/name>)`, are changed to the new path. Other text is not touched.
+- If the new folder has a file with the same name and the same content, the old copy is dropped. If the content differs, the old one gets ` (2)` and its links follow.
+- The old folders are removed once they are empty. Subfolders and hidden files stay where they are.
+- With sync on, the move waits for the first sync, then goes into one commit: `syspad: move templates and attachments to resources`.
+- A file that can't be moved stays where it was, and the status bar says why.
+
+Another computer that still runs 1.5.0 may make `.template` again. 1.5.1 moves it the next time it opens the folder.
 
 ## Find in a note
 
@@ -292,14 +313,14 @@ Ctrl+G or 🔍 opens the find bar. It also opens when you click a search result.
 
 ## Backup and restore
 
-**☰ > Back up…** saves all notes, templates, attachments and bookmarks to a zip file, as saved: unsaved changes are left out. The trash, the font settings and other files that are not `.md` are not included. On Linux, only you can read the file.
+**☰ > Back up…** saves all notes, templates, attachments, images and bookmarks to a zip file, as saved: unsaved changes are left out. Inside the zip they keep their folders, such as `resources/images/error.png`. The trash, the settings and other files are not included. A backup made by 1.5.0, with `.template/` and `.attachments/`, restores into the new folders. On Linux, only you can read the file.
 
 **☰ > Restore…** adds the notes from a backup zip, or from a folder with notes. It never deletes or overwrites anything:
 
 - A note you already have with the same text is skipped.
 - If the text differs, both are kept. The restored note gets the next free second in its timestamp.
 - An attachment that differs from yours is kept as `name (2).ext`; the same file is skipped.
-- Older syspad versions restore such a backup without its attachments.
+- syspad 1.5.0 and older restore only the notes and bookmarks of a 1.5.1 backup.
 
 You can type the paths. The buttons that open a system file dialog need a desktop portal or `zenity` on Linux.
 
@@ -331,7 +352,7 @@ A notes folder inside another repository is refused: its commits would go to tha
 With sync on:
 
 - Each save, rename, duplicate, import, move to the trash, bookmark change, template change and attachment change is committed at once, with a message such as `syspad: save 20261210_101500-infra.md`. An added attachment is committed as `syspad: add <name>`. Only those files go into the commit: anything else you staged stays staged.
-- Before each commit, syspad looks for secrets the same way `syspad --redact` does, in notes, templates and text attachments. Images and other binary files are not checked. If it finds one, it asks: **Redact and commit** replaces each secret with `[REDACTED]` and commits, **Commit anyway** commits the text as it is, **Keep local** leaves the file uncommitted and asks again at its next save.
+- Before each commit, syspad looks for secrets the same way `syspad --redact` does, in notes, templates and the text files among attachments and images, such as a `.conf` or an `.svg`. Binary files are not checked. If it finds one, it asks: **Redact and commit** replaces each secret with `[REDACTED]` and commits, **Commit anyway** commits the text as it is, **Keep local** leaves the file uncommitted and asks again at its next save.
 - A sync pulls with rebase from the upstream, then pushes the current branch to it. It runs when syspad starts, every 5 minutes, and when you click **Sync now** in the sync window. The status bar shows **✔ Synced 10:42**, **🔄 Syncing…** or **⚠ Not synced**; hover over it for details, click it to open the sync window, which shows git's error and what to do. Local commits are kept when a sync fails.
 - syspad never force-pushes, deletes branches or changes a remote. It adds the remote `origin` only when you connect a folder that has none.
 
