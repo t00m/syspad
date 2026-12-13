@@ -43,6 +43,17 @@ impl SyspadApp {
         self.opening.push((name.to_string(), rx));
     }
 
+    /// Opens the attachment a preview link points to, if it is a file in the attachments folder.
+    pub(super) fn open_linked(&mut self, ctx: &egui::Context) {
+        let Some(name) = super::preview::take_attachment_click(ctx) else { return };
+        let plain = !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\']);
+        if plain && attachments::path(self.store.dir(), &name).is_file() {
+            self.open_attachment(&name);
+        } else {
+            self.status = Some(format!("Attachment not found: {name}"));
+        }
+    }
+
     /// Shows what the openers answered.
     pub(super) fn poll_opening(&mut self) {
         let mut errors = Vec::new();

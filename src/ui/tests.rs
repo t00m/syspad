@@ -4077,3 +4077,36 @@ fn drop_elsewhere_asks_attachment_or_note() {
     assert_eq!(attachment_names(&h), ["z.log"]);
     assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Attachments);
 }
+
+/// Types a note with these links and shows its preview.
+fn preview_of(h: &mut Harness<'_, SyspadApp>, text: &str) {
+    type_text(h, text);
+    press(h, Modifiers::COMMAND, Key::P);
+}
+
+#[test]
+fn preview_link_opens_attachment() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "nginx.conf", b"x");
+    let mut h = harness(tmp.path());
+    let opened = fake_opener(h.state_mut(), Ok(()));
+    preview_of(&mut h, "see [cfg](.attachments/nginx.conf)");
+    h.get_by_label("cfg").click();
+    h.run();
+    assert_eq!(*opened.lock().unwrap(), [tmp.path().join(".attachments/nginx.conf")]);
+}
+
+#[test]
+fn preview_link_to_missing_attachment() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let opened = fake_opener(h.state_mut(), Ok(()));
+    preview_of(&mut h, "see [cfg](.attachments/nginx.conf) and [up](.attachments/../secret.md)");
+    h.get_by_label("cfg").click();
+    h.run();
+    assert_eq!(status(&h), "Attachment not found: nginx.conf");
+    h.get_by_label("up").click();
+    h.run();
+    assert_eq!(status(&h), "Attachment not found: ../secret.md");
+    assert!(opened.lock().unwrap().is_empty());
+}

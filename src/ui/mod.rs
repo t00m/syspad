@@ -760,6 +760,7 @@ impl eframe::App for SyspadApp {
         sync::show_secret(self, &ctx);
         self.poll_import(&ctx);
         self.take_dropped(&ctx);
+        self.open_linked(&ctx);
         self.poll_opening();
         self.poll_attachment_pick();
         self.poll_sync(&ctx);
