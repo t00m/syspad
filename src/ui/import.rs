@@ -47,10 +47,19 @@ pub(super) const NOT_OPEN: &str = "Imported notes are not open: the open note is
 
 /// Opens the system file picker in a thread, so the window stays alive.
 pub(super) fn pick_files(ctx: &egui::Context) -> Picked {
+    pick(ctx, "Import files")
+}
+
+/// The file picker of "+ Add attachment".
+pub(super) fn pick_attachments(ctx: &egui::Context) -> Picked {
+    pick(ctx, "Add attachments")
+}
+
+fn pick(ctx: &egui::Context, title: &'static str) -> Picked {
     let (tx, rx) = channel();
     let ctx = ctx.clone();
     std::thread::spawn(move || {
-        let _ = tx.send(rfd::FileDialog::new().set_title("Import files").pick_files());
+        let _ = tx.send(rfd::FileDialog::new().set_title(title).pick_files());
         ctx.request_repaint();
     });
     rx

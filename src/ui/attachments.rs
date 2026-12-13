@@ -2,7 +2,7 @@
 
 use eframe::egui;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use super::{sidebar, SyspadApp};
@@ -59,6 +59,41 @@ impl SyspadApp {
         }
     }
 
+    /// Copies files into the attachments folder and commits each. Failures go to the Import dialog.
+    pub(super) fn add_attachments(&mut self, files: &[PathBuf]) {
+        let mut added = Vec::new();
+        for file in files {
+            let shown = file.file_name().unwrap_or(file.as_os_str()).to_string_lossy();
+            match attachments::add(self.store.dir(), file) {
+                Ok(name) => added.push(name),
+                Err(e) => self.import_reports.push(format!("Can't add {shown}: {e}")),
+            }
+        }
+        for name in &added {
+            self.commit_attachment_added(name);
+        }
+        match added.as_slice() {
+            [] => {}
+            [one] => self.status = Some(format!("Added {one}")),
+            more => self.status = Some(format!("Added {} attachments", more.len())),
+        }
+        self.reload_attachments();
+    }
+
+    /// Adds what the picker of "+ Add attachment" returned, once it answers.
+    pub(super) fn poll_attachment_pick(&mut self) {
+        let Some(rx) = &self.attach_pick else { return };
+        let files = match rx.try_recv() {
+            Err(TryRecvError::Empty) => return,
+            Ok(files) => files,
+            Err(TryRecvError::Disconnected) => None,
+        };
+        self.attach_pick = None;
+        if let Some(files) = files {
+            self.add_attachments(&files);
+        }
+    }
+
     /// Copies the Markdown link of an attachment, ready to paste into a note.
     fn copy_link(&mut self, name: &str, ctx: &egui::Context) {
         let link = attachments::link(name);
@@ -70,6 +105,9 @@ impl SyspadApp {
 /// The view: search box, then one row per attachment. A click on a name copies its link.
 pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
+    if ui.button("+ Add attachment").on_hover_text("Copy files into the attachments folder, at most 10 MB each").clicked() && app.attach_pick.is_none() {
+        app.attach_pick = Some((app.pick_attachments)(&ctx));
+    }
     let resp = ui.add(egui::TextEdit::singleline(&mut app.sidebar.attach_query).hint_text("Search attachments").desired_width(f32::INFINITY));
     if std::mem::take(&mut app.sidebar.attach_focus) {
         resp.request_focus();

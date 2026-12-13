@@ -98,6 +98,9 @@ pub struct SyspadApp {
     /// Opens files with the system's program, and the answers still to come.
     open_file: attachments::Opener,
     opening: Vec<(String, std::sync::mpsc::Receiver<Result<(), String>>)>,
+    /// File picker of "+ Add attachment", and its open answer.
+    pick_attachments: import::Launcher,
+    attach_pick: Option<import::Picked>,
     /// The notes folder did not exist when it was opened: the first save creates it.
     folder_missing: bool,
     /// Template open in its dialog, and the one to confirm a delete for.
@@ -187,6 +190,8 @@ impl SyspadApp {
             attachment_delete: None,
             open_file: Box::new(crate::opener::open),
             opening: Vec::new(),
+            pick_attachments: Box::new(import::pick_attachments),
+            attach_pick: None,
             folder_missing,
             template: None,
             template_delete: None,
@@ -751,6 +756,7 @@ impl eframe::App for SyspadApp {
         sync::show_secret(self, &ctx);
         self.poll_import(&ctx);
         self.poll_opening();
+        self.poll_attachment_pick();
         self.poll_sync(&ctx);
         self.poll_messages(&ctx);
         self.watch_folder(&ctx);

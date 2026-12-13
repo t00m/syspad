@@ -151,6 +151,12 @@ impl SyspadApp {
         self.commit_paths(vec![rel], message);
     }
 
+    /// Commits an added attachment.
+    pub(super) fn commit_attachment_added(&mut self, name: &str) {
+        let rel = self.rel(&crate::attachments::path(self.store.dir(), name));
+        self.commit_paths(vec![rel], crate::git::add_message(name));
+    }
+
     /// Commits an attachment renamed from `old` to `new`.
     pub(super) fn commit_attachment_renamed(&mut self, old: &str, new: &str) {
         let path = |n: &str| self.rel(&crate::attachments::path(self.store.dir(), n));

@@ -280,6 +280,11 @@ pub fn update_message(name: &str) -> String {
     format!("syspad: update {name}")
 }
 
+/// Commit message for an added attachment.
+pub fn add_message(name: &str) -> String {
+    format!("syspad: add {name}")
+}
+
 /// Commit message for the default templates.
 pub fn templates_message() -> String {
     "syspad: add the default templates".into()

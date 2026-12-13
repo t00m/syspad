@@ -3944,3 +3944,52 @@ fn delete_attachment_moves_it_to_trash() {
     assert_eq!(read(tmp.path(), ".trash/a (2).txt"), "new");
     assert_eq!(status(&h), "Moved attachment a.txt to the trash");
 }
+
+/// Replaces the picker of "+ Add attachment" with one that returns these files.
+fn fake_attachment_picker(app: &mut SyspadApp, answer: Vec<std::path::PathBuf>) {
+    app.pick_attachments = Box::new(move |_| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(Some(answer.clone())).unwrap();
+        rx
+    });
+}
+
+fn attachment_names(h: &Harness<'_, SyspadApp>) -> Vec<String> {
+    h.state().attachments.iter().map(|a| a.name.clone()).collect()
+}
+
+#[test]
+fn add_attachments_from_the_picker() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, src) = (tmp.path().join("notes"), tmp.path().join("src"));
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&notes).unwrap();
+    fs::write(src.join("x.pdf"), "pdf").unwrap();
+    fs::write(src.join("y.png"), "png").unwrap();
+    let mut h = harness(&notes);
+    fake_attachment_picker(h.state_mut(), vec![src.join("x.pdf"), src.join("y.png")]);
+    attachments_view(&mut h);
+    h.get_by_label("+ Add attachment").click();
+    h.run();
+    assert_eq!(attachment_names(&h), ["x.pdf", "y.png"]);
+    assert_eq!(status(&h), "Added 2 attachments");
+    assert_eq!(fs::read_to_string(src.join("x.pdf")).unwrap(), "pdf");
+}
+
+#[test]
+fn large_file_is_not_attached() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, src) = (tmp.path().join("notes"), tmp.path().join("src"));
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&notes).unwrap();
+    fs::File::create(src.join("big.iso")).unwrap().set_len(crate::attachments::LIMIT + 1).unwrap();
+    fs::write(src.join("ok.txt"), "ok").unwrap();
+    let mut h = harness(&notes);
+    fake_attachment_picker(h.state_mut(), vec![src.join("big.iso"), src.join("ok.txt")]);
+    attachments_view(&mut h);
+    h.get_by_label("+ Add attachment").click();
+    h.run();
+    assert_eq!(attachment_names(&h), ["ok.txt"]);
+    assert_eq!(status(&h), "Added ok.txt");
+    assert_eq!(h.state().import_reports, ["Can't add big.iso: larger than 10 MB"]);
+}
