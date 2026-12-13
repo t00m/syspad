@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use chrono::{Datelike, Local, NaiveDate};
 use eframe::egui;
 
-use super::{files, templates, SyspadApp};
+use super::{attachments, files, templates, SyspadApp};
 use crate::bookmarks::Bookmarks;
 use crate::query::{month_grid, Period};
 use crate::search::SearchCache;
@@ -18,6 +18,7 @@ pub(super) enum Tab {
     Notes,
     Bookmarks,
     Templates,
+    Attachments,
 }
 
 pub(super) struct SidebarState {
@@ -31,6 +32,9 @@ pub(super) struct SidebarState {
     pub focus_search: bool,
     pub cache: SearchCache,
     pub selection: Selection,
+    /// Search of the Attachments view, and a request to focus it.
+    pub attach_query: String,
+    pub attach_focus: bool,
 }
 
 /// Selected rows of the note list. Only notes the list shows can be selected.
@@ -53,6 +57,8 @@ impl Default for SidebarState {
             focus_search: false,
             cache: SearchCache::default(),
             selection: Selection::default(),
+            attach_query: String::new(),
+            attach_focus: false,
         }
     }
 }
@@ -150,9 +156,13 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         if ui.selectable_value(&mut app.sidebar.tab, Tab::Templates, "Templates").clicked() {
             app.reload_templates();
         }
+        if ui.selectable_value(&mut app.sidebar.tab, Tab::Attachments, "Attachments").clicked() {
+            app.reload_attachments();
+            app.sidebar.attach_focus = true;
+        }
     });
     ui.separator();
-    if app.sidebar.tab == Tab::Templates {
+    if matches!(app.sidebar.tab, Tab::Templates | Tab::Attachments) {
         app.sidebar.selection.paths.clear();
     }
     selection_bar(app, ui);
@@ -161,6 +171,10 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         Tab::Bookmarks => bookmarks(app, ui),
         Tab::Templates => {
             templates::list(app, ui);
+            None
+        }
+        Tab::Attachments => {
+            attachments::list(app, ui);
             None
         }
     };

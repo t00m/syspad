@@ -14,6 +14,7 @@ mod sidebar;
 mod sync;
 mod tabs;
 mod templates;
+mod attachments;
 
 use std::path::PathBuf;
 
@@ -89,6 +90,8 @@ pub struct SyspadApp {
     find: find::Find,
     /// Names of the templates.
     templates: Vec<String>,
+    /// Files in the attachments folder.
+    attachments: Vec<crate::attachments::Attachment>,
     /// The notes folder did not exist when it was opened: the first save creates it.
     folder_missing: bool,
     /// Template open in its dialog, and the one to confirm a delete for.
@@ -173,6 +176,7 @@ impl SyspadApp {
             save_failed: false,
             find: find::Find::default(),
             templates: Vec::new(),
+            attachments: Vec::new(),
             folder_missing,
             template: None,
             template_delete: None,
@@ -276,6 +280,7 @@ impl SyspadApp {
         self.index.update(&self.notes, |p| read.remove(p).unwrap_or_else(|| store.load_lossy(p)));
         self.bookmarks.reload();
         self.reload_templates();
+        self.reload_attachments();
         self.lists_changed();
     }
 

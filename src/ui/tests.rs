@@ -3780,3 +3780,81 @@ fn summary_names_the_kind_or_says_it_has_none() {
     assert_eq!(super::summary("---\nAuthor: ana\n---\n")[0], "Note not classified yet");
     assert_eq!(super::summary("x")[3], "1 character");
 }
+
+/// Puts a file into the attachments folder.
+fn attach(dir: &Path, name: &str, bytes: &[u8]) {
+    let folder = dir.join(crate::attachments::DIR_NAME);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(name), bytes).unwrap();
+}
+
+fn attachments_view(h: &mut Harness<'_, SyspadApp>) {
+    h.get_by_label("Attachments").click();
+    h.run();
+}
+
+fn clipboard(h: &Harness<'_, SyspadApp>) -> Vec<String> {
+    h.output()
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            eframe::egui::OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn attachments_view_lists_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "b.pdf", &[0; 2048]);
+    attach(tmp.path(), "A.png", b"1");
+    attach(tmp.path(), ".hidden", b"x");
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    let names: Vec<_> = h.state().attachments.iter().map(|a| a.name.clone()).collect();
+    assert_eq!(names, ["A.png", "b.pdf"]);
+    h.get_by_label("A.png");
+    h.get_by_label("1 B");
+    h.get_by_label("2 KB");
+    assert!(h.query_by_label(".hidden").is_none());
+}
+
+#[test]
+fn attachment_search_filters_by_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "nginx.conf", b"x");
+    attach(tmp.path(), "app.log", b"x");
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    type_text(&mut h, "NGI");
+    h.get_by_label("nginx.conf");
+    assert!(h.query_by_label("app.log").is_none());
+}
+
+#[test]
+fn attachments_view_empty_states() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    h.get_by_label("No attachments");
+    attach(tmp.path(), "a.txt", b"x");
+    h.get_by_label("Attachments").click();
+    h.run();
+    type_text(&mut h, "zzz");
+    h.get_by_label("No attachment matches");
+}
+
+#[test]
+fn click_copies_the_link() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "nginx.conf", b"x");
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    h.get_by_label("nginx.conf").click();
+    h.step();
+    assert_eq!(clipboard(&h), ["[nginx.conf](.attachments/nginx.conf)"]);
+    h.run();
+    assert_eq!(status(&h), "Copied [nginx.conf](.attachments/nginx.conf)");
+}
