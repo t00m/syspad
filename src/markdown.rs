@@ -137,7 +137,8 @@ impl Builder {
         match tag {
             Tag::Strong => self.strong += 1,
             Tag::Emphasis => self.italic += 1,
-            Tag::Link { dest_url, .. } => self.link = Some(dest_url.to_string()),
+            // The preview shows no pictures: an image becomes a link to its file, with its alt text.
+            Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. } => self.link = Some(dest_url.to_string()),
             Tag::BlockQuote(_) => {
                 self.break_text();
                 self.outer.push(self.item.take());
@@ -179,7 +180,7 @@ impl Builder {
         match tag {
             TagEnd::Strong => self.strong = self.strong.saturating_sub(1),
             TagEnd::Emphasis => self.italic = self.italic.saturating_sub(1),
-            TagEnd::Link => self.link = None,
+            TagEnd::Link | TagEnd::Image => self.link = None,
             TagEnd::Heading(level) => {
                 let spans = self.take_spans();
                 self.emit(Block::Heading(heading_level(level), spans), self.inner_start);
@@ -549,6 +550,14 @@ mod tests {
         let Block::Paragraph(spans) = &b[0] else { panic!("{b:?}") };
         assert_eq!(spans[0].link.as_deref(), Some("https://example.org"));
         assert_eq!(spans[0].text, "docs");
+    }
+
+    #[test]
+    fn image_is_a_link_to_its_file() {
+        let b = blocks("![error.png](.attachments/error.png)");
+        let Block::Paragraph(spans) = &b[0] else { panic!("{b:?}") };
+        assert_eq!(spans[0].link.as_deref(), Some(".attachments/error.png"));
+        assert_eq!(spans[0].text, "error.png");
     }
 
     #[test]

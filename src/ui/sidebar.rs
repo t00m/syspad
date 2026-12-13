@@ -118,7 +118,9 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     // Wraps so a narrow panel never grows past its maximum width.
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
+        // Tight enough for the four views to fit in one row at the default width.
+        ui.spacing_mut().item_spacing.x = 2.0;
+        ui.spacing_mut().button_padding.x = 2.0;
         ui.menu_button("☰", |ui| {
             for (label, kind) in
                 [("Back up…", files::Kind::Backup), ("Restore…", files::Kind::Restore), ("Notes folder…", files::Kind::Folder)]

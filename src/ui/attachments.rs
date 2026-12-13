@@ -161,11 +161,14 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 if sidebar::icon(ui, "🗑").on_hover_text("Move attachment to trash").clicked() {
                     delete = Some(a.name.clone());
                 }
+                // Size on the right, the name in the rest of the row, starting after the icons.
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(egui::RichText::new(size_text(a.size)).weak());
-                    if ui.add(egui::Button::selectable(false, &a.name).truncate()).on_hover_text("Copy its link").clicked() {
-                        copy = Some(a.name.clone());
-                    }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        if ui.add(egui::Button::selectable(false, &a.name).truncate()).on_hover_text("Copy its link").clicked() {
+                            copy = Some(a.name.clone());
+                        }
+                    });
                 });
             });
         }

@@ -4152,3 +4152,35 @@ fn text_attachment_is_checked_for_secrets() {
     h.run();
     assert_eq!(commits(&r).lines().next(), Some("syspad: add a.png"));
 }
+
+#[test]
+fn preview_image_link_opens_attachment() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "error.png", b"png");
+    let mut h = harness(tmp.path());
+    let opened = fake_opener(h.state_mut(), Ok(()));
+    preview_of(&mut h, "see ![error.png](.attachments/error.png)");
+    h.get_by_label("error.png").click();
+    h.run();
+    assert_eq!(*opened.lock().unwrap(), [tmp.path().join(".attachments/error.png")]);
+}
+
+#[test]
+fn view_tabs_fit_on_one_row() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    let top = |label: &str| h.get_by_label(label).rect().top();
+    assert_eq!(top("Attachments"), top("Notes"));
+}
+
+#[test]
+fn attachment_names_line_up_after_the_icons() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "a.txt", b"a");
+    attach(tmp.path(), "a much longer name.txt", b"b");
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    let left = |label: &str| h.get_by_label(label).rect().left();
+    assert_eq!(left("a.txt"), left("a much longer name.txt"));
+    assert!(left("a.txt") - h.get_all_by_label("🗑").next().unwrap().rect().right() < 16.0);
+}
