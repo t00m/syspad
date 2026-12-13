@@ -148,16 +148,15 @@ impl NoteStore {
         Ok(self.meta(path, meta.timestamp, meta.sep, project, text))
     }
 
-    /// Moves a note or template into `.trash`, adding ` (2)`, ` (3)` and so on if the name is taken.
+    /// Moves a note, template or attachment into `.trash`, adding ` (2)`, ` (3)` and so on before the extension if the name is taken.
     pub fn trash(&self, file: &Path) -> io::Result<PathBuf> {
         let trash = self.dir.join(".trash");
         fs::create_dir_all(&trash)?;
         let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let stem = name.strip_suffix(".md").unwrap_or(&name).to_string();
         let mut target = trash.join(&name);
         let mut n = 2;
         while target.exists() {
-            target = trash.join(format!("{stem} ({n}).md"));
+            target = trash.join(crate::attachments::numbered_name(&name, n));
             n += 1;
         }
         fs::rename(file, &target)?;
@@ -504,6 +503,20 @@ mod tests {
         let second = store.save_new(dt(10, 0, 0), "a", "two").unwrap();
         let moved = store.trash(&second.path).unwrap();
         assert_eq!(moved, tmp.path().join(".trash/20261201_100000-a (2).md"));
+    }
+
+    #[test]
+    fn trash_keeps_the_extension_of_other_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        let dir = tmp.path().join(".attachments");
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(tmp.path().join(".trash")).unwrap();
+        fs::write(tmp.path().join(".trash/a.txt"), "old").unwrap();
+        fs::write(dir.join("a.txt"), "new").unwrap();
+        let moved = store.trash(&dir.join("a.txt")).unwrap();
+        assert_eq!(moved, tmp.path().join(".trash/a (2).txt"));
+        assert_eq!(fs::read_to_string(moved).unwrap(), "new");
     }
 
     #[test]
