@@ -12,6 +12,7 @@ pub mod search;
 pub mod cli;
 pub mod folder;
 pub mod templates;
+pub mod attachments;
 pub mod backup;
 pub mod import;
 pub mod instance;
