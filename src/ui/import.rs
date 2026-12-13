@@ -47,10 +47,19 @@ pub(super) const NOT_OPEN: &str = "Imported notes are not open: the open note is
 
 /// Opens the system file picker in a thread, so the window stays alive.
 pub(super) fn pick_files(ctx: &egui::Context) -> Picked {
+    pick(ctx, "Import files")
+}
+
+/// The file picker of "+ Add attachment".
+pub(super) fn pick_attachments(ctx: &egui::Context) -> Picked {
+    pick(ctx, "Add attachments")
+}
+
+fn pick(ctx: &egui::Context, title: &'static str) -> Picked {
     let (tx, rx) = channel();
     let ctx = ctx.clone();
     std::thread::spawn(move || {
-        let _ = tx.send(rfd::FileDialog::new().set_title("Import files").pick_files());
+        let _ = tx.send(rfd::FileDialog::new().set_title(title).pick_files());
         ctx.request_repaint();
     });
     rx
@@ -138,6 +147,11 @@ impl SyspadApp {
         self.import_pick = None;
         let Some(files) = files else { return };
         let outcome = import::run(&self.store, now(), &project, &files);
+        self.finish_import(outcome);
+    }
+
+    /// Commits and lists the notes of an import, and opens them if the open note allows it.
+    pub(super) fn finish_import(&mut self, outcome: Outcome) {
         self.commit_imported(&outcome.saved);
         self.rescan();
         // Only the active tab may hold unsaved text, so others open only when it has none.

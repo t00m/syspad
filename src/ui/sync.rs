@@ -97,9 +97,13 @@ impl SyspadApp {
             let new: Vec<String> = kept.paths.into_iter().filter(|p| !paths.contains(p)).collect();
             paths.splice(0..0, new);
         }
-        let secret = paths.iter().find(|p| {
-            p.ends_with(".md")
-                && std::fs::read_to_string(self.store.dir().join(p)).is_ok_and(|text| !crate::redact::find(&text).is_empty())
+        // Notes, templates and text attachments are checked; images and other binary files are not.
+        let checked = |p: &String| p.ends_with(".md") || p.starts_with(&format!("{}/", crate::attachments::DIR_NAME));
+        let secret = paths.iter().filter(|p| checked(p)).find(|p| {
+            std::fs::read(self.store.dir().join(p))
+                .ok()
+                .filter(|bytes| if p.ends_with(".md") { std::str::from_utf8(bytes).is_ok() } else { crate::attachments::is_text(bytes) })
+                .is_some_and(|bytes| !crate::redact::find(&String::from_utf8_lossy(&bytes)).is_empty())
         });
         if let Some(file) = secret.cloned() {
             self.sync.secrets.retain(|h| h.file != file);
@@ -149,6 +153,25 @@ impl SyspadApp {
         let rel = self.rel(&crate::templates::path(self.store.dir(), name));
         let message = crate::git::delete_message(file_name(&rel));
         self.commit_paths(vec![rel], message);
+    }
+
+    /// Commits an added attachment.
+    pub(super) fn commit_attachment_added(&mut self, name: &str) {
+        let rel = self.rel(&crate::attachments::path(self.store.dir(), name));
+        self.commit_paths(vec![rel], crate::git::add_message(name));
+    }
+
+    /// Commits an attachment renamed from `old` to `new`.
+    pub(super) fn commit_attachment_renamed(&mut self, old: &str, new: &str) {
+        let path = |n: &str| self.rel(&crate::attachments::path(self.store.dir(), n));
+        let message = crate::git::rename_message(old, new);
+        self.commit_paths(vec![path(old), path(new)], message);
+    }
+
+    /// Commits an attachment moved to the trash.
+    pub(super) fn commit_attachment_deleted(&mut self, name: &str) {
+        let rel = self.rel(&crate::attachments::path(self.store.dir(), name));
+        self.commit_paths(vec![rel], crate::git::delete_message(name));
     }
 
     /// Commits notes saved by an import.

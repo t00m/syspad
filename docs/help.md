@@ -102,7 +102,7 @@ Ctrl+G or 🔍 opens the find bar.
 
 ## Browse notes
 
-The left panel has three views: **Notes**, **Bookmarks** and **Templates**.
+The left panel has four views: **Notes**, **Bookmarks**, **Templates** and **Attachments**.
 
 In **Notes**:
 
@@ -169,9 +169,20 @@ syspad can copy files into new notes. The files themselves are never changed.
 
 Each note starts with the file name and its full path, then its text. Code files go in a code block with their language. Binary files and files larger than 5 MB are not imported.
 
+## Attachments
+
+An attachment is any file you keep with your notes, such as a config file, a screenshot or a PDF. Attachments are in the `.attachments` folder of the notes folder. A note links to them.
+
+- In **Attachments**, the search box filters by file name.
+- Click a file to copy its link, then paste it into a note.
+- ↗ opens the file with its program, ✏ renames it, 🗑 moves it to the trash.
+- **+ Add attachment** copies files in. You can also drop files on the window; outside the Attachments view syspad asks whether they are attachments or notes. Drops don't work in a native Wayland session.
+- A file can be at most 10 MB. A taken name gets ` (2)`.
+- In the preview, a click on an attachment link opens the file.
+
 ## Backup and restore
 
-- **☰ > Back up…** saves all notes, templates and bookmarks to a zip file.
+- **☰ > Back up…** saves all notes, templates, attachments and bookmarks to a zip file.
 - **☰ > Restore…** adds the notes of a backup zip or a folder. It never deletes or overwrites: a note with the same text is skipped, a note with other text is kept next to yours.
 
 ## Notes folder
@@ -207,9 +218,9 @@ In a terminal, `git ls-remote ADDRESS` must work without questions. If Connect f
 
 ### What happens
 
-- Each save, rename, duplicate, import, move to the trash, bookmark change and template change is committed at once. Commits stay on this computer until the next sync.
+- Each save, rename, duplicate, import, move to the trash, bookmark change, template change and attachment change is committed at once. Commits stay on this computer until the next sync.
 - A sync pulls the changes of the server, then pushes yours. It runs when syspad starts, every few minutes (5 by default), and when you click **Sync now** in the sync window.
-- Before each commit, syspad looks for secrets. If a note may hold one, it asks: **Redact and commit**, **Commit anyway** or **Keep local**.
+- Before each commit, syspad looks for secrets in notes, templates and text attachments. If a file may hold one, it asks: **Redact and commit**, **Commit anyway** or **Keep local**.
 - syspad never force-pushes, deletes branches or changes a remote you set up.
 - Per-computer files stay out of git: `.syspad.conf`, `.syspad-metadata.json` and the `.trash` folder.
 

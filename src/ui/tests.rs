@@ -3780,3 +3780,407 @@ fn summary_names_the_kind_or_says_it_has_none() {
     assert_eq!(super::summary("---\nAuthor: ana\n---\n")[0], "Note not classified yet");
     assert_eq!(super::summary("x")[3], "1 character");
 }
+
+/// Puts a file into the attachments folder.
+fn attach(dir: &Path, name: &str, bytes: &[u8]) {
+    let folder = dir.join(crate::attachments::DIR_NAME);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(name), bytes).unwrap();
+}
+
+fn attachments_view(h: &mut Harness<'_, SyspadApp>) {
+    h.get_by_label("Attachments").click();
+    h.run();
+}
+
+fn clipboard(h: &Harness<'_, SyspadApp>) -> Vec<String> {
+    h.output()
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            eframe::egui::OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn attachments_view_lists_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "b.pdf", &[0; 2048]);
+    attach(tmp.path(), "A.png", b"1");
+    attach(tmp.path(), ".hidden", b"x");
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    let names: Vec<_> = h.state().attachments.iter().map(|a| a.name.clone()).collect();
+    assert_eq!(names, ["A.png", "b.pdf"]);
+    h.get_by_label("A.png");
+    h.get_by_label("1 B");
+    h.get_by_label("2 KB");
+    assert!(h.query_by_label(".hidden").is_none());
+}
+
+#[test]
+fn attachment_search_filters_by_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "nginx.conf", b"x");
+    attach(tmp.path(), "app.log", b"x");
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    type_text(&mut h, "NGI");
+    h.get_by_label("nginx.conf");
+    assert!(h.query_by_label("app.log").is_none());
+}
+
+#[test]
+fn attachments_view_empty_states() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    h.get_by_label("No attachments");
+    attach(tmp.path(), "a.txt", b"x");
+    h.get_by_label("Attachments").click();
+    h.run();
+    type_text(&mut h, "zzz");
+    h.get_by_label("No attachment matches");
+}
+
+#[test]
+fn click_copies_the_link() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "nginx.conf", b"x");
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    h.get_by_label("nginx.conf").click();
+    h.step();
+    assert_eq!(clipboard(&h), ["[nginx.conf](.attachments/nginx.conf)"]);
+    h.run();
+    assert_eq!(status(&h), "Copied [nginx.conf](.attachments/nginx.conf)");
+}
+
+type Opened = std::sync::Arc<std::sync::Mutex<Vec<std::path::PathBuf>>>;
+
+/// Replaces the system opener: records the paths and answers with `result`.
+fn fake_opener(app: &mut SyspadApp, result: Result<(), String>) -> Opened {
+    let opened = Opened::default();
+    let seen = opened.clone();
+    app.open_file = Box::new(move |path| {
+        seen.lock().unwrap().push(path.to_path_buf());
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(result.clone()).unwrap();
+        rx
+    });
+    opened
+}
+
+#[test]
+fn open_button_opens_the_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "nginx.conf", b"x");
+    let mut h = harness(tmp.path());
+    let opened = fake_opener(h.state_mut(), Ok(()));
+    attachments_view(&mut h);
+    h.get_by_label("↗").click();
+    h.run();
+    assert_eq!(*opened.lock().unwrap(), [tmp.path().join(".attachments/nginx.conf")]);
+    assert_eq!(status(&h), "");
+}
+
+#[test]
+fn failed_open_is_shown() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "nginx.conf", b"x");
+    let mut h = harness(tmp.path());
+    fake_opener(h.state_mut(), Err("no application".into()));
+    attachments_view(&mut h);
+    h.get_by_label("↗").click();
+    h.run();
+    assert_eq!(status(&h), "Can't open nginx.conf: no application");
+}
+
+/// Clicks ✏ on the first row and types a new name in place of the old one.
+fn rename_first(h: &mut Harness<'_, SyspadApp>, name: &str) {
+    h.get_all_by_label("✏").next().unwrap().click();
+    h.run();
+    press(h, Modifiers::COMMAND, Key::A);
+    type_text(h, name);
+    h.get_by_label("Rename").click();
+    h.run();
+}
+
+#[test]
+fn rename_attachment_errors_are_shown() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "a.txt", b"a");
+    attach(tmp.path(), "b.txt", b"b");
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    rename_first(&mut h, "b.txt");
+    h.get_by_label("There is already an attachment called b.txt");
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    type_text(&mut h, "c.txt");
+    h.get_by_label("Rename").click();
+    h.run();
+    assert!(h.state().attachment_dialog.is_none());
+    let names: Vec<_> = h.state().attachments.iter().map(|a| a.name.clone()).collect();
+    assert_eq!(names, ["b.txt", "c.txt"]);
+    assert_eq!(status(&h), "Renamed a.txt to c.txt");
+}
+
+#[test]
+fn delete_attachment_moves_it_to_trash() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "a.txt", b"new");
+    fs::create_dir_all(tmp.path().join(".trash")).unwrap();
+    fs::write(tmp.path().join(".trash/a.txt"), "old").unwrap();
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    h.get_by_label("🗑").click();
+    h.run();
+    h.get_by_label("Move to trash").click();
+    h.run();
+    assert!(h.state().attachments.is_empty());
+    assert_eq!(read(tmp.path(), ".trash/a (2).txt"), "new");
+    assert_eq!(status(&h), "Moved attachment a.txt to the trash");
+}
+
+/// Replaces the picker of "+ Add attachment" with one that returns these files.
+fn fake_attachment_picker(app: &mut SyspadApp, answer: Vec<std::path::PathBuf>) {
+    app.pick_attachments = Box::new(move |_| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(Some(answer.clone())).unwrap();
+        rx
+    });
+}
+
+fn attachment_names(h: &Harness<'_, SyspadApp>) -> Vec<String> {
+    h.state().attachments.iter().map(|a| a.name.clone()).collect()
+}
+
+#[test]
+fn add_attachments_from_the_picker() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, src) = (tmp.path().join("notes"), tmp.path().join("src"));
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&notes).unwrap();
+    fs::write(src.join("x.pdf"), "pdf").unwrap();
+    fs::write(src.join("y.png"), "png").unwrap();
+    let mut h = harness(&notes);
+    fake_attachment_picker(h.state_mut(), vec![src.join("x.pdf"), src.join("y.png")]);
+    attachments_view(&mut h);
+    h.get_by_label("+ Add attachment").click();
+    h.run();
+    assert_eq!(attachment_names(&h), ["x.pdf", "y.png"]);
+    assert_eq!(status(&h), "Added 2 attachments");
+    assert_eq!(fs::read_to_string(src.join("x.pdf")).unwrap(), "pdf");
+}
+
+#[test]
+fn large_file_is_not_attached() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, src) = (tmp.path().join("notes"), tmp.path().join("src"));
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&notes).unwrap();
+    fs::File::create(src.join("big.iso")).unwrap().set_len(crate::attachments::LIMIT + 1).unwrap();
+    fs::write(src.join("ok.txt"), "ok").unwrap();
+    let mut h = harness(&notes);
+    fake_attachment_picker(h.state_mut(), vec![src.join("big.iso"), src.join("ok.txt")]);
+    attachments_view(&mut h);
+    h.get_by_label("+ Add attachment").click();
+    h.run();
+    assert_eq!(attachment_names(&h), ["ok.txt"]);
+    assert_eq!(status(&h), "Added ok.txt");
+    assert_eq!(h.state().import_reports, ["Can't add big.iso: larger than 10 MB"]);
+}
+
+/// A file the test drops on the window.
+#[derive(Debug)]
+struct Dropped(std::path::PathBuf);
+
+impl eframe::egui::DroppedFile for Dropped {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+/// Drops files on the window, as a file manager does.
+fn drop_files(h: &mut Harness<'_, SyspadApp>, paths: &[std::path::PathBuf]) {
+    for path in paths {
+        h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(path.clone())));
+    }
+    h.run();
+}
+
+fn source_file(tmp: &Path, name: &str, text: &str) -> std::path::PathBuf {
+    let src = tmp.join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join(name), text).unwrap();
+    src.join(name)
+}
+
+#[test]
+fn dropped_files_are_attached() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notes = tmp.path().join("notes");
+    fs::create_dir_all(&notes).unwrap();
+    let file = source_file(tmp.path(), "z.log", "log");
+    let mut h = harness(&notes);
+    attachments_view(&mut h);
+    drop_files(&mut h, &[file]);
+    assert_eq!(attachment_names(&h), ["z.log"]);
+    assert_eq!(status(&h), "Added z.log");
+}
+
+#[test]
+fn dropped_folder_is_skipped() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notes = tmp.path().join("notes");
+    fs::create_dir_all(&notes).unwrap();
+    let file = source_file(tmp.path(), "a.txt", "a");
+    let etc = tmp.path().join("etc");
+    fs::create_dir_all(&etc).unwrap();
+    let mut h = harness(&notes);
+    attachments_view(&mut h);
+    drop_files(&mut h, &[etc, file]);
+    assert_eq!(attachment_names(&h), ["a.txt"]);
+    assert_eq!(h.state().import_reports, ["Can't add etc: it is a folder"]);
+}
+
+#[test]
+fn drop_elsewhere_asks_attachment_or_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notes = tmp.path().join("notes");
+    fs::create_dir_all(&notes).unwrap();
+    let file = source_file(tmp.path(), "z.log", "log line");
+    let mut h = harness(&notes);
+    drop_files(&mut h, std::slice::from_ref(&file));
+    h.get_by_label("Add z.log as");
+    assert!(h.state().attachments.is_empty() && names(&notes).is_empty());
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert!(h.query_by_label("Add z.log as").is_none());
+    assert!(h.state().attachments.is_empty() && names(&notes).is_empty());
+    drop_files(&mut h, std::slice::from_ref(&file));
+    h.get_by_label("As notes").click();
+    h.run();
+    let saved = names(&notes);
+    assert_eq!(saved.len(), 1);
+    assert!(saved[0].ends_with("-unknown.md"), "{saved:?}");
+    drop_files(&mut h, &[file]);
+    h.get_by_label("As attachments").click();
+    h.run();
+    assert_eq!(attachment_names(&h), ["z.log"]);
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Attachments);
+}
+
+/// Types a note with these links and shows its preview.
+fn preview_of(h: &mut Harness<'_, SyspadApp>, text: &str) {
+    type_text(h, text);
+    press(h, Modifiers::COMMAND, Key::P);
+}
+
+#[test]
+fn preview_link_opens_attachment() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "nginx.conf", b"x");
+    let mut h = harness(tmp.path());
+    let opened = fake_opener(h.state_mut(), Ok(()));
+    preview_of(&mut h, "see [cfg](.attachments/nginx.conf)");
+    h.get_by_label("cfg").click();
+    h.run();
+    assert_eq!(*opened.lock().unwrap(), [tmp.path().join(".attachments/nginx.conf")]);
+}
+
+#[test]
+fn preview_link_to_missing_attachment() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let opened = fake_opener(h.state_mut(), Ok(()));
+    preview_of(&mut h, "see [cfg](.attachments/nginx.conf) and [up](.attachments/../secret.md)");
+    h.get_by_label("cfg").click();
+    h.run();
+    assert_eq!(status(&h), "Attachment not found: nginx.conf");
+    h.get_by_label("up").click();
+    h.run();
+    assert_eq!(status(&h), "Attachment not found: ../secret.md");
+    assert!(opened.lock().unwrap().is_empty());
+}
+
+#[test]
+fn attachment_changes_are_committed() {
+    let r = repo();
+    with_upstream(&r);
+    let file = source_file(r.tmp.path(), "a.txt", "plain text\n");
+    let mut h = synced_harness(&r);
+    fake_attachment_picker(h.state_mut(), vec![file]);
+    attachments_view(&mut h);
+    h.get_by_label("+ Add attachment").click();
+    h.run();
+    settle_commit(&mut h, &r, "syspad: add a.txt");
+    assert_eq!(crate::git::tests::last_commit(&r.git()).1, [".attachments/a.txt"]);
+    rename_first(&mut h, "b.txt");
+    settle_commit(&mut h, &r, "syspad: rename a.txt to b.txt");
+    assert_eq!(crate::git::tests::last_commit(&r.git()).1, [".attachments/a.txt", ".attachments/b.txt"]);
+    h.get_by_label("🗑").click();
+    h.run();
+    h.get_by_label("Move to trash").click();
+    h.run();
+    settle_commit(&mut h, &r, "syspad: delete b.txt");
+    assert_eq!(crate::git::tests::last_commit(&r.git()).1, [".attachments/b.txt"]);
+}
+
+#[test]
+fn text_attachment_is_checked_for_secrets() {
+    let r = repo();
+    with_upstream(&r);
+    let conf = source_file(r.tmp.path(), "app.conf", "password=hunter2\n");
+    let png = r.tmp.path().join("src/a.png");
+    fs::write(&png, b"\x89PNG\x00password=hunter2").unwrap();
+    let mut h = synced_harness(&r);
+    fake_attachment_picker(h.state_mut(), vec![png, conf]);
+    attachments_view(&mut h);
+    h.get_by_label("+ Add attachment").click();
+    h.run();
+    settle_commit(&mut h, &r, "syspad: add a.png");
+    h.get_by_label("Possible secret in app.conf: not committed");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    h.run();
+    assert_eq!(commits(&r).lines().next(), Some("syspad: add a.png"));
+}
+
+#[test]
+fn preview_image_link_opens_attachment() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "error.png", b"png");
+    let mut h = harness(tmp.path());
+    let opened = fake_opener(h.state_mut(), Ok(()));
+    preview_of(&mut h, "see ![error.png](.attachments/error.png)");
+    h.get_by_label("error.png").click();
+    h.run();
+    assert_eq!(*opened.lock().unwrap(), [tmp.path().join(".attachments/error.png")]);
+}
+
+#[test]
+fn view_tabs_fit_on_one_row() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    let top = |label: &str| h.get_by_label(label).rect().top();
+    assert_eq!(top("Attachments"), top("Notes"));
+}
+
+#[test]
+fn attachment_names_line_up_after_the_icons() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "a.txt", b"a");
+    attach(tmp.path(), "a much longer name.txt", b"b");
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    let left = |label: &str| h.get_by_label(label).rect().left();
+    assert_eq!(left("a.txt"), left("a much longer name.txt"));
+    assert!(left("a.txt") - h.get_all_by_label("🗑").next().unwrap().rect().right() < 16.0);
+}
