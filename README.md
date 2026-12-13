@@ -187,7 +187,7 @@ Each new note opens in its own tab; the last one is active. Files that were not 
 
 ## Browse
 
-The left panel starts with the ☰ menu (backup, restore, notes folder, import, git sync, settings, help and about), then its three views.
+The left panel starts with the ☰ menu (backup, restore, notes folder, import, git sync, settings, help and about), then its four views.
 
 **Notes** lists every note, newest first. Narrow it down with:
 
@@ -202,6 +202,8 @@ The left panel starts with the ☰ menu (backup, restore, notes folder, import, 
 **Bookmarks** lists the notes you bookmarked, newest first. They have a ★ in every list.
 
 **Templates** lists the texts a new note can start with. See below.
+
+**Attachments** lists the files you keep next to your notes. See [Attachments](#attachments).
 
 Each row shows the time, the project in blue, then the title. Click a row to open the note in a tab. Change its project and save to rename the file.
 
@@ -257,6 +259,29 @@ A template can hold placeholders. The new note gets their values; the template k
 
 Write them exactly like this, without spaces. Anything else in braces, such as an Ansible `{{ inventory_hostname }}`, stays as it is.
 
+## Attachments
+
+An attachment is any file you keep with your notes: a config file, a screenshot, a PDF. Attachments are kept as they are in the `.attachments` folder of the notes folder. They are not tied to a note; a note links to them.
+
+In the **Attachments** view:
+
+- The search box filters the list by file name. Case doesn't matter.
+- Click a file to copy its link, ready to paste into a note: `[nginx.conf](.attachments/nginx.conf)`. Images get `![...]`. A name with a space or a parenthesis gets `<...>` around its path, so the link still works. The status bar shows what was copied.
+- ↗ opens the file with the program your system uses for it (`xdg-open` on Linux, Explorer on Windows).
+- ✏ renames it. Links to the old name in notes are not changed.
+- 🗑 moves it to `.trash` after you confirm.
+- **+ Add attachment** copies one or more files in. The original files are not changed.
+
+You can also drop files on the window. On the Attachments view they are added at once. On another view syspad asks: **As attachments**, **As notes** (imported like **☰ > Import files…**) or **Cancel**. Dropping files needs X11, XWayland or Windows: a native Wayland session does not pass dropped files to syspad. **+ Add attachment** works everywhere.
+
+- A file larger than 10 MB is not added.
+- A name that is taken gets ` (2)`, ` (3)` and so on before its extension. Nothing is overwritten.
+- Files that can't be added are listed in a dialog, with the reason.
+
+In the preview, a click on a link to `.attachments/...` opens the file. If it is not there, the status bar shows `Attachment not found: <name>`.
+
+Only the files directly in `.attachments` are listed. Hidden files and subfolders are left out.
+
 ## Find in a note
 
 Ctrl+G or 🔍 opens the find bar. It also opens when you click a search result.
@@ -267,12 +292,14 @@ Ctrl+G or 🔍 opens the find bar. It also opens when you click a search result.
 
 ## Backup and restore
 
-**☰ > Back up…** saves all notes, templates and bookmarks to a zip file, as saved: unsaved changes are left out. The trash, the font settings and files that are not `.md` are not included. On Linux, only you can read the file.
+**☰ > Back up…** saves all notes, templates, attachments and bookmarks to a zip file, as saved: unsaved changes are left out. The trash, the font settings and other files that are not `.md` are not included. On Linux, only you can read the file.
 
 **☰ > Restore…** adds the notes from a backup zip, or from a folder with notes. It never deletes or overwrites anything:
 
 - A note you already have with the same text is skipped.
 - If the text differs, both are kept. The restored note gets the next free second in its timestamp.
+- An attachment that differs from yours is kept as `name (2).ext`; the same file is skipped.
+- Older syspad versions restore such a backup without its attachments.
 
 You can type the paths. The buttons that open a system file dialog need a desktop portal or `zenity` on Linux.
 
@@ -303,8 +330,8 @@ A notes folder inside another repository is refused: its commits would go to tha
 
 With sync on:
 
-- Each save, rename, duplicate, import, move to the trash, bookmark change and template change is committed at once, with a message such as `syspad: save 20261210_101500-infra.md`. Only those files go into the commit: anything else you staged stays staged.
-- Before each commit, syspad looks for secrets the same way `syspad --redact` does. If it finds one, it asks: **Redact and commit** replaces each secret with `[REDACTED]` and commits, **Commit anyway** commits the text as it is, **Keep local** leaves the file uncommitted and asks again at its next save.
+- Each save, rename, duplicate, import, move to the trash, bookmark change, template change and attachment change is committed at once, with a message such as `syspad: save 20261210_101500-infra.md`. An added attachment is committed as `syspad: add <name>`. Only those files go into the commit: anything else you staged stays staged.
+- Before each commit, syspad looks for secrets the same way `syspad --redact` does, in notes, templates and text attachments. Images and other binary files are not checked. If it finds one, it asks: **Redact and commit** replaces each secret with `[REDACTED]` and commits, **Commit anyway** commits the text as it is, **Keep local** leaves the file uncommitted and asks again at its next save.
 - A sync pulls with rebase from the upstream, then pushes the current branch to it. It runs when syspad starts, every 5 minutes, and when you click **Sync now** in the sync window. The status bar shows **✔ Synced 10:42**, **🔄 Syncing…** or **⚠ Not synced**; hover over it for details, click it to open the sync window, which shows git's error and what to do. Local commits are kept when a sync fails.
 - syspad never force-pushes, deletes branches or changes a remote. It adds the remote `origin` only when you connect a folder that has none.
 
