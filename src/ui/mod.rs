@@ -755,6 +755,11 @@ impl eframe::App for SyspadApp {
                     }
                     ui.label(part);
                 }
+                if !self.preview {
+                    let (line, column) = crate::edit::position(&self.session.text, editor::caret(self, &ctx));
+                    ui.separator();
+                    ui.label(format!("Ln {line}, Col {column}"));
+                }
                 if let Some(status) = &self.status {
                     ui.separator();
                     ui.label(status);

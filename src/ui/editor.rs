@@ -186,6 +186,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         line_keys(app, ui.ctx());
     }
     let look = Look::of(ui.style());
+    let gutter = gutter_width(app, ui);
     let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
         let mut job = ui.ctx().memory_mut(|m| m.caches.cache::<HighlightCache>().get((buf.as_str(), &look)).clone());
         job.wrap.max_width = wrap;
@@ -207,13 +208,21 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             app.kept_cursor = egui::TextEdit::load_state(ui.ctx(), editor_id);
         }
         let mut output = None;
-        ui.add_sized(ui.available_size(), |ui: &mut egui::Ui| {
-            let out = edit.show(ui);
-            let resp = out.response.response.clone();
-            output = Some(out);
-            resp
+        let gutter_right = ui.cursor().left() + gutter;
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.add_space(gutter);
+            ui.add_sized(ui.available_size(), |ui: &mut egui::Ui| {
+                let out = edit.show(ui);
+                let resp = out.response.response.clone();
+                output = Some(out);
+                resp
+            });
         });
         let Some(out) = output else { return };
+        if gutter > 0.0 {
+            paint_line_numbers(ui, &out, gutter_right);
+        }
         let resp = out.response.response.clone();
         super::find::paint(&mut app.find, &app.session.text, ui, &out);
         if std::mem::take(&mut app.find.scroll)
@@ -281,6 +290,31 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     }
 }
 
+/// Width of the line number column, or 0 when it is off.
+fn gutter_width(app: &SyspadApp, ui: &egui::Ui) -> f32 {
+    if !app.settings.line_numbers {
+        return 0.0;
+    }
+    let digits = (app.session.text.matches('\n').count() + 1).to_string().len() as f32;
+    let font = egui::TextStyle::Monospace.resolve(ui.style());
+    let width = ui.fonts_mut(|f| f.glyph_width(&font, '0'));
+    (digits + 1.5) * width
+}
+
+/// Numbers each text line at the first row it takes, right-aligned before `right`.
+fn paint_line_numbers(ui: &egui::Ui, out: &egui::text_edit::TextEditOutput, right: f32) {
+    let font = egui::TextStyle::Monospace.resolve(ui.style());
+    let color = ui.visuals().weak_text_color();
+    let pad = ui.fonts_mut(|f| f.glyph_width(&font, '0')) / 2.0;
+    let rows = &out.galley.rows;
+    let numbers = crate::edit::numbered_rows(rows.iter().map(|r| r.ends_with_newline));
+    for (row, number) in rows.iter().zip(numbers) {
+        let Some(n) = number else { continue };
+        let y = out.galley_pos.y + row.rect().top();
+        ui.painter().text(egui::pos2(right - pad, y), egui::Align2::RIGHT_TOP, n.to_string(), font.clone(), color);
+    }
+}
+
 /// Collapsible panel at the right with the headings of the note. A click goes to the heading.
 fn outline(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let mut open = app.settings.outline;
@@ -331,6 +365,13 @@ fn selected_range(app: &SyspadApp, ctx: &egui::Context) -> std::ops::Range<usize
         let r = r.as_sorted_char_range();
         r.start.0.min(end)..r.end.0.min(end)
     })
+}
+
+/// Char index of the text cursor: the end of the selection that moves.
+pub(super) fn caret(app: &SyspadApp, ctx: &egui::Context) -> usize {
+    let end = app.session.text.chars().count();
+    let range = egui::TextEdit::load_state(ctx, editor_id(app)).and_then(|s| s.cursor.char_range());
+    range.map_or(end, |r| r.primary.index.0.min(end))
 }
 
 /// Char index where the editor selection starts.
@@ -660,6 +701,9 @@ fn text_menu(app: &mut SyspadApp, ui: &mut egui::Ui) {
             app.change_font_size(1.0);
         }
     });
+    if ui.checkbox(&mut app.settings.line_numbers, "Line numbers").on_hover_text("Number the lines at the left of the editor").changed() {
+        app.save_settings();
+    }
     ui.separator();
     ui.horizontal(|ui| {
         use crate::settings::Theme;

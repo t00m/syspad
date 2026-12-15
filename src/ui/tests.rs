@@ -4662,3 +4662,28 @@ fn typing_in_highlighted_text_keeps_the_cursor() {
     type_text(&mut h, "X");
     assert_eq!(h.state().session.text, "# a `bX` c");
 }
+
+#[test]
+fn status_bar_shows_the_cursor_position() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "ab\ncd");
+    press(&mut h, Modifiers::NONE, Key::ArrowLeft);
+    h.get_by_label("Ln 2, Col 2");
+}
+
+#[test]
+fn line_numbers_check_box_moves_the_text_and_is_saved() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "a\nb");
+    let left = h.get_by_role(Role::MultilineTextInput).rect().left();
+    h.get_by_label(super::editor::TEXT).click();
+    h.run();
+    h.get_by_label("Line numbers").click();
+    h.run();
+    assert!(h.state().settings.line_numbers);
+    let saved = fs::read_to_string(crate::settings::path(tmp.path())).unwrap();
+    assert!(saved.contains("line_numbers = true"));
+    assert!(h.get_by_role(Role::MultilineTextInput).rect().left() > left);
+}

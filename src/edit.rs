@@ -82,6 +82,31 @@ fn next_marker(line: &str, m: &Marker) -> String {
     format!("{}{bullet} {task}", &line[..m.indent])
 }
 
+/// Line and column of a char position, both counted from 1.
+pub fn position(text: &str, cursor: usize) -> (usize, usize) {
+    let before = &text[..byte_at(text, cursor)];
+    let line = before.matches('\n').count() + 1;
+    let column = chars(&before[line_bounds(before, before.len()).0..]) + 1;
+    (line, column)
+}
+
+/// Line number for each laid out row, given whether each row ends a line. Wrapped rows get none.
+pub fn numbered_rows(ends_line: impl IntoIterator<Item = bool>) -> Vec<Option<usize>> {
+    let mut line = 0;
+    let mut starts = true;
+    ends_line
+        .into_iter()
+        .map(|ends| {
+            let number = starts.then(|| {
+                line += 1;
+                line
+            });
+            starts = ends;
+            number
+        })
+        .collect()
+}
+
 /// Whether the cursor is on a list item.
 pub fn on_list_item(text: &str, cursor: usize) -> bool {
     let (start, end) = line_bounds(text, byte_at(text, cursor));
@@ -455,6 +480,20 @@ mod tests {
     #[test]
     fn reverse_lines() {
         assert_eq!(lines("a\nb\nc\nd", 0, 5, Lines::Reverse), edit("c\nb\na\nd", 0, 5));
+    }
+
+    #[test]
+    fn cursor_position_counts_from_one() {
+        assert_eq!(position("ab\ncd", 4), (2, 2));
+        assert_eq!(position("", 0), (1, 1));
+        assert_eq!(position("ñé\n", 2), (1, 3));
+        assert_eq!(position("a\n", 2), (2, 1));
+    }
+
+    #[test]
+    fn wrapped_rows_get_one_number() {
+        assert_eq!(numbered_rows([false, true, true, false]), [Some(1), None, Some(2), Some(3)]);
+        assert!(numbered_rows([]).is_empty());
     }
 
     #[test]
