@@ -31,6 +31,18 @@ syspad saves a note only when you ask: Ctrl+S or 💾.
 - If another program changed the file of the open note, syspad asks whether to keep both, keep your text or load the file. It never overwrites the other change silently.
 - If a save fails, your text stays in the editor and the status bar shows why.
 
+### Drafts
+
+While a note has unsaved changes, syspad keeps a copy of its text as a draft every 30 seconds. Drafts never go into the notes folder or git: they live in a `drafts` folder next to the default `notes` folder, which only you can read. A save, a discard or closing the tab deletes the draft.
+
+If syspad stops before you save, for example after a crash or a power cut, the next start shows **Unsaved text found**:
+
+- **Restore** opens the text as an unsaved note, in its note if the file still exists, else as a new note in the same project. Check it, then Ctrl+S saves it.
+- **Discard** deletes one draft, **Discard all** deletes them all.
+- **Later** keeps them for the next start.
+
+Drafts are plain text and keep secrets as they are typed.
+
 ## Tabs
 
 Each note you open gets its own tab above the editor.

@@ -73,6 +73,17 @@ An empty note is never saved: if you delete all the text of a note, its file kee
 
 If another program changed the file of the open note, syspad does not overwrite it. It asks whether to keep both, keep your text or load the file. If a save fails, your text stays in the editor and the status bar shows why.
 
+### Drafts
+
+While a note has unsaved changes, syspad writes a draft of its text every 30 seconds, and only when the text changed. Drafts are not notes: they live outside the notes folder, so git sync never sees them.
+
+- Packages and the AppImage: `~/.local/share/syspad/drafts/<id>/`, or under `$XDG_DATA_HOME`.
+- Portable, and on Windows: a `drafts` folder next to the program.
+
+`<id>` stands for the notes folder, and a file `folder` in it names that folder. On Linux the folder is readable only by you. Drafts keep the text as typed, secrets included.
+
+A save, a discard or closing the tab deletes the draft. If syspad stops before that, after a crash, a kill or a power cut, the next start shows **Unsaved text found** with each draft: its note, project and time. **Restore** opens one as an unsaved note, in its note if the file still exists, else as a new note in that project. Only one note can hold unsaved text, so the other drafts wait for the next start. **Discard** and **Discard all** delete drafts, and **Later** keeps them. If a draft can't be written, the status bar says `Can't write draft:` and why, once.
+
 ## Command line
 
 ```
