@@ -60,6 +60,11 @@ Hover an icon to see its name and shortcut. Lines separate the groups: the proje
 
 Right click in the editor for Copy, Paste, Insert timestamp, Run command…, Redact secrets and Select all.
 
+## Editing
+
+- **Lists**: Enter at the end of a list item starts the next one, with the same indent and marker. Numbers go up by one, and a task item starts unticked: `- [x] drain web01` gives `- [ ] `. Enter on an item that holds only its marker ends the list.
+- **Indent**: Tab and Shift+Tab add or remove two spaces at the start of the selected lines, which stay selected. With nothing selected, they do the same on a list item. Elsewhere, Tab inserts a tab.
+
 ## Status bar
 
 The bottom bar sums up the note: its kind, then its lines, words and characters. The kind comes from the Note's metadata, such as Procedure or Change. A note without it shows **Note not classified yet**. Messages from syspad follow. On the right are the sync state and the time of the note.
@@ -299,6 +304,8 @@ If a window is already open on the same notes folder, a new start hands its work
 | Ctrl+G | Find in this note |
 | Ctrl+R | Run a command |
 | Ctrl+M | Note's metadata editor |
+| Enter | Continue a list, or end it on an empty item |
+| Tab, Shift+Tab | Indent or outdent the selected lines or the list item |
 | F3, Shift+F3 | Next or previous match |
 | Esc | Close the find bar, or clear the selection |
 | F5 | Rescan the notes folder |
