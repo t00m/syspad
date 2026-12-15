@@ -4672,7 +4672,7 @@ fn discard_all_and_later() {
 }
 
 fn look(dark: bool) -> super::editor::Look {
-    let mut style = eframe::egui::Style { visuals: if dark { eframe::egui::Visuals::dark() } else { eframe::egui::Visuals::light() }, ..Default::default() };
+    let mut style = eframe::egui::Style { visuals: super::theme::visuals(dark), ..Default::default() };
     crate::fonts::editor_style(&mut style, 12.0);
     super::editor::Look::of(&style)
 }
@@ -5167,4 +5167,17 @@ fn narrow_window_hides_the_top_bar_words() {
         let rect = h.get_by_label(name).rect();
         assert!(rect.width() > 2.0 * rect.height(), "{name} has no word again: {rect:?}");
     }
+}
+
+#[test]
+fn both_themes_use_syspad_colours() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let panel = |h: &Harness<'_, SyspadApp>| h.ctx.global_style().visuals.panel_fill;
+    h.ctx.set_theme(eframe::egui::Theme::Light);
+    h.run();
+    assert_eq!(panel(&h), eframe::egui::Color32::from_rgb(0xf3, 0xf3, 0xf3));
+    h.ctx.set_theme(eframe::egui::Theme::Dark);
+    h.run();
+    assert_eq!(panel(&h), eframe::egui::Color32::from_rgb(0x20, 0x21, 0x24));
 }

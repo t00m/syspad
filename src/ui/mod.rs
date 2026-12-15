@@ -10,6 +10,7 @@ mod help;
 mod import;
 mod metadata;
 mod palette;
+mod theme;
 mod preview;
 mod settings;
 mod sidebar;
@@ -420,6 +421,8 @@ impl SyspadApp {
         if std::mem::replace(&mut self.style_ready, true) {
             return;
         }
+        ctx.set_visuals_of(egui::Theme::Dark, theme::visuals(true));
+        ctx.set_visuals_of(egui::Theme::Light, theme::visuals(false));
         ctx.set_theme(theme_preference(self.settings.theme));
         let mut data = None;
         if let Some(family) = self.settings.font_family.clone() {

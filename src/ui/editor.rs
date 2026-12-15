@@ -40,8 +40,7 @@ impl Look {
             strong: v.strong_text_color(),
             link: v.hyperlink_color,
             weak: v.weak_text_color(),
-            // The editor background is `extreme_bg_color`, so code takes the button colour.
-            code_bg: v.widgets.inactive.weak_bg_fill,
+            code_bg: v.faint_bg_color,
         }
     }
 }
