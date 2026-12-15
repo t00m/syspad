@@ -21,6 +21,62 @@ pub(super) const OUTLINE: &str = "TOC";
 pub(super) const METADATA: &str = "🏷";
 pub(super) const TEXT: &str = "Aa";
 
+/// Colours and font of the highlighted editor text.
+#[derive(Clone, PartialEq, Hash)]
+pub(super) struct Look {
+    pub(super) font: egui::FontId,
+    pub(super) text: egui::Color32,
+    pub(super) strong: egui::Color32,
+    pub(super) link: egui::Color32,
+    pub(super) weak: egui::Color32,
+    pub(super) code_bg: egui::Color32,
+}
+
+impl Look {
+    pub(super) fn of(style: &egui::Style) -> Self {
+        let v = &style.visuals;
+        Self {
+            font: egui::TextStyle::Monospace.resolve(style),
+            text: v.text_color(),
+            strong: v.strong_text_color(),
+            link: v.hyperlink_color,
+            weak: v.weak_text_color(),
+            // The editor background is `extreme_bg_color`, so code takes the button colour.
+            code_bg: v.widgets.inactive.weak_bg_fill,
+        }
+    }
+}
+
+/// The note as styled text for the editor. Only colours change, never the text.
+pub(super) fn highlight_job(text: &str, look: &Look) -> egui::text::LayoutJob {
+    use crate::highlight::Style;
+    let mut job = egui::text::LayoutJob::default();
+    for (range, style) in crate::highlight::spans(text) {
+        let mut format = egui::TextFormat::simple(look.font.clone(), look.text);
+        match style {
+            Style::Plain => {}
+            Style::Heading | Style::Strong => format.color = look.strong,
+            Style::Link => format.color = look.link,
+            Style::Weak => format.color = look.weak,
+            Style::Code => format.background = look.code_bg,
+        }
+        job.append(&text[range], 0.0, format);
+    }
+    job
+}
+
+#[derive(Default)]
+struct Highlighter;
+
+impl egui::cache::ComputerMut<(&str, &Look), egui::text::LayoutJob> for Highlighter {
+    fn compute(&mut self, (text, look): (&str, &Look)) -> egui::text::LayoutJob {
+        highlight_job(text, look)
+    }
+}
+
+/// Styled text of the last frames, so an unchanged note is not styled again.
+type HighlightCache = egui::cache::FrameCache<egui::text::LayoutJob, Highlighter>;
+
 /// A separator as high as one button, so the toolbar keeps its height.
 fn bar_separator(ui: &mut egui::Ui) {
     let height = ui.spacing().interact_size.y;
@@ -129,12 +185,19 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         list_keys(app, ui.ctx());
         line_keys(app, ui.ctx());
     }
+    let look = Look::of(ui.style());
+    let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
+        let mut job = ui.ctx().memory_mut(|m| m.caches.cache::<HighlightCache>().get((buf.as_str(), &look)).clone());
+        job.wrap.max_width = wrap;
+        ui.fonts_mut(|f| f.layout_job(job))
+    };
     egui::ScrollArea::vertical().id_salt(editor_id).show(ui, |ui| {
         let edit = egui::TextEdit::multiline(&mut app.session.text)
             .id(editor_id)
             .code_editor()
             .desired_width(f32::INFINITY)
-            .hint_text("Type or paste here");
+            .hint_text("Type or paste here")
+            .layouter(&mut layouter);
         // egui moves the cursor on any press and drag; a right click must keep the selection.
         let (right_press, right_down) = ui.input(|i| {
             let b = egui::PointerButton::Secondary;

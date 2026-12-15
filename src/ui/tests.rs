@@ -4621,3 +4621,44 @@ fn discard_all_and_later() {
     h.run();
     assert!(left_drafts(notes.path(), root.path()).is_empty());
 }
+
+fn look(dark: bool) -> super::editor::Look {
+    let mut style = eframe::egui::Style { visuals: if dark { eframe::egui::Visuals::dark() } else { eframe::egui::Visuals::light() }, ..Default::default() };
+    crate::fonts::editor_style(&mut style, 12.0);
+    super::editor::Look::of(&style)
+}
+
+#[test]
+fn highlight_job_keeps_the_text() {
+    let text = "---\nCategory: Note\n---\n# T\nrun `ls` see https://x.org **b** [REDACTED]\n```\ncode\n```\n";
+    let job = super::editor::highlight_job(text, &look(true));
+    assert_eq!(job.text, text);
+    let mut at = 0;
+    for s in &job.sections {
+        assert_eq!(s.byte_range.start.0, at);
+        at = s.byte_range.end.0;
+    }
+    assert_eq!(at, text.len());
+}
+
+#[test]
+fn highlight_colours_follow_the_theme() {
+    let (dark, light) = (look(true), look(false));
+    assert_ne!(dark.code_bg, light.code_bg);
+    assert_ne!(dark.link, light.link);
+    let job = super::editor::highlight_job("# T\nx", &dark);
+    assert_eq!(job.sections[0].format.color, dark.strong);
+    assert_eq!(job.sections[1].format.color, dark.text);
+}
+
+#[test]
+fn typing_in_highlighted_text_keeps_the_cursor() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "# a `b` c");
+    press(&mut h, Modifiers::NONE, Key::ArrowLeft);
+    press(&mut h, Modifiers::NONE, Key::ArrowLeft);
+    press(&mut h, Modifiers::NONE, Key::ArrowLeft);
+    type_text(&mut h, "X");
+    assert_eq!(h.state().session.text, "# a `bX` c");
+}
