@@ -511,6 +511,11 @@ syspad keeps the values your notes use in `.syspad-metadata.json` in the notes f
 
 The preview shows the metadata closed, as **Note's metadata**, above the note.
 
+## Command palette and quick open
+
+- **Command palette**: Ctrl+Shift+P lists every action of syspad with its key, such as **Save**, **Redact secrets** or **Lines: Sort**. Type a few of its letters in order, such as `rdsc` for **Redact secrets**, and press Enter. Up and Down pick another row, Esc closes the list. An action that can't run now, such as an edit while the preview shows, stays in the list, greyed.
+- **Quick open**: Ctrl+O lists the notes of the folder by title and project, the last changed first. Type a few letters of a title or a project and press Enter to open the note, or to go to its tab when it is open already.
+
 ## Shortcuts
 
 | Key | Action |
@@ -531,6 +536,8 @@ The preview shows the metadata closed, as **Note's metadata**, above the note.
 | Ctrl+T | Insert a `- HH:MM ` timeline line |
 | Ctrl+Shift+D, Ctrl+Shift+K | Duplicate or delete the lines |
 | Alt+Up, Alt+Down | Move the lines up or down |
+| Ctrl+Shift+P | Command palette |
+| Ctrl+O | Quick open a note |
 | Ctrl+J | Go to a line |
 | Tab, Shift+Tab | Indent or outdent the selected lines or the list item |
 | F3, Shift+F3 | Next or previous match |
