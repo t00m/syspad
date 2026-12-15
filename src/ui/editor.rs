@@ -76,9 +76,9 @@ impl egui::cache::ComputerMut<(&str, &Look), egui::text::LayoutJob> for Highligh
 /// Styled text of the last frames, so an unchanged note is not styled again.
 type HighlightCache = egui::cache::FrameCache<egui::text::LayoutJob, Highlighter>;
 
-/// A top bar button: icon and word. `selected` makes it a toggle. Its name is the word.
-fn bar_button(ui: &mut egui::Ui, icon: &str, word: &str, selected: Option<bool>) -> egui::Response {
-    let text = super::sidebar::icon_text(ui, icon, word);
+/// A top bar button: icon and word, or the icon alone when `compact`. `selected` makes it a toggle. Its name is the word.
+fn bar_button(ui: &mut egui::Ui, icon: &str, word: &str, selected: Option<bool>, compact: bool) -> egui::Response {
+    let text = super::sidebar::icon_text(ui, icon, if compact { "" } else { word });
     let resp = match selected {
         Some(on) => ui.add(egui::Button::selectable(on, text)),
         None => ui.add(egui::Button::new(text)),
@@ -91,9 +91,9 @@ fn bar_button(ui: &mut egui::Ui, icon: &str, word: &str, selected: Option<bool>)
 }
 
 /// A separator as high as one button, so the toolbar keeps its height.
-fn bar_separator(ui: &mut egui::Ui) {
+fn bar_separator(ui: &mut egui::Ui) -> egui::Response {
     let height = ui.spacing().interact_size.y;
-    ui.add_sized([2.0, height], egui::Separator::default().vertical().spacing(2.0));
+    ui.add_sized([2.0, height], egui::Separator::default().vertical().spacing(2.0))
 }
 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
@@ -107,23 +107,37 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     // The left group wraps in the width the right group, measured last frame, leaves free.
     let right_id = egui::Id::unique("toolbar-right-width");
     let right_width = ui.data(|d| d.get_temp::<f32>(right_id)).unwrap_or(240.0);
+    // Width the whole bar takes with its words, measured the last time it showed them.
+    let full_id = egui::Id::unique("toolbar-full-width");
+    let full = ui.data(|d| d.get_temp::<f32>(full_id));
+    // Words hide, all at once, when the bar with words would not fit one row.
+    let compact = full.is_some_and(|need| ui.available_width() < need);
     ui.horizontal_top(|ui| {
-        let left_width = (ui.available_width() - right_width - ui.spacing().item_spacing.x).max(0.0);
+        let gap = ui.spacing().item_spacing.x;
+        let left_width = (ui.available_width() - right_width - gap).max(0.0);
         let left = egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true);
+        let mut need = PICKER_WIDTH + gap;
         ui.allocate_ui_with_layout(egui::vec2(left_width, 0.0), left, |ui| {
             use egui_phosphor::regular as ph;
+            let mut count = |r: egui::Response| {
+                need += r.rect.width() + gap;
+                r
+            };
             picker(app, ui);
-            if bar_button(ui, ph::FLOPPY_DISK, SAVE, None).on_hover_text("Save (Ctrl+S)").clicked() {
+            let save = count(bar_button(ui, ph::FLOPPY_DISK, SAVE, None, compact));
+            if save.on_hover_text("Save (Ctrl+S)").clicked() {
                 app.save();
             }
-            if bar_button(ui, ph::EYE, PREVIEW, Some(app.preview)).on_hover_text("Preview (Ctrl+P)").clicked() {
+            let preview = count(bar_button(ui, ph::EYE, PREVIEW, Some(app.preview), compact));
+            if preview.on_hover_text("Preview (Ctrl+P)").clicked() {
                 app.preview = !app.preview;
             }
-            bar_separator(ui);
-            if bar_button(ui, ph::MAGNIFYING_GLASS, FIND, None).on_hover_text("Find in this note (Ctrl+G)").clicked() {
+            count(bar_separator(ui));
+            let find = count(bar_button(ui, ph::MAGNIFYING_GLASS, FIND, None, compact));
+            if find.on_hover_text("Find in this note (Ctrl+G)").clicked() {
                 app.open_find();
             }
-            let run = bar_button(ui, ph::TERMINAL_WINDOW, RUN, None);
+            let run = count(bar_button(ui, ph::TERMINAL_WINDOW, RUN, None, compact));
             if run.on_hover_text("Run a command and insert its output (Ctrl+R)").clicked() {
                 app.open_command();
             }
@@ -137,16 +151,24 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             menu.ui(ui, |ui| text_menu(app, ui)).0.on_hover_text("Text size, theme and font");
             use egui_phosphor::regular as ph;
             bar_separator(ui);
-            let outline = bar_button(ui, ph::LIST_BULLETS, OUTLINE, Some(app.settings.outline));
+            let outline = bar_button(ui, ph::LIST_BULLETS, OUTLINE, Some(app.settings.outline), compact);
             if outline.on_hover_text("Outline: headings of the note").clicked() {
                 app.settings.outline = !app.settings.outline;
                 app.save_settings();
             }
-            if bar_button(ui, ph::TAG, METADATA, Some(app.settings.metadata)).on_hover_text("Metadata (Ctrl+M)").clicked() {
+            let metadata = bar_button(ui, ph::TAG, METADATA, Some(app.settings.metadata), compact);
+            if metadata.on_hover_text("Metadata (Ctrl+M)").clicked() {
                 super::metadata::toggle(app);
             }
             let used = start - ui.cursor().right();
             ui.data_mut(|d| d.insert_temp(right_id, used));
+            // The left group was laid out for another width: redo the frame before anyone sees it.
+            if (used - right_width).abs() > 0.5 {
+                ui.ctx().request_discard("top bar width");
+            }
+            if !compact {
+                ui.data_mut(|d| d.insert_temp(full_id, need + gap + used));
+            }
         });
     });
     ui.separator();

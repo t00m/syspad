@@ -5144,3 +5144,27 @@ fn task_count_is_in_the_status_bar_and_the_top_bar_keeps_its_row() {
     let (save, run) = (h.get_by_label(super::editor::SAVE).rect(), h.get_by_label(super::editor::RUN).rect());
     assert!((run.center().y - save.center().y).abs() < 2.0, "Run wrapped: {run:?}");
 }
+
+#[test]
+fn narrow_window_hides_the_top_bar_words() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    use super::editor::{FIND, METADATA, OUTLINE, PREVIEW, RUN, SAVE};
+    let names = [SAVE, PREVIEW, FIND, RUN, METADATA, OUTLINE];
+    // Too narrow for the words, wide enough for the icons.
+    h.set_size(eframe::egui::vec2(800.0, 700.0));
+    h.run();
+    let save = h.get_by_label(SAVE).rect();
+    for name in names {
+        let rect = h.get_by_label(name).rect();
+        assert!((rect.center().y - save.center().y).abs() < 2.0, "{name} wrapped: {rect:?}");
+        // Only the icon is left.
+        assert!(rect.width() < 1.5 * rect.height(), "{name} still has its word: {rect:?}");
+    }
+    h.set_size(eframe::egui::vec2(1000.0, 700.0));
+    h.run();
+    for name in names {
+        let rect = h.get_by_label(name).rect();
+        assert!(rect.width() > 2.0 * rect.height(), "{name} has no word again: {rect:?}");
+    }
+}
