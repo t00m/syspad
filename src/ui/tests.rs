@@ -18,6 +18,14 @@ fn harness(dir: &Path) -> Harness<'static, SyspadApp> {
     h
 }
 
+/// Shows a view of the left panel through its dropdown.
+fn pick_view(h: &mut Harness<'_, SyspadApp>, name: &str) {
+    h.get_by_role_and_label(Role::ComboBox, "View").click();
+    h.run();
+    h.get_by_label(name).click();
+    h.run();
+}
+
 fn type_text(h: &mut Harness<'_, SyspadApp>, text: &str) {
     h.event(Event::Text(text.into()));
     h.run();
@@ -418,7 +426,9 @@ fn icon_glyphs_are_in_fonts() {
     let h = harness(tmp.path());
     let font = eframe::egui::FontId::proportional(14.0);
     use super::editor::{COPY, FIND, PASTE, PREVIEW, RUN, SAVE};
-    for icon in ["➕", "✏", "🗑", "★", "•", "×", "☰", SAVE, PREVIEW, COPY, PASTE, FIND, RUN] {
+    use egui_phosphor::regular as ph;
+    let views = [ph::LIST, ph::NOTE, ph::BOOKMARK_SIMPLE, ph::STACK, ph::PAPERCLIP, ph::IMAGE];
+    for icon in ["➕", "✏", "🗑", "★", "•", "×", SAVE, PREVIEW, COPY, PASTE, FIND, RUN].into_iter().chain(views) {
         assert!(h.ctx.fonts_mut(|f| f.has_glyphs(&font, icon)), "missing glyph {icon}");
     }
 }
@@ -649,7 +659,7 @@ fn copy_in_preview_gives_markdown_source() {
 fn about_shows_and_closes() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("About syspad…").click();
     h.run();
@@ -1001,13 +1011,13 @@ fn bookmark_action_adds_note_to_bookmarks_view() {
     at_dec_2026(&mut h);
     row_menu(&mut h, 0, "Bookmark");
     assert_eq!(h.get_all_by_label_contains("★").count(), 1);
-    h.get_by_label("Bookmarks").click();
+    pick_view(&mut h, "Bookmarks");
     h.run();
     h.get_by_label_contains("Rotate logs");
     h.get_by_label("1 note");
     assert!(h.query_by_label_contains("Disk full").is_none());
     let mut h2 = harness(tmp.path());
-    h2.get_by_label("Bookmarks").click();
+    pick_view(&mut h2, "Bookmarks");
     h2.run();
     h2.get_by_label_contains("Rotate logs");
     row_menu(&mut h2, 0, "Remove bookmark");
@@ -1025,7 +1035,7 @@ fn bookmark_follows_rename_and_is_dropped_on_delete() {
     h.run();
     h.state_mut().picker.input = "infra".into();
     press(&mut h, Modifiers::COMMAND, Key::S);
-    h.get_by_label("Bookmarks").click();
+    pick_view(&mut h, "Bookmarks");
     h.run();
     h.get_all_by_label_contains("Rotate logs").next().unwrap();
     row_menu(&mut h, 0, "Move to trash");
@@ -1757,7 +1767,7 @@ fn template_placeholders_are_filled_in_the_new_note() {
     let tmp = tempfile::tempdir().unwrap();
     template(tmp.path(), "Check.md", "# {{hostname}} on {{date}}\n{{ ansible_var }}\n");
     let mut h = harness(tmp.path());
-    h.get_by_label("Templates").click();
+    pick_view(&mut h, "Templates");
     h.run();
     h.get_by_label("Check").click();
     h.run();
@@ -1775,7 +1785,7 @@ fn template_fills_a_new_note_only() {
     template(tmp.path(), "Problem.md", "# Incident\n");
     let mut h = harness(tmp.path());
     open_note(&mut h, "ALPHA");
-    h.get_by_label("Templates").click();
+    pick_view(&mut h, "Templates");
     h.run();
     h.get_by_label("Problem").click();
     h.run();
@@ -1798,7 +1808,7 @@ fn template_fills_a_new_note_only() {
 fn templates_are_created_edited_and_trashed() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("Templates").click();
+    pick_view(&mut h, "Templates");
     h.run();
     h.get_by_label("New template").click();
     h.run();
@@ -1825,7 +1835,7 @@ fn templates_are_created_edited_and_trashed() {
 fn closing_with_an_unsaved_template_waits() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("Templates").click();
+    pick_view(&mut h, "Templates");
     h.run();
     h.get_by_label("New template").click();
     h.run();
@@ -1840,7 +1850,7 @@ fn closing_with_an_unsaved_template_waits() {
 
 /// Opens an entry of the ☰ menu and fills in its path.
 fn files_dialog(h: &mut Harness<'_, SyspadApp>, entry: &str, path: &Path) {
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label(entry).click();
     h.run();
@@ -2059,7 +2069,7 @@ fn hidden_notes_leave_the_selection() {
     h.state_mut().sidebar.project = Some("ops".into());
     h.run();
     assert_eq!(selected(&h), [LOGS]);
-    h.get_by_label("Templates").click();
+    pick_view(&mut h, "Templates");
     h.run();
     assert!(selected(&h).is_empty());
 }
@@ -2279,7 +2289,7 @@ fn pick_start(dir: &Path, project: &str, answer: Option<Vec<std::path::PathBuf>>
 }
 
 fn menu_import(h: &mut Harness<'_, SyspadApp>) {
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("Import files…").click();
     h.run();
@@ -2289,7 +2299,7 @@ fn menu_import(h: &mut Harness<'_, SyspadApp>) {
 fn menu_has_import_files() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("Import files…");
 }
@@ -2397,7 +2407,7 @@ fn menu_offers_register() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     fake_file_types(h.state_mut(), false);
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("Register file types");
     assert!(h.query_by_label("Unregister file types").is_none());
@@ -2408,7 +2418,7 @@ fn menu_offers_unregister() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     fake_file_types(h.state_mut(), true);
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("Unregister file types");
     assert!(h.query_by_label("Register file types").is_none());
@@ -2419,7 +2429,7 @@ fn register_item_shows_result() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     let state = fake_file_types(h.state_mut(), false);
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("Register file types").click();
     h.run();
@@ -2437,7 +2447,7 @@ fn menu_has_no_register_off_windows() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     assert!(h.state().file_types.is_none());
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("Import files…");
     assert!(h.query_by_label_contains("file types").is_none());
@@ -2707,9 +2717,11 @@ fn project_and_period_filters_share_one_row() {
 fn menu_icon_comes_first_in_the_sidebar() {
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
-    let menu = h.get_by_label("☰").rect();
-    let notes = h.get_by_label("Notes").rect();
+    let menu = h.get_by_label("Menu").rect();
+    let notes = h.get_by_role_and_label(Role::ComboBox, "View").rect();
     assert!(menu.right() <= notes.left(), "{menu:?} {notes:?}");
+    // The dropdown fills the row but stays inside the panel, a third of the window at most.
+    assert!(notes.right() <= h.ctx.content_rect().width() / 3.0, "{notes:?}");
     assert!((menu.center().y - notes.center().y).abs() < 2.0);
 }
 
@@ -2821,7 +2833,7 @@ fn settle(h: &mut Harness<'_, SyspadApp>, done: impl Fn(&SyspadApp) -> bool) {
 }
 
 fn menu_sync(h: &mut Harness<'_, SyspadApp>) {
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("Sync with git…").click();
     // The sync window shows a spinner while git runs.
@@ -3231,7 +3243,7 @@ fn template_changes_are_committed() {
     let r = repo();
     with_upstream(&r);
     let mut h = sync_harness(&r);
-    h.get_by_label("Templates").click();
+    pick_view(&mut h, "Templates");
     h.run();
     h.get_by_label("New template").click();
     h.run();
@@ -3256,7 +3268,7 @@ fn import_is_committed() {
     let file = r.tmp.path().join("report.txt");
     fs::write(&file, "load average").unwrap();
     fake_picker(h.state_mut(), Some(vec![file]));
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("Import files…").click();
     h.run();
@@ -3505,7 +3517,7 @@ fn keep_local_rename_is_committed_later() {
 // Settings window.
 
 fn open_settings(h: &mut Harness<'_, SyspadApp>) {
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("Settings…").click();
     h.run();
@@ -3608,7 +3620,7 @@ fn f1_opens_the_guide() {
 fn help_from_the_menu_and_f1() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("Help…").click();
     h.run();
@@ -3817,7 +3829,7 @@ fn attach(dir: &Path, name: &str, bytes: &[u8]) {
 }
 
 fn attachments_view(h: &mut Harness<'_, SyspadApp>) {
-    h.get_by_label("Attachments").click();
+    pick_view(h, "Attachments");
     h.run();
 }
 
@@ -3870,7 +3882,7 @@ fn attachments_view_empty_states() {
     attachments_view(&mut h);
     h.get_by_label("No attachments");
     attach(tmp.path(), "a.txt", b"x");
-    h.get_by_label("Attachments").click();
+    pick_view(&mut h, "Attachments");
     h.run();
     type_text(&mut h, "zzz");
     h.get_by_label("No attachment matches");
@@ -3993,7 +4005,7 @@ fn image_names(h: &Harness<'_, SyspadApp>) -> Vec<String> {
 }
 
 fn images_view(h: &mut Harness<'_, SyspadApp>) {
-    h.get_by_label("Images").click();
+    pick_view(h, "Images");
     h.run();
 }
 
@@ -4207,23 +4219,33 @@ fn preview_image_link_opens_attachment() {
 }
 
 #[test]
-fn view_tabs_fit_on_one_row() {
+fn view_dropdown_shows_the_current_view() {
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
-    let top = |label: &str| h.get_by_label(label).rect().top();
-    for view in ["Bookmarks", "Templates", "Attachments", "Images"] {
-        assert_eq!(top(view), top("Notes"), "{view}");
+    let view = h.get_by_role_and_label(Role::ComboBox, "View");
+    assert!(view.value().is_some_and(|v| v.contains("Notes")), "{:?}", view.value());
+}
+
+#[test]
+fn view_dropdown_lists_views_with_their_keys() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_role_and_label(Role::ComboBox, "View").click();
+    h.run();
+    for (n, name) in ["Notes", "Bookmarks", "Templates", "Attachments", "Images"].into_iter().enumerate() {
+        h.get_by_label(name);
+        h.get_by_label(&format!("Ctrl+{}", n + 1));
     }
 }
 
 #[test]
-fn view_buttons_show_their_name_on_hover() {
+fn view_dropdown_switches_the_view() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("Images").hover();
-    h.run();
-    h.run();
-    assert!(h.query_all_by_label("Images").count() >= 2, "no tooltip");
+    pick_view(&mut h, "Templates");
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Templates);
+    let view = h.get_by_role_and_label(Role::ComboBox, "View");
+    assert!(view.value().is_some_and(|v| v.contains("Templates")), "{:?}", view.value());
 }
 
 #[test]
@@ -4234,7 +4256,7 @@ fn images_view_lists_images_and_copies_their_link() {
     h.get_by_label("No images");
     attach(tmp.path(), "error.png", b"png");
     attach(tmp.path(), "nginx.conf", b"conf");
-    h.get_by_label("Images").click();
+    pick_view(&mut h, "Images");
     h.run();
     assert_eq!(image_names(&h), ["error.png"]);
     assert!(h.query_by_label("nginx.conf").is_none());

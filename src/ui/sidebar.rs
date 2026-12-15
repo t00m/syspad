@@ -122,12 +122,12 @@ const PROJECT_WIDTH: f32 = 90.0;
 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
-    // Wraps so a narrow panel never grows past its maximum width.
-    ui.horizontal_wrapped(|ui| {
-        // Tight enough for the menu and the five view buttons to fit in one row at the default width.
+    // The menu, then the view dropdown in the rest of the row.
+    ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         ui.spacing_mut().button_padding.x = 4.0;
-        ui.menu_button("☰", |ui| {
+        let menu = egui::containers::menu::MenuButton::new(icon_text(ui, egui_phosphor::regular::LIST, ""));
+        let (menu, _) = menu.ui(ui, |ui| {
             for (label, kind) in
                 [("Back up…", files::Kind::Backup), ("Restore…", files::Kind::Restore), ("Notes folder…", files::Kind::Folder)]
             {
@@ -156,24 +156,11 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 app.show_about = true;
                 ui.close();
             }
-        })
-        .response
-        .on_hover_text("Backup, restore, notes folder, import, git sync, settings and help");
-        for (tab, glyph, name) in VIEWS {
-            if view_button(ui, &mut app.sidebar.tab, tab, glyph, name).clicked() {
-                match tab {
-                    Tab::Templates => app.reload_templates(),
-                    Tab::Attachments => {
-                        app.reload_attachments();
-                        app.sidebar.attach_focus = true;
-                    }
-                    Tab::Images => {
-                        app.reload_attachments();
-                        app.sidebar.image_focus = true;
-                    }
-                    Tab::Notes | Tab::Bookmarks => {}
-                }
-            }
+        });
+        menu.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Menu"));
+        menu.on_hover_text("Backup, restore, notes folder, import, git sync, settings and help");
+        if let Some(tab) = view_picker(ui, app.sidebar.tab) {
+            show_view(app, tab);
         }
     });
     ui.separator();
@@ -466,24 +453,81 @@ fn row_text(ui: &egui::Ui, meta: &NoteMeta, text: &str, marked: bool, selected: 
     job
 }
 
-/// A small frameless icon button, to leave room for the row text.
-/// The views of the left panel: icon on the button, name in the tooltip.
-const VIEWS: [(Tab, &str, &str); 5] = [
-    (Tab::Notes, "📝", "Notes"),
-    (Tab::Bookmarks, "🔖", "Bookmarks"),
-    (Tab::Templates, "🗐", "Templates"),
-    (Tab::Attachments, "📎", "Attachments"),
-    (Tab::Images, "🖼", "Images"),
-];
+/// The views of the left panel: icon, name and key.
+pub(super) const VIEWS: [(Tab, &str, &str, egui::Key); 5] = {
+    use egui_phosphor::regular as ph;
+    [
+        (Tab::Notes, ph::NOTE, "Notes", egui::Key::Num1),
+        (Tab::Bookmarks, ph::BOOKMARK_SIMPLE, "Bookmarks", egui::Key::Num2),
+        (Tab::Templates, ph::STACK, "Templates", egui::Key::Num3),
+        (Tab::Attachments, ph::PAPERCLIP, "Attachments", egui::Key::Num4),
+        (Tab::Images, ph::IMAGE, "Images", egui::Key::Num5),
+    ]
+};
 
-/// A view button. Screen readers and tests know it by its name, not its icon.
-fn view_button(ui: &mut egui::Ui, current: &mut Tab, tab: Tab, glyph: &str, name: &str) -> egui::Response {
-    let resp = ui.selectable_value(current, tab, glyph).on_hover_text(name);
-    let selected = *current == tab;
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, name));
-    resp
+/// Icons are this much larger than the text next to them.
+pub(super) const ICON_SCALE: f32 = 1.3;
+
+/// An icon at `ICON_SCALE` times the body size, then a word at the body size.
+pub(super) fn icon_text(ui: &egui::Ui, icon: &str, word: &str) -> egui::text::LayoutJob {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let color = ui.visuals().text_color();
+    let big = egui::FontId::new(font.size * ICON_SCALE, font.family.clone());
+    let mut job = egui::text::LayoutJob::default();
+    job.append(icon, 0.0, egui::TextFormat { valign: egui::Align::Center, ..egui::TextFormat::simple(big, color) });
+    if !word.is_empty() {
+        job.append(word, 6.0, egui::TextFormat { valign: egui::Align::Center, ..egui::TextFormat::simple(font, color) });
+    }
+    job
 }
 
+/// The view dropdown. Returns the view picked this frame.
+fn view_picker(ui: &mut egui::Ui, current: Tab) -> Option<Tab> {
+    let (_, icon, name, _) = VIEWS.iter().find(|v| v.0 == current).copied().unwrap_or(VIEWS[0]);
+    let mut picked = None;
+    let combo = egui::ComboBox::from_id_salt("view")
+        .width(ui.available_width())
+        .selected_text(icon_text(ui, icon, name))
+        .show_ui(ui, |ui| {
+            for (n, (tab, icon, name, _)) in VIEWS.into_iter().enumerate() {
+                ui.horizontal(|ui| {
+                    let row = ui.add(egui::Button::selectable(tab == current, icon_text(ui, icon, name)));
+                    row.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, tab == current, name));
+                    if row.clicked() {
+                        picked = Some(tab);
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.weak(format!("Ctrl+{}", n + 1));
+                    });
+                });
+            }
+        });
+    combo.response.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "View");
+        info.current_text_value = Some(name.to_string());
+        info
+    });
+    picked
+}
+
+/// Shows a view, as a pick in the dropdown, its key or the palette does.
+pub(super) fn show_view(app: &mut SyspadApp, tab: Tab) {
+    app.sidebar.tab = tab;
+    match tab {
+        Tab::Templates => app.reload_templates(),
+        Tab::Attachments => {
+            app.reload_attachments();
+            app.sidebar.attach_focus = true;
+        }
+        Tab::Images => {
+            app.reload_attachments();
+            app.sidebar.image_focus = true;
+        }
+        Tab::Notes | Tab::Bookmarks => {}
+    }
+}
+
+/// A small frameless icon button, to leave room for the row text.
 pub(super) fn icon(ui: &mut egui::Ui, glyph: &str) -> egui::Response {
     ui.add(egui::Button::new(glyph).small().frame(false))
 }
