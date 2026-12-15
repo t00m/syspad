@@ -12,6 +12,7 @@ mod metadata;
 mod palette;
 mod theme;
 mod preview;
+mod repos;
 mod settings;
 mod sidebar;
 mod sync;
@@ -120,6 +121,8 @@ pub struct SyspadApp {
     folders: Option<FolderConfig>,
     /// The notes repositories of `syspad.conf`. Empty without one.
     repos: Vec<crate::repos::Repo>,
+    /// The open window that manages the repository list.
+    repo_manager: Option<repos::Manager>,
     /// Lines of the open `Import` dialog.
     import_reports: Vec<String>,
     /// Open file picker for an import: the project of the notes and its answer.
@@ -220,6 +223,7 @@ impl SyspadApp {
             files: None,
             folders: None,
             repos: Vec::new(),
+            repo_manager: None,
             import_reports: Vec::new(),
             import_pick: None,
             pick_on_start: None,
@@ -852,7 +856,8 @@ impl eframe::App for SyspadApp {
             || self.sync.window.open
             || !self.sync.secrets.is_empty()
             || !self.found_drafts.is_empty()
-            || self.palette.is_some();
+            || self.palette.is_some()
+            || self.repo_manager.is_some();
         if !asking && !dialog {
             self.shortcuts(&ctx);
         }
@@ -896,6 +901,7 @@ impl eframe::App for SyspadApp {
         dialog::show_about(self, &ctx);
         help::show(self, &ctx);
         settings::show(self, &ctx);
+        repos::show(self, &ctx);
         files::show(self, &ctx);
         templates::show(self, &ctx);
         attachments::show(self, &ctx);

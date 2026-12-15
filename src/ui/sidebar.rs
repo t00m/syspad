@@ -520,6 +520,7 @@ pub(super) fn icon_text(ui: &egui::Ui, icon: &str, word: &str) -> egui::text::La
 enum RepoPick {
     Switch(usize),
     Add,
+    Manage,
 }
 
 /// The repository dropdown: the folders of `syspad.conf`, and a way to add one.
@@ -557,6 +558,9 @@ fn repo_picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
             if ui.button("Add folder…").on_hover_text("Choose a notes folder and add it to the list").clicked() {
                 picked = Some(RepoPick::Add);
             }
+            if ui.button("Manage repositories…").on_hover_text("Rename, order or remove repositories").clicked() {
+                picked = Some(RepoPick::Manage);
+            }
         });
     combo.response.widget_info(|| {
         let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Repository");
@@ -567,6 +571,7 @@ fn repo_picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
     match picked {
         Some(RepoPick::Switch(i)) => app.switch_repo(i, &ctx),
         Some(RepoPick::Add) => app.open_files(files::Kind::Folder),
+        Some(RepoPick::Manage) => super::repos::open(app),
         None => {}
     }
 }

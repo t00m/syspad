@@ -5401,3 +5401,66 @@ fn no_repository_dropdown_without_syspad_conf() {
     assert!(h.query_by_role_and_label(Role::ComboBox, "Repository").is_none());
 }
 
+
+fn manage_repos(h: &mut Harness<'_, SyspadApp>) {
+    open_repos(h);
+    h.get_by_label("Manage repositories…").click();
+    h.run();
+    h.get_by_label("Repositories");
+}
+
+/// Puts a new name in the name field of a folder.
+fn rename_repo(h: &mut Harness<'_, SyspadApp>, dir: &Path, name: &str) {
+    h.get_by_label(&format!("Name of {}", dir.display())).click();
+    h.run();
+    press(h, Modifiers::COMMAND, Key::A);
+    type_text(h, name);
+}
+
+fn repo_names(folders: &crate::folder::FolderConfig) -> Vec<String> {
+    folders.repos().into_iter().map(|r| r.name).collect()
+}
+
+#[test]
+fn manage_window_renames_moves_and_removes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, folders, work) = harness_repos(tmp.path());
+    manage_repos(&mut h);
+    rename_repo(&mut h, &work, "Infra docs");
+    assert_eq!(repo_names(&folders), ["notes", "Infra docs", "Gone"]);
+    h.get_all_by_label("Move down").next().unwrap().click();
+    h.run();
+    assert_eq!(repo_names(&folders), ["Infra docs", "notes", "Gone"]);
+    h.get_all_by_label("Move up").nth(2).unwrap().click();
+    h.run();
+    assert_eq!(repo_names(&folders), ["Infra docs", "Gone", "notes"]);
+    h.get_all_by_label("Remove").next().unwrap().click();
+    h.run();
+    assert_eq!(repo_names(&folders), ["Gone", "notes"]);
+    // Its files stay.
+    assert!(work.join("20261203_110000-ccc.md").exists());
+    // The folder in use stays in the list.
+    h.get_all_by_label("Remove").nth(1).unwrap().click();
+    h.run();
+    assert_eq!(repo_names(&folders), ["Gone", "notes"]);
+    h.get_by_label("Close").click();
+    h.run();
+    assert!(h.query_by_label("Repositories").is_none());
+    assert_eq!(h.state().store.dir(), tmp.path().join("notes"));
+}
+
+#[test]
+fn a_name_that_cant_be_kept_is_not_saved() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, folders, work) = harness_repos(tmp.path());
+    manage_repos(&mut h);
+    rename_repo(&mut h, &work, "a|b");
+    h.get_by_label("A name can't be empty or hold |");
+    assert_eq!(repo_names(&folders), ["notes", "Work", "Gone"]);
+    rename_repo(&mut h, &work, " ");
+    h.get_by_label("A name can't be empty or hold |");
+    h.get_by_label("Close").click();
+    h.run();
+    assert_eq!(h.state().repos[1].name, "Work");
+    assert_eq!(repo_names(&folders), ["notes", "Work", "Gone"]);
+}
