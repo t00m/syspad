@@ -19,6 +19,7 @@ pub mod backup;
 pub mod import;
 pub mod instance;
 pub mod redact;
+pub mod edit;
 pub mod run;
 pub mod git;
 pub mod metadata;
