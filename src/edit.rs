@@ -139,6 +139,52 @@ pub fn timeline(text: &str, cursor: usize, time: &str) -> Edit {
     Edit { text: new, start: to, end: to }
 }
 
+/// Text without terminal escape sequences and carriage returns.
+fn strip_ansi(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut it = text.chars().peekable();
+    while let Some(c) = it.next() {
+        match c {
+            '\r' => {}
+            '\x1b' => match it.next() {
+                // CSI: parameters up to a final byte from @ to ~.
+                Some('[') => {
+                    for c in it.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                // OSC: up to BEL or ESC \.
+                Some(']') => {
+                    while let Some(c) = it.next() {
+                        if c == '\x07' || (c == '\x1b' && it.next_if_eq(&'\\').is_some()) {
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            },
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Pasted text as a fenced code block, or None if nothing is left to paste.
+pub fn code_block(pasted: &str) -> Option<String> {
+    let clean = strip_ansi(pasted);
+    let body = clean.trim_end_matches(['\n', ' ', '\t']);
+    if body.trim().is_empty() {
+        return None;
+    }
+    let first = body.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+    let lang = if first.starts_with("$ ") { "console" } else { "" };
+    let longest = body.lines().map(|l| l.trim_start().bytes().take_while(|b| *b == b'`').count()).max().unwrap_or(0);
+    let fence = "`".repeat(if longest >= 3 { longest + 1 } else { 3 });
+    Some(format!("{fence}{lang}\n{body}\n{fence}"))
+}
+
 /// Tab: indents the touched lines.
 pub fn indent(text: &str, start: usize, end: usize) -> Edit {
     change_lines(text, start, end, |line| format!("{INDENT}{line}"))
@@ -241,6 +287,32 @@ mod tests {
     fn timeline_goes_below_text() {
         assert_eq!(timeline("- 09:40 alert", 4, "09:41"), edit("- 09:40 alert\n- 09:41 ", 22, 22));
         assert_eq!(timeline("x\ny", 0, "09:41"), edit("x\n- 09:41 \ny", 10, 10));
+    }
+
+    #[test]
+    fn code_block_strips_ansi() {
+        assert_eq!(code_block("\x1b[0;32mOK\x1b[0m\n").as_deref(), Some("```\nOK\n```"));
+        assert_eq!(code_block("\x1b]0;title\x07a\r\nb\x1b]8;;x\x1b\\").as_deref(), Some("```\na\nb\n```"));
+    }
+
+    #[test]
+    fn code_block_of_empty_is_none() {
+        assert_eq!(code_block(""), None);
+        assert_eq!(code_block("\n \n\x1b[0m"), None);
+    }
+
+    #[test]
+    fn code_block_guesses_console() {
+        let block = code_block("$ uptime\n 09:41 up 3 days\n\n").unwrap();
+        assert_eq!(block, "```console\n$ uptime\n 09:41 up 3 days\n```");
+        assert!(code_block("\n$ ls").unwrap().starts_with("```console\n"));
+        assert!(code_block("ls\n$ x").unwrap().starts_with("```\n"));
+    }
+
+    #[test]
+    fn code_block_longer_fence() {
+        assert_eq!(code_block("```sh\nls\n```").as_deref(), Some("````\n```sh\nls\n```\n````"));
+        assert!(code_block("a\n  `````").unwrap().starts_with("``````\n"));
     }
 
     #[test]
