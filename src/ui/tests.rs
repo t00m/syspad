@@ -5260,3 +5260,46 @@ fn another_folder_keeps_the_look_and_brings_its_sync_timing() {
     assert_eq!(folders.load(), Some(other));
     assert!(folders.text().unwrap().contains(&format!("font_size = {}\n", crate::settings::DEFAULT_SIZE + 4.0)));
 }
+
+#[test]
+fn the_folder_in_use_starts_the_repository_list() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, folders) = harness_machine(tmp.path());
+    let notes = tmp.path().join("notes");
+    assert_eq!(folders.repos(), vec![crate::repos::Repo { name: "notes".into(), dir: notes.clone(), url: None }]);
+    assert!(folders.text().unwrap().contains(&format!("repository = notes | {}\n", notes.display())));
+    // Another folder is added once, with a name of its own.
+    let other = tmp.path().join("more/notes");
+    fs::create_dir_all(&other).unwrap();
+    h.state_mut().use_folder(other.clone());
+    h.state_mut().use_folder(notes.clone());
+    h.state_mut().use_folder(other.clone());
+    let names: Vec<String> = folders.repos().into_iter().map(|r| r.name).collect();
+    assert_eq!(names, ["notes", "notes 2"]);
+    assert_eq!(h.state().repos.len(), 2);
+    assert_eq!(folders.load(), Some(other));
+}
+
+#[test]
+fn a_git_folder_keeps_its_upstream_but_not_a_password() {
+    let r = repo();
+    let server = with_upstream(&r);
+    let (mut h, folders) = harness_machine(&r.tmp.path().join("machine"));
+    h.state_mut().git_options = r.options();
+    h.state_mut().use_folder(r.notes.clone());
+    let added = folders.repos().pop().unwrap();
+    assert_eq!(added.url.as_deref(), server.to_str());
+    assert!(folders.text().unwrap().contains(&format!(" | {}\n", server.display())));
+    // A token in the address stays out of syspad.conf.
+    let infra = r.init("infra");
+    let git = r.git_in(&infra);
+    git.run(&["remote", "add", "origin", "https://user:secret@example.com/infra.git"]).unwrap();
+    git.run(&["commit", "-q", "--allow-empty", "-m", "first"]).unwrap();
+    git.run(&["config", "branch.main.remote", "origin"]).unwrap();
+    git.run(&["config", "branch.main.merge", "refs/heads/main"]).unwrap();
+    h.state_mut().use_folder(infra.clone());
+    let added = folders.repos().pop().unwrap();
+    assert_eq!((added.dir, added.url), (infra, None));
+    assert!(!folders.text().unwrap().contains("secret"));
+    assert_eq!(h.state().status.as_deref(), Some("The remote address of infra holds a user name or password, so it is not kept"));
+}

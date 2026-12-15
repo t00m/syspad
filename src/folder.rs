@@ -75,6 +75,17 @@ impl FolderConfig {
         self.write_keys(|k| k == "notes", &format!("notes = {value}\n"))
     }
 
+    /// The list of notes repositories.
+    pub fn repos(&self) -> Vec<crate::repos::Repo> {
+        crate::repos::parse(&self.text().unwrap_or_default(), &self.base)
+    }
+
+    /// Saves the list of notes repositories, keeping the other lines.
+    pub fn save_repos(&self, repos: &[crate::repos::Repo]) -> io::Result<PathBuf> {
+        let lines = crate::repos::lines(repos)?;
+        self.write_keys(|k| k == crate::repos::KEY, &lines)
+    }
+
     /// Replaces the `key = value` lines whose key is dropped by `lines`, and keeps the others.
     /// Returns the file written.
     pub fn write_keys(&self, drop: impl Fn(&str) -> bool, lines: &str) -> io::Result<PathBuf> {

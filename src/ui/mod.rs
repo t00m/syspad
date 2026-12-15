@@ -118,6 +118,8 @@ pub struct SyspadApp {
     files: Option<files::FilesDialog>,
     /// Where the notes folder is remembered. None keeps the choice for this session only.
     folders: Option<FolderConfig>,
+    /// The notes repositories of `syspad.conf`. Empty without one.
+    repos: Vec<crate::repos::Repo>,
     /// Lines of the open `Import` dialog.
     import_reports: Vec<String>,
     /// Open file picker for an import: the project of the notes and its answer.
@@ -217,6 +219,7 @@ impl SyspadApp {
             template_delete: None,
             files: None,
             folders: None,
+            repos: Vec::new(),
             import_reports: Vec::new(),
             import_pick: None,
             pick_on_start: None,
@@ -256,9 +259,32 @@ impl SyspadApp {
             app.status = Some(format!("{} does not exist yet. The first save creates it", app.store.dir().display()));
         }
         app.use_drafts(folders.drafts_dir());
+        app.repos = folders.repos();
         app.folders = Some(folders);
         app.load_look();
+        app.remember_repo();
         app
+    }
+
+    /// Adds the folder in use to the repository list, with the address of its git upstream.
+    fn remember_repo(&mut self) {
+        let Some(folders) = &self.folders else { return };
+        let dir = self.store.dir().to_path_buf();
+        if self.repos.iter().any(|r| crate::repos::same_dir(&r.dir, &dir)) {
+            return;
+        }
+        let name = crate::repos::unique_name(&self.repos, &crate::repos::name_of(&dir));
+        let git = crate::git::Git::new(dir.clone(), self.git_options.clone(), std::time::Duration::from_secs(5));
+        let mut url = git.inspect().ok().and_then(|r| r.upstream).map(|u| u.url);
+        if url.as_deref().is_some_and(crate::repos::secret_in) {
+            url = None;
+            self.status = Some(format!("The remote address of {name} holds a user name or password, so it is not kept"));
+        }
+        self.repos.push(crate::repos::Repo { name, dir, url });
+        if let Err(e) = folders.save_repos(&self.repos) {
+            let file = folders.file().unwrap_or_default();
+            self.status = Some(format!("Can't save the repository list to {}: {e}", file.display()));
+        }
     }
 
     /// Takes the look from this computer's `syspad.conf`. The first time, the look of the notes
@@ -321,6 +347,7 @@ impl SyspadApp {
         }
         self.add_default_templates();
         self.rescan();
+        self.remember_repo();
     }
 
     fn rescan(&mut self) {
