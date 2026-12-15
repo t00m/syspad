@@ -79,7 +79,7 @@ Right click in the editor for Copy, Paste, Paste as code block, Lines, Insert ti
 - **Timeline**: Ctrl+T, or **Insert timeline line** in the editor menu, adds `- HH:MM ` with the current time, for the timeline of an incident. On a blank line it goes there; on a line with text it goes below it.
 - **Paste as code block**: Ctrl+Shift+V, or **Paste as code block** in the editor menu, pastes the clipboard inside a code fence of three backticks, on lines of its own. Terminal colour codes and carriage returns are removed. When the first line starts with `$ `, the fence is marked `console`. Ctrl+V still pastes plain text.
 - **Lines**: Ctrl+Shift+D duplicates the lines the cursor or selection touches, Ctrl+Shift+K deletes them, and Alt+Up and Alt+Down move them. The **Lines** submenu of the editor menu has the same commands, plus **Sort**, **Unique**, **Reverse** and **Trim trailing spaces**. These four work on the selected lines, or on the whole note when nothing is selected. Sort compares characters, so `web10` comes before `web2`. Unique keeps the first copy of each line, in place.
-- **Line numbers**: **Aa > Line numbers** numbers each line at the left of the editor. A line that wraps gets one number. The choice is kept as `line_numbers` in `.syspad.conf`; it is off at first.
+- **Line numbers**: **Aa > Line numbers** numbers each line at the left of the editor. A line that wraps gets one number. The choice is kept as `line_numbers` in `syspad.conf`, for this computer; it is off at first.
 - **Go to line**: Ctrl+J opens **Go to line**. Type a line number, or a line and a column such as `412:7`, and press Enter. A number outside the note shows `Line 1 to <count>`. Esc closes it. In the preview, Ctrl+J goes back to the editor first. The status bar shows where the cursor is, as `Ln 12, Col 5`.
 - **Indent**: Tab and Shift+Tab add or remove two spaces at the start of the selected lines, which stay selected. With nothing selected, they do the same on a list item. Elsewhere, Tab inserts a tab.
 
@@ -280,16 +280,21 @@ syspad has a light and a dark theme, both with high-contrast text: near black on
 
 ## Settings
 
-**☰ > Settings…** shows the options of this notes folder. A change is saved and used at once.
+**☰ > Settings…** shows the options in two groups. A change is saved and used at once.
+
+**This computer** is the look of the window, the same for every notes folder. It is kept in `syspad.conf`, next to the program or in your user config folder (`~/.config/syspad` on Linux, `%APPDATA%\syspad` on Windows):
 
 - **Text size** and **Font** of the editor and the preview. The **Aa** button changes them too.
 - **Theme**: **System**, **Light** or **Dark**. The **Aa** button changes it too.
 - **TOC**: the list of headings at the right of the note, shown by **Outline** in the top bar.
 - **Line numbers**: numbers at the left of the editor. **Aa > Line numbers** changes it too.
+
+**This notes folder** is git sync, kept in `.syspad.conf` in the notes folder:
+
 - **Sync every**: minutes between two git syncs, 1 to 1440.
 - **git timeout**: seconds a git command may run before syspad stops it, 10 to 600.
 
-**Restore defaults** resets them all but leaves sync on or off. The settings are kept in `.syspad.conf` in the notes folder.
+**Restore defaults** resets them all but leaves sync on or off. Before 1.6.0 the look was kept in each notes folder; the first start of 1.6.0 moves it to `syspad.conf`, so nothing changes on screen.
 
 ## Command line
 

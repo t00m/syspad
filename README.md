@@ -358,7 +358,7 @@ Choose **☰ > Sync with git…**. The window checks each step and tells you wha
 
 The notes folder and the repository on the server can have any name.
 
-A notes folder inside another repository is refused: its commits would go to that repository. The window names the repository it is in. Choose another notes folder, or move your notes to a folder of their own. If `.syspad.conf` is already in the repository, run `git rm --cached .syspad.conf` and commit: its font settings belong to one machine.
+A notes folder inside another repository is refused: its commits would go to that repository. The window names the repository it is in. Choose another notes folder, or move your notes to a folder of their own. If `.syspad.conf` is already in the repository, run `git rm --cached .syspad.conf` and commit: its sync settings belong to one machine.
 
 With sync on:
 
@@ -421,9 +421,9 @@ Help and About are in the ☰ menu. F1 opens the help.
 
 The status bar at the bottom sums up the note: its kind from the Note's metadata, such as Procedure or Change, or **Note not classified yet**, then its lines, words and characters, the cursor line and column, and how many task boxes are ticked, such as `3/7 done`. Messages from syspad follow. The sync state and the time of the note stay on the right.
 
-Text size, theme, font and whether the TOC and the metadata editor show are saved in `notes/.syspad.conf` and used the next time syspad starts.
+Text size, theme, font and whether the TOC, the metadata editor and line numbers show are the look of the window. They are saved for this computer in `syspad.conf`, next to `notes =`, and are the same for every notes folder. Git sync and its timing are saved for each notes folder in `notes/.syspad.conf`. The first start of 1.6.0 moves the look from the notes folder to `syspad.conf`, so nothing changes on screen.
 
-**☰ > Settings…** shows all the options of `notes/.syspad.conf` in one window: text size, font, theme, TOC, line numbers, the git sync interval and the git timeout. A change is saved and used at once. **Restore defaults** resets them all, but leaves sync on or off as it is. Sync itself is turned on or off in **☰ > Sync with git…**.
+**☰ > Settings…** shows all the options in one window, under **This computer** (`syspad.conf`) and **This notes folder** (`notes/.syspad.conf`): text size, font, theme, TOC, line numbers, the git sync interval and the git timeout. A change is saved and used at once. **Restore defaults** resets them all, but leaves sync on or off as it is. Sync itself is turned on or off in **☰ > Sync with git…**.
 
 Right click in the editor for Copy, Paste, Paste as code block, Lines, Insert timestamp, Insert timeline line, Run command…, Redact secrets and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
 
@@ -434,7 +434,7 @@ Right click in the editor for Copy, Paste, Paste as code block, Lines, Insert ti
 - **Timeline**: Ctrl+T, or **Insert timeline line** in the editor menu, adds `- HH:MM ` with the current time, for the timeline of an incident. On a blank line it goes there; on a line with text it goes below it.
 - **Paste as code block**: Ctrl+Shift+V, or **Paste as code block** in the editor menu, pastes the clipboard inside a code fence of three backticks, on lines of its own. Terminal colour codes and carriage returns are removed. When the first line starts with `$ `, the fence is marked `console`. Ctrl+V still pastes plain text.
 - **Lines**: Ctrl+Shift+D duplicates the lines the cursor or selection touches, Ctrl+Shift+K deletes them, and Alt+Up and Alt+Down move them. The **Lines** submenu of the editor menu has the same commands, plus **Sort**, **Unique**, **Reverse** and **Trim trailing spaces**. These four work on the selected lines, or on the whole note when nothing is selected. Sort compares characters, so `web10` comes before `web2`. Unique keeps the first copy of each line, in place.
-- **Line numbers**: **Aa > Line numbers** numbers each line at the left of the editor. A line that wraps gets one number. The choice is kept as `line_numbers` in `.syspad.conf`; it is off at first.
+- **Line numbers**: **Aa > Line numbers** numbers each line at the left of the editor. A line that wraps gets one number. The choice is kept as `line_numbers` in `syspad.conf`, for this computer; it is off at first.
 - **Go to line**: Ctrl+J opens **Go to line**. Type a line number, or a line and a column such as `412:7`, and press Enter. A number outside the note shows `Line 1 to <count>`. Esc closes it. In the preview, Ctrl+J goes back to the editor first. The status bar shows where the cursor is, as `Ln 12, Col 5`.
 - **Indent**: Tab and Shift+Tab add or remove two spaces at the start of the selected lines, which stay selected. With nothing selected, they do the same on a list item. Elsewhere, Tab inserts a tab.
 
