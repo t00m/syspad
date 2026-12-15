@@ -4397,3 +4397,28 @@ fn tab_indents_selected_lines_and_keeps_them() {
     press(&mut h, Modifiers::NONE, Key::Tab);
     assert_eq!(h.state().session.text, "    a\n    b");
 }
+
+#[test]
+fn ctrl_t_inserts_timeline_line() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "alert");
+    press(&mut h, Modifiers::COMMAND, Key::T);
+    type_text(&mut h, "paged");
+    let text = h.state().session.text.clone();
+    let (first, entry) = text.split_once('\n').unwrap();
+    assert_eq!(first, "alert");
+    let b = entry.as_bytes();
+    assert!(entry.starts_with("- ") && entry.ends_with(" paged") && entry.len() == 13, "{entry}");
+    assert!(b[2].is_ascii_digit() && b[3].is_ascii_digit() && b[4] == b':' && b[5].is_ascii_digit() && b[6].is_ascii_digit());
+}
+
+#[test]
+fn ctrl_t_does_nothing_in_preview() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "alert");
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    press(&mut h, Modifiers::COMMAND, Key::T);
+    assert_eq!(h.state().session.text, "alert");
+}

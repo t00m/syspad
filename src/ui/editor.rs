@@ -182,6 +182,10 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 insert(app, &ctx, &super::now().format(STAMP_FORMAT).to_string());
                 ui.close();
             }
+            if ui.button("Insert timeline line").on_hover_text("A `- HH:MM ` line (Ctrl+T)").clicked() {
+                insert_timeline(app, &ctx);
+                ui.close();
+            }
             if ui.button("Run command…").clicked() {
                 app.open_command();
                 ui.close();
@@ -310,6 +314,15 @@ fn list_keys(app: &mut SyspadApp, ctx: &egui::Context) {
     if let Some(edit) = edit {
         apply(app, ctx, edit);
     }
+}
+
+/// Adds a `- HH:MM ` line for an incident timeline.
+pub(super) fn insert_timeline(app: &mut SyspadApp, ctx: &egui::Context) {
+    let at = cursor(app, ctx);
+    let time = super::now().format("%H:%M").to_string();
+    let edit = crate::edit::timeline(&app.session.text, at, &time);
+    apply(app, ctx, edit);
+    app.focus_editor = true;
 }
 
 /// Types text at the cursor, in place of the selection.

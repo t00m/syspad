@@ -637,6 +637,9 @@ impl SyspadApp {
         if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::R)) {
             self.open_command();
         }
+        if !self.preview && ctx.input_mut(|i| i.consume_key(cmd, egui::Key::T)) {
+            editor::insert_timeline(self, ctx);
+        }
         if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::M)) {
             metadata::toggle(self);
         }
