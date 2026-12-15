@@ -145,10 +145,6 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             if bar_button(ui, ph::TAG, METADATA, Some(app.settings.metadata)).on_hover_text("Metadata (Ctrl+M)").clicked() {
                 super::metadata::toggle(app);
             }
-            let (done, total) = crate::markdown::task_count(&app.session.text);
-            if total > 0 {
-                ui.label(format!("{done}/{total} done")).on_hover_text("Ticked boxes of the task list");
-            }
             let used = start - ui.cursor().right();
             ui.data_mut(|d| d.insert_temp(right_id, used));
         });

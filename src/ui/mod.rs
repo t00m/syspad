@@ -783,6 +783,11 @@ impl eframe::App for SyspadApp {
                     ui.separator();
                     ui.label(format!("Ln {line}, Col {column}"));
                 }
+                let (done, total) = crate::markdown::task_count(&self.session.text);
+                if total > 0 {
+                    ui.separator();
+                    ui.label(format!("{done}/{total} done")).on_hover_text("Ticked boxes of the task list");
+                }
                 if let Some(status) = &self.status {
                     ui.separator();
                     ui.label(status);

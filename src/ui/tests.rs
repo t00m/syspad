@@ -5121,3 +5121,15 @@ fn top_bar_has_no_copy_paste_or_project_label() {
 }
 
 
+
+#[test]
+fn task_count_is_in_the_status_bar_and_the_top_bar_keeps_its_row() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "- [x] one\n- [ ] two\n");
+    let count = h.get_by_label("1/2 done").rect();
+    let status = h.get_by_label_contains("Ln ").rect();
+    assert!((count.center().y - status.center().y).abs() < 2.0, "{count:?} {status:?}");
+    let (save, run) = (h.get_by_label(super::editor::SAVE).rect(), h.get_by_label(super::editor::RUN).rect());
+    assert!((run.center().y - save.center().y).abs() < 2.0, "Run wrapped: {run:?}");
+}
