@@ -414,11 +414,12 @@ Text size, theme, font and whether the TOC and the metadata editor show are save
 
 **☰ > Settings…** shows all the options of `notes/.syspad.conf` in one window: text size, font, theme, TOC, the git sync interval and the git timeout. A change is saved and used at once. **Restore defaults** resets them all, but leaves sync on or off as it is. Sync itself is turned on or off in **☰ > Sync with git…**.
 
-Right click in the editor for Copy, Paste, Insert timestamp, Run command…, Redact secrets and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
+Right click in the editor for Copy, Paste, Insert timestamp, Insert timeline line, Run command…, Redact secrets and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
 
 ## Editing
 
 - **Lists**: Enter at the end of a list item starts the next one, with the same indent and marker. Numbers go up by one, and a task item starts unticked: `- [x] drain web01` gives `- [ ] `. Enter on an item that holds only its marker ends the list.
+- **Timeline**: Ctrl+T, or **Insert timeline line** in the editor menu, adds `- HH:MM ` with the current time, for the timeline of an incident. On a blank line it goes there; on a line with text it goes below it.
 - **Indent**: Tab and Shift+Tab add or remove two spaces at the start of the selected lines, which stay selected. With nothing selected, they do the same on a list item. Elsewhere, Tab inserts a tab.
 
 ## Run a command
@@ -510,6 +511,7 @@ The preview shows the metadata closed, as **Note's metadata**, above the note.
 | Ctrl+R | Run a command and insert its output |
 | Ctrl+M | Show or hide the Note's metadata editor |
 | Enter | Continue a list, or end it on an empty item |
+| Ctrl+T | Insert a `- HH:MM ` timeline line |
 | Tab, Shift+Tab | Indent or outdent the selected lines or the list item |
 | F3, Shift+F3 | Next or previous match |
 | Ctrl+click, Shift+click | Select notes in the list |
