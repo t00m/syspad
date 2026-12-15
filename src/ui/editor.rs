@@ -7,7 +7,7 @@ use crate::markdown::copy_source;
 
 const PICKER_ID: &str = "project-picker";
 const EDITOR_ID: &str = "note-editor";
-const STAMP_FORMAT: &str = "%Y%m%d %H:%M:%S";
+pub(super) const STAMP_FORMAT: &str = "%Y%m%d %H:%M:%S";
 /// The picker and its list keep this width whatever they hold.
 const PICKER_WIDTH: f32 = 130.0;
 // Toolbar icons. Each has a hover text with its name and shortcut.
@@ -276,11 +276,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 ui.close();
             }
             if ui.button("Select all").clicked() {
-                let mut state = egui::TextEdit::load_state(&ctx, editor_id).unwrap_or_default();
-                let all = egui::text::CCursorRange::select_all_str(&app.session.text);
-                state.cursor.set_char_range(Some(all));
-                state.store(&ctx, editor_id);
-                app.focus_editor = true;
+                select_all(app, &ctx);
                 ui.close();
             }
         });
@@ -434,6 +430,13 @@ pub(super) fn set_cursor(app: &SyspadApp, ctx: &egui::Context, index: usize) {
     state.store(ctx, id);
 }
 
+/// Selects the whole note in the editor.
+pub(super) fn select_all(app: &mut SyspadApp, ctx: &egui::Context) {
+    let end = app.session.text.chars().count();
+    set_selection(app, ctx, 0, end);
+    app.focus_editor = true;
+}
+
 /// Selects a char range in the editor.
 fn set_selection(app: &SyspadApp, ctx: &egui::Context, start: usize, end: usize) {
     let id = editor_id(app);
@@ -485,7 +488,7 @@ pub(super) fn insert_timeline(app: &mut SyspadApp, ctx: &egui::Context) {
 }
 
 /// Runs a line edit on the editor selection. None leaves the note as it is.
-fn line_edit(app: &mut SyspadApp, ctx: &egui::Context, f: impl FnOnce(&str, usize, usize) -> Option<crate::edit::Edit>) {
+pub(super) fn line_edit(app: &mut SyspadApp, ctx: &egui::Context, f: impl FnOnce(&str, usize, usize) -> Option<crate::edit::Edit>) {
     let range = selected_range(app, ctx);
     if let Some(edit) = f(&app.session.text, range.start, range.end) {
         apply(app, ctx, edit);
@@ -546,7 +549,7 @@ fn lines_menu(app: &mut SyspadApp, ui: &mut egui::Ui) {
 }
 
 /// Types text at the cursor, in place of the selection.
-fn insert(app: &mut SyspadApp, ctx: &egui::Context, new: &str) {
+pub(super) fn insert(app: &mut SyspadApp, ctx: &egui::Context, new: &str) {
     let range = selected_range(app, ctx);
     let text = &app.session.text;
     let bytes = byte_at(text, range.start)..byte_at(text, range.end);
@@ -569,7 +572,7 @@ pub(super) fn insert_block(app: &mut SyspadApp, ctx: &egui::Context, block: &str
 }
 
 /// Hides the secrets of the note in the editor. The user still saves it.
-fn redact(app: &mut SyspadApp, ctx: &egui::Context) {
+pub(super) fn redact(app: &mut SyspadApp, ctx: &egui::Context) {
     let (text, hidden) = crate::redact::redact(&app.session.text);
     if hidden == 0 {
         app.status = Some("No secrets found".into());
@@ -592,7 +595,7 @@ fn editor_selection(app: &SyspadApp, ctx: &egui::Context) -> String {
 }
 
 /// Copies the editor selection, or the whole note. The preview copies the whole note as Markdown.
-fn copy(app: &mut SyspadApp, ctx: &egui::Context) {
+pub(super) fn copy(app: &mut SyspadApp, ctx: &egui::Context) {
     let selected = if app.preview {
         String::new()
     } else if ctx.memory(|m| m.has_focus(editor_id(app))) {
@@ -605,7 +608,7 @@ fn copy(app: &mut SyspadApp, ctx: &egui::Context) {
 }
 
 /// Asks the platform for the clipboard; it arrives as a paste into the focused editor.
-fn paste(app: &mut SyspadApp, ctx: &egui::Context) {
+pub(super) fn paste(app: &mut SyspadApp, ctx: &egui::Context) {
     app.focus_editor = true;
     ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
 }

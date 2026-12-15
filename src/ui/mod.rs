@@ -9,6 +9,7 @@ mod find;
 mod help;
 mod import;
 mod metadata;
+mod palette;
 mod preview;
 mod settings;
 mod sidebar;
@@ -146,6 +147,8 @@ pub struct SyspadApp {
     found_drafts: Vec<(PathBuf, crate::drafts::Draft)>,
     /// The open "Go to line" box.
     go_to_line: Option<editor::GoToLine>,
+    /// The open command palette.
+    palette: Option<palette::Palette>,
 }
 
 /// Picker for a project. `unknown` shows as empty, so a name can be typed right away.
@@ -231,6 +234,7 @@ impl SyspadApp {
             draft: None,
             found_drafts: Vec::new(),
             go_to_line: None,
+            palette: None,
         };
         app.rescan();
         app
@@ -644,6 +648,10 @@ impl SyspadApp {
         if close {
             self.request(Action::CloseTab(self.tabs[self.active].id), ctx);
         }
+        // Before Ctrl+P, which also matches Ctrl+Shift+P.
+        if ctx.input_mut(|i| i.consume_key(cmd | egui::Modifiers::SHIFT, egui::Key::P)) {
+            palette::open(self);
+        }
         let (save, new, preview, picker, rescan, find) = ctx.input_mut(|i| {
             (
                 i.consume_key(cmd, egui::Key::S),
@@ -748,7 +756,8 @@ impl eframe::App for SyspadApp {
             || self.command.is_some()
             || self.sync.window.open
             || !self.sync.secrets.is_empty()
-            || !self.found_drafts.is_empty();
+            || !self.found_drafts.is_empty()
+            || self.palette.is_some();
         if !asking && !dialog {
             self.shortcuts(&ctx);
         }
@@ -797,6 +806,7 @@ impl eframe::App for SyspadApp {
         sync::show_secret(self, &ctx);
         drafts::show(self, &ctx);
         editor::show_go_to_line(self, &ctx);
+        palette::show(self, &ctx);
         self.poll_import(&ctx);
         self.take_dropped(&ctx);
         self.open_linked(&ctx);

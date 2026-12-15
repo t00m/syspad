@@ -4742,3 +4742,105 @@ fn ctrl_j_in_preview_goes_back_to_the_editor() {
     press(&mut h, Modifiers::NONE, Key::Enter);
     h.get_by_label("Ln 2, Col 3");
 }
+
+fn palette(h: &mut Harness<'_, SyspadApp>, query: &str) {
+    press(h, Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    type_text(h, query);
+}
+
+#[test]
+fn palette_lists_actions_with_their_keys() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    palette(&mut h, "");
+    h.get_by_label("Command palette");
+    h.get_by_label("Redact secrets");
+    h.get_by_label("Ctrl+S");
+}
+
+#[test]
+fn ctrl_p_still_toggles_the_preview() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    assert!(h.state().preview);
+    assert!(h.query_by_label("Command palette").is_none());
+}
+
+#[test]
+fn palette_runs_the_best_match() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "user=bob password=hunter2");
+    palette(&mut h, "rdsc");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(h.state().session.text.contains("[REDACTED]"));
+    assert!(h.query_by_label("Command palette").is_none());
+}
+
+#[test]
+fn palette_save_saves() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "df -h");
+    palette(&mut h, "save");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(names(tmp.path()).iter().filter(|n| n.ends_with(".md")).count(), 1);
+}
+
+#[test]
+fn palette_esc_does_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "a");
+    palette(&mut h, "save");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.query_by_label("Command palette").is_none());
+    assert_eq!(h.state().session.text, "a");
+    assert!(names(tmp.path()).iter().all(|n| !n.ends_with(".md")));
+}
+
+#[test]
+fn palette_says_when_nothing_matches() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    palette(&mut h, "zzzz");
+    h.get_by_label("No matching action");
+}
+
+#[test]
+fn palette_keeps_actions_that_cannot_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    palette(&mut h, "paste as code");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.get_by_label("Command palette");
+    assert!(!h.state().paste_code);
+}
+
+#[test]
+fn palette_has_every_editor_menu_item() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "a");
+    let buttons = |h: &Harness<'_, SyspadApp>| -> Vec<String> {
+        use egui_kittest::kittest::NodeT;
+        h.get_all_by_role(Role::Button).filter_map(|n| n.accesskit_node().label()).collect()
+    };
+    let before = buttons(&h);
+    let at = h.get_by_role(Role::MultilineTextInput).rect().center();
+    right_click(&mut h, at);
+    h.get_by_label("Lines").hover();
+    h.run();
+    let names: Vec<&str> = super::palette::Command::ALL.iter().map(|c| c.name()).collect();
+    let menu: Vec<String> = buttons(&h).into_iter().filter(|l| !before.contains(l) && l != "Lines").collect();
+    // Copy, Paste and the rest of the editor menu, and the eight Lines commands.
+    assert!(menu.len() >= 15, "{menu:?}");
+    for label in menu {
+        // A button with a shortcut has it in its label.
+        let label = label.split(" Ctrl+").next().unwrap_or(&label).split(" Alt+").next().unwrap_or(&label).to_string();
+        let lines = format!("Lines: {label}");
+        assert!(names.contains(&label.as_str()) || names.contains(&lines.as_str()), "{label} is not in the palette");
+    }
+}
