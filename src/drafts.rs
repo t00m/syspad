@@ -115,12 +115,13 @@ impl Writer {
             return None;
         }
         self.due = Some(now + EVERY);
-        let text = draft.to_text();
-        let hash = fnv(text.as_bytes());
+        // The time is left out: it changes on every tick.
+        let key = format!("{:?}\n{}\n{}", draft.note, draft.project, draft.text);
+        let hash = fnv(key.as_bytes());
         if self.last == Some(hash) {
             return None;
         }
-        match self.write(&text) {
+        match self.write(&draft.to_text()) {
             Ok(()) => {
                 self.last = Some(hash);
                 self.failed = false;
@@ -217,6 +218,18 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "changed by hand");
         w.tick(90.0, Some(draft("xy")));
         assert_eq!(files(w.dir()), ["xy"]);
+    }
+
+    #[test]
+    fn writer_ignores_a_new_time_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut w = Writer::new(tmp.path().to_path_buf(), Path::new("/n"));
+        w.tick(0.0, Some(draft("x")));
+        w.tick(30.0, Some(draft("x")));
+        let file = list(w.dir()).remove(0).0;
+        std::fs::write(&file, "changed by hand").unwrap();
+        w.tick(60.0, Some(Draft { time: at(10, 1, 0), ..draft("x") }));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "changed by hand");
     }
 
     #[test]

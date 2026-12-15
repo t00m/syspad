@@ -47,6 +47,11 @@ impl FolderConfig {
         self.base.join("notes")
     }
 
+    /// Drafts of unsaved text, next to the default `notes` folder.
+    pub fn drafts_dir(&self) -> PathBuf {
+        self.base.join("drafts")
+    }
+
     /// The remembered folder, or None for the default one.
     pub fn load(&self) -> Option<PathBuf> {
         let text = self.files.iter().find_map(|f| fs::read_to_string(f).ok())?;

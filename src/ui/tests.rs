@@ -4484,3 +4484,54 @@ fn lines_menu_sorts_the_note() {
     click_step(&mut h, "Sort");
     assert_eq!(h.state().session.text, "web01\nweb02");
 }
+
+fn draft_texts(h: &Harness<'_, SyspadApp>) -> Vec<String> {
+    let dir = h.state().draft.as_ref().unwrap().dir().to_path_buf();
+    crate::drafts::list(&dir).into_iter().map(|(_, d)| d.text).collect()
+}
+
+/// Writes the draft now, whatever the clock of the frames says.
+fn write_draft(h: &mut Harness<'_, SyspadApp>) {
+    h.state_mut().draft_tick(1000.0);
+    h.state_mut().draft_tick(2000.0);
+    assert!(!draft_texts(h).is_empty());
+}
+
+fn with_drafts(notes: &Path, root: &Path) -> Harness<'static, SyspadApp> {
+    let mut h = harness(notes);
+    h.state_mut().use_drafts(root.to_path_buf());
+    h
+}
+
+#[test]
+fn unsaved_text_gets_a_draft_outside_the_notes_folder() {
+    let (notes, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut h = with_drafts(notes.path(), root.path());
+    type_text(&mut h, "disk full");
+    write_draft(&mut h);
+    assert_eq!(draft_texts(&h), ["disk full"]);
+    assert!(names(notes.path()).is_empty());
+}
+
+#[test]
+fn saving_deletes_the_draft() {
+    let (notes, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut h = with_drafts(notes.path(), root.path());
+    type_text(&mut h, "x");
+    write_draft(&mut h);
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert!(draft_texts(&h).is_empty());
+}
+
+#[test]
+fn discarding_deletes_the_draft() {
+    let (notes, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut h = with_drafts(notes.path(), root.path());
+    type_text(&mut h, "x");
+    write_draft(&mut h);
+    press(&mut h, Modifiers::COMMAND, Key::N);
+    h.get_by_label("Discard").click();
+    h.run();
+    assert!(draft_texts(&h).is_empty());
+    assert!(names(notes.path()).is_empty());
+}

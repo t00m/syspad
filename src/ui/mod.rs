@@ -2,6 +2,7 @@
 
 mod command;
 mod dialog;
+mod drafts;
 mod editor;
 mod files;
 mod find;
@@ -138,6 +139,9 @@ pub struct SyspadApp {
     /// How git is started; tests isolate it from the user's git config.
     git_options: crate::git::Options,
     sync: sync::SyncState,
+    /// Where drafts go, and the draft of this run. None writes no drafts.
+    drafts_root: Option<PathBuf>,
+    draft: Option<crate::drafts::Writer>,
 }
 
 /// Picker for a project. `unknown` shows as empty, so a name can be typed right away.
@@ -219,6 +223,8 @@ impl SyspadApp {
             last_command: String::new(),
             git_options: crate::git::Options::default(),
             sync: sync::SyncState::default(),
+            drafts_root: None,
+            draft: None,
         };
         app.rescan();
         app
@@ -238,6 +244,7 @@ impl SyspadApp {
             // A typo or a drive that is not plugged in.
             app.status = Some(format!("{} does not exist yet. The first save creates it", app.store.dir().display()));
         }
+        app.use_drafts(folders.drafts_dir());
         app.folders = Some(folders);
         app
     }
@@ -260,6 +267,10 @@ impl SyspadApp {
         self.bookmarks = Bookmarks::load(&dir);
         self.folder_missing = !dir.exists();
         self.store = NoteStore::new(dir);
+        // Tabs are closed, so the old draft is gone; drafts of the new folder go to their own place.
+        if let Some(root) = self.drafts_root.clone() {
+            self.use_drafts(root);
+        }
         self.reset_sync();
         self.sidebar = sidebar::SidebarState { tab: self.sidebar.tab, ..Default::default() };
         // A folder without settings takes over the current ones, but not sync: it needs the user's yes.
@@ -777,6 +788,7 @@ impl eframe::App for SyspadApp {
         self.poll_sync(&ctx);
         self.poll_messages(&ctx);
         self.watch_folder(&ctx);
+        self.draft_tick(ctx.input(|i| i.time));
     }
 }
 
