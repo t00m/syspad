@@ -44,6 +44,8 @@ pub struct SyspadApp {
     status: Option<String>,
     preview: bool,
     focus_editor: bool,
+    /// The next paste goes in as a code block.
+    paste_code: bool,
     focus_picker: bool,
     allow_close: bool,
     sidebar: sidebar::SidebarState,
@@ -158,6 +160,7 @@ impl SyspadApp {
             status: None,
             preview: false,
             focus_editor: true,
+            paste_code: false,
             focus_picker: false,
             allow_close: false,
             sidebar: sidebar::SidebarState::default(),
@@ -636,6 +639,9 @@ impl SyspadApp {
         });
         if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::R)) {
             self.open_command();
+        }
+        if !self.preview && ctx.input_mut(|i| i.consume_key(cmd | egui::Modifiers::SHIFT, egui::Key::V)) {
+            editor::paste_as_code(self, ctx);
         }
         if !self.preview && ctx.input_mut(|i| i.consume_key(cmd, egui::Key::T)) {
             editor::insert_timeline(self, ctx);

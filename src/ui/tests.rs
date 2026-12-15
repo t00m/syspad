@@ -4422,3 +4422,28 @@ fn ctrl_t_does_nothing_in_preview() {
     press(&mut h, Modifiers::COMMAND, Key::T);
     assert_eq!(h.state().session.text, "alert");
 }
+
+#[test]
+fn ctrl_shift_v_pastes_code_block() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "ab");
+    press(&mut h, Modifiers::NONE, Key::ArrowLeft);
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::V);
+    // The paste button test covers the paste request itself.
+    assert!(h.state().paste_code);
+    h.event(Event::Paste("\u{1b}[1mx\u{1b}[0m\n".into()));
+    h.run();
+    assert_eq!(h.state().session.text, "a\n```\nx\n```\nb");
+}
+
+#[test]
+fn typing_after_code_paste_request_keeps_plain_paste() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::V);
+    type_text(&mut h, "a");
+    h.event(Event::Paste("x".into()));
+    h.run();
+    assert_eq!(h.state().session.text, "ax");
+}

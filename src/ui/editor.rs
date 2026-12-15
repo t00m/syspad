@@ -122,6 +122,9 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         app.focus_editor = true;
     }
     // Before the text box, which would take these keys.
+    if app.paste_code {
+        code_paste(app, ui.ctx());
+    }
     if ui.memory(|m| m.has_focus(editor_id)) {
         list_keys(app, ui.ctx());
     }
@@ -176,6 +179,10 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             }
             if ui.button("Paste").clicked() {
                 paste(app, &ctx);
+                ui.close();
+            }
+            if ui.button("Paste as code block").on_hover_text("Paste in a code block, without terminal colours (Ctrl+Shift+V)").clicked() {
+                paste_as_code(app, &ctx);
                 ui.close();
             }
             if ui.button("Insert timestamp").clicked() {
@@ -388,6 +395,35 @@ fn copy(app: &mut SyspadApp, ctx: &egui::Context) {
 fn paste(app: &mut SyspadApp, ctx: &egui::Context) {
     app.focus_editor = true;
     ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+}
+
+/// Asks for the clipboard; the paste that answers goes in as a code block.
+pub(super) fn paste_as_code(app: &mut SyspadApp, ctx: &egui::Context) {
+    app.paste_code = true;
+    paste(app, ctx);
+}
+
+/// Takes the paste asked by `paste_as_code` and inserts it as a code block. Typing first cancels it.
+fn code_paste(app: &mut SyspadApp, ctx: &egui::Context) {
+    let pasted = ctx.input_mut(|i| {
+        let at = i.events.iter().position(|e| matches!(e, egui::Event::Paste(_)))?;
+        match i.events.remove(at) {
+            egui::Event::Paste(text) => Some(text),
+            _ => None,
+        }
+    });
+    let Some(text) = pasted else {
+        let typed = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(_) | egui::Event::Key { pressed: true, .. })));
+        if typed {
+            app.paste_code = false;
+        }
+        return;
+    };
+    app.paste_code = false;
+    match crate::edit::code_block(&text) {
+        Some(block) => insert_block(app, ctx, &block),
+        None => app.status = Some("Nothing to paste".into()),
+    }
 }
 
 /// Right-click menu of the preview: copy the selection as Markdown, or the whole note.
