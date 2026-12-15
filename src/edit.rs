@@ -185,6 +185,92 @@ pub fn code_block(pasted: &str) -> Option<String> {
     Some(format!("{fence}{lang}\n{body}\n{fence}"))
 }
 
+/// Moves a char range by a signed number of chars.
+fn shifted(start: usize, end: usize, by: isize) -> (usize, usize) {
+    ((start as isize + by).max(0) as usize, (end as isize + by).max(0) as usize)
+}
+
+/// Copies the touched lines below themselves and selects the copy.
+pub fn duplicate(text: &str, start: usize, end: usize) -> Edit {
+    let (first, last) = touched(text, start, end);
+    let block = &text[first..last];
+    let new = format!("{}\n{block}{}", &text[..last], &text[last..]);
+    let (start, end) = shifted(start, end, chars(block) as isize + 1);
+    Edit { text: new, start, end }
+}
+
+/// Removes the touched lines with their line break.
+pub fn delete(text: &str, start: usize, end: usize) -> Edit {
+    let (first, last) = touched(text, start, end);
+    let (new, at) = if last < text.len() {
+        (format!("{}{}", &text[..first], &text[last + 1..]), first)
+    } else if first > 0 {
+        let new = format!("{}{}", &text[..first - 1], &text[last..]);
+        let at = line_bounds(&new, first - 1).0;
+        (new, at)
+    } else {
+        (String::new(), 0)
+    };
+    let to = chars(&new[..at]);
+    Edit { text: new, start: to, end: to }
+}
+
+/// Swaps the touched lines with the line above or below. None at the first or last line.
+pub fn move_lines(text: &str, start: usize, end: usize, up: bool) -> Option<Edit> {
+    let (first, last) = touched(text, start, end);
+    let block = &text[first..last];
+    let (new, by) = if up {
+        if first == 0 {
+            return None;
+        }
+        let above = line_bounds(text, first - 1).0;
+        let prev = &text[above..first - 1];
+        (format!("{}{block}\n{prev}{}", &text[..above], &text[last..]), -(chars(prev) as isize + 1))
+    } else {
+        if last == text.len() {
+            return None;
+        }
+        let below = line_bounds(text, last + 1).1;
+        let next = &text[last + 1..below];
+        (format!("{}{next}\n{block}{}", &text[..first], &text[below..]), chars(next) as isize + 1)
+    };
+    let (start, end) = shifted(start, end, by);
+    Some(Edit { text: new, start, end })
+}
+
+/// Commands of the Lines menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lines {
+    Sort,
+    Unique,
+    Reverse,
+    Trim,
+}
+
+/// Applies a Lines command to the touched lines, or to the whole note when nothing is selected.
+pub fn lines(text: &str, start: usize, end: usize, op: Lines) -> Edit {
+    let whole = start == end;
+    let (first, last) = if whole { (0, text.strip_suffix('\n').map_or(text.len(), str::len)) } else { touched(text, start, end) };
+    let mut rows: Vec<String> = text[first..last].split('\n').map(str::to_string).collect();
+    match op {
+        Lines::Sort => rows.sort(),
+        Lines::Unique => {
+            let mut seen = std::collections::HashSet::new();
+            rows.retain(|r| seen.insert(r.clone()));
+        }
+        Lines::Reverse => rows.reverse(),
+        Lines::Trim => rows.iter_mut().for_each(|r| r.truncate(r.trim_end_matches([' ', '\t']).len())),
+    }
+    let block = rows.join("\n");
+    let new = format!("{}{block}{}", &text[..first], &text[last..]);
+    if whole {
+        let to = start.min(chars(&new));
+        return Edit { text: new, start: to, end: to };
+    }
+    let from = chars(&text[..first]);
+    Edit { text: new, start: from, end: from + chars(&block) }
+}
+
 /// Tab: indents the touched lines.
 pub fn indent(text: &str, start: usize, end: usize) -> Edit {
     change_lines(text, start, end, |line| format!("{INDENT}{line}"))
@@ -313,6 +399,62 @@ mod tests {
     fn code_block_longer_fence() {
         assert_eq!(code_block("```sh\nls\n```").as_deref(), Some("````\n```sh\nls\n```\n````"));
         assert!(code_block("a\n  `````").unwrap().starts_with("``````\n"));
+    }
+
+    #[test]
+    fn duplicate_line() {
+        assert_eq!(duplicate("a\nb", 0, 0), edit("a\na\nb", 2, 2));
+        assert_eq!(duplicate("a\nb", 0, 3), edit("a\nb\na\nb", 4, 7));
+    }
+
+    #[test]
+    fn delete_lines() {
+        assert_eq!(delete("a\nb\nc", 3, 3), edit("a\nc", 2, 2));
+        assert_eq!(delete("a\nb", 3, 3), edit("a", 0, 0));
+        assert_eq!(delete("a", 1, 1), edit("", 0, 0));
+    }
+
+    #[test]
+    fn move_lines_up() {
+        assert_eq!(move_lines("a\nb\nc", 2, 5, true), Some(edit("b\nc\na", 0, 3)));
+    }
+
+    #[test]
+    fn move_lines_down() {
+        assert_eq!(move_lines("a\nb\nc", 1, 1, false), Some(edit("b\na\nc", 3, 3)));
+    }
+
+    #[test]
+    fn move_past_top_is_noop() {
+        assert_eq!(move_lines("a\nb", 0, 0, true), None);
+        assert_eq!(move_lines("a\nb", 3, 3, false), None);
+    }
+
+    #[test]
+    fn sort_and_unique() {
+        let sorted = lines("web02\nweb01\nweb02", 0, 17, Lines::Sort);
+        assert_eq!(sorted, edit("web01\nweb02\nweb02", 0, 17));
+        assert_eq!(lines(&sorted.text, 0, 17, Lines::Unique), edit("web01\nweb02", 0, 11));
+    }
+
+    #[test]
+    fn unique_keeps_first_copy_in_place() {
+        assert_eq!(lines("b\na\nb", 0, 5, Lines::Unique).text, "b\na");
+    }
+
+    #[test]
+    fn trim_whole_note() {
+        assert_eq!(lines("a  \nb\t", 0, 0, Lines::Trim), edit("a\nb", 0, 0));
+    }
+
+    #[test]
+    fn whole_note_keeps_final_newline() {
+        assert_eq!(lines("b\na\n", 4, 4, Lines::Sort).text, "a\nb\n");
+    }
+
+    #[test]
+    fn reverse_lines() {
+        assert_eq!(lines("a\nb\nc\nd", 0, 5, Lines::Reverse), edit("c\nb\na\nd", 0, 5));
     }
 
     #[test]
