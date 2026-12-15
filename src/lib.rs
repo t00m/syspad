@@ -22,6 +22,7 @@ pub mod redact;
 pub mod edit;
 pub mod drafts;
 pub mod highlight;
+pub mod fuzzy;
 pub mod run;
 pub mod git;
 pub mod metadata;
