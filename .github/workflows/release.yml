@@ -17,6 +17,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
+      # Keeps the crates and the compiled dependencies between runs; only syspad is compiled again.
+      - uses: Swatinem/rust-cache@v2
       - run: cargo test
       - name: The tag matches the version
         if: github.ref_type == 'tag'
@@ -44,6 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - uses: Swatinem/rust-cache@v2
       # Only the registry, single-instance and git tests: the rest of the suite is checked on Linux.
       - run: cargo test --locked --lib -- register::tests instance::tests git::tests
       - run: cargo clippy --locked --all-targets -- -D warnings
