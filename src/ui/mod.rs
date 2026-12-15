@@ -142,6 +142,8 @@ pub struct SyspadApp {
     /// Where drafts go, and the draft of this run. None writes no drafts.
     drafts_root: Option<PathBuf>,
     draft: Option<crate::drafts::Writer>,
+    /// Drafts of earlier runs to offer back.
+    found_drafts: Vec<(PathBuf, crate::drafts::Draft)>,
 }
 
 /// Picker for a project. `unknown` shows as empty, so a name can be typed right away.
@@ -225,6 +227,7 @@ impl SyspadApp {
             sync: sync::SyncState::default(),
             drafts_root: None,
             draft: None,
+            found_drafts: Vec::new(),
         };
         app.rescan();
         app
@@ -738,7 +741,8 @@ impl eframe::App for SyspadApp {
             || self.file_types_result.is_some()
             || self.command.is_some()
             || self.sync.window.open
-            || !self.sync.secrets.is_empty();
+            || !self.sync.secrets.is_empty()
+            || !self.found_drafts.is_empty();
         if !asking && !dialog {
             self.shortcuts(&ctx);
         }
@@ -780,6 +784,7 @@ impl eframe::App for SyspadApp {
         command::show(self, &ctx);
         sync::show(self, &ctx);
         sync::show_secret(self, &ctx);
+        drafts::show(self, &ctx);
         self.poll_import(&ctx);
         self.take_dropped(&ctx);
         self.open_linked(&ctx);

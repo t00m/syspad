@@ -4535,3 +4535,89 @@ fn discarding_deletes_the_draft() {
     assert!(draft_texts(&h).is_empty());
     assert!(names(notes.path()).is_empty());
 }
+
+/// Leaves a draft in `root` as a crashed run of syspad on `notes` would.
+fn leave_draft(notes: &Path, root: &Path, note: Option<&str>, project: &str, text: &str, minute: u32) {
+    let dir = root.join(crate::drafts::folder_id(notes));
+    fs::create_dir_all(&dir).unwrap();
+    let time = chrono::NaiveDate::from_ymd_opt(2026, 12, 15).unwrap().and_hms_opt(10, minute, 0).unwrap();
+    let draft = crate::drafts::Draft { note: note.map(String::from), project: project.into(), time, text: text.into() };
+    fs::write(dir.join(format!("{minute}-1.draft")), draft.to_text()).unwrap();
+}
+
+fn left_drafts(notes: &Path, root: &Path) -> Vec<String> {
+    crate::drafts::list(&root.join(crate::drafts::folder_id(notes))).into_iter().map(|(_, d)| d.text).collect()
+}
+
+#[test]
+fn start_lists_drafts_left_by_a_crash() {
+    let (notes, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    leave_draft(notes.path(), root.path(), None, "infra", "a", 1);
+    leave_draft(notes.path(), root.path(), Some("20261215_090000-db.md"), "db", "b", 2);
+    let mut h = with_drafts(notes.path(), root.path());
+    h.run();
+    h.get_by_label("Unsaved text found");
+    h.get_by_label_contains("New note · infra · 2026-12-15 10:01");
+    h.get_by_label_contains("20261215_090000-db.md · db · 2026-12-15 10:02");
+}
+
+#[test]
+fn restore_puts_the_draft_in_its_note() {
+    let (notes, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let name = "20261215_090000-infra.md";
+    fs::write(notes.path().join(name), "old").unwrap();
+    leave_draft(notes.path(), root.path(), Some(name), "infra", "old and new", 1);
+    let mut h = with_drafts(notes.path(), root.path());
+    h.run();
+    h.get_by_label("Restore").click();
+    h.run();
+    assert_eq!(h.state().session.text, "old and new");
+    assert!(h.state().session.is_dirty());
+    assert!(left_drafts(notes.path(), root.path()).is_empty());
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert_eq!(fs::read_to_string(notes.path().join(name)).unwrap(), "old and new");
+}
+
+#[test]
+fn restore_of_a_gone_note_makes_a_new_note() {
+    let (notes, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    leave_draft(notes.path(), root.path(), Some("20261215_090000-infra.md"), "infra", "text", 1);
+    let mut h = with_drafts(notes.path(), root.path());
+    h.run();
+    h.get_by_label("Restore").click();
+    h.run();
+    assert_eq!(h.state().session.text, "text");
+    assert!(h.state().session.meta.is_none());
+    assert_eq!(h.state().picker.input, "infra");
+}
+
+#[test]
+fn discard_deletes_a_left_draft() {
+    let (notes, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    leave_draft(notes.path(), root.path(), None, "infra", "a", 1);
+    let mut h = with_drafts(notes.path(), root.path());
+    h.run();
+    h.get_by_label("Discard").click();
+    h.run();
+    assert!(left_drafts(notes.path(), root.path()).is_empty());
+    assert_eq!(h.state().session.text, "");
+    assert!(h.query_by_label("Unsaved text found").is_none());
+}
+
+#[test]
+fn discard_all_and_later() {
+    let (notes, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    leave_draft(notes.path(), root.path(), None, "infra", "a", 1);
+    leave_draft(notes.path(), root.path(), None, "db", "b", 2);
+    let mut h = with_drafts(notes.path(), root.path());
+    h.run();
+    h.get_by_label("Later").click();
+    h.run();
+    assert!(h.query_by_label("Unsaved text found").is_none());
+    assert_eq!(left_drafts(notes.path(), root.path()).len(), 2);
+    let mut h = with_drafts(notes.path(), root.path());
+    h.run();
+    h.get_by_label("Discard all").click();
+    h.run();
+    assert!(left_drafts(notes.path(), root.path()).is_empty());
+}

@@ -133,7 +133,7 @@ impl SyspadApp {
         self.entered();
     }
 
-    fn add_tab(&mut self) {
+    pub(super) fn add_tab(&mut self) {
         self.swap_active();
         let id = self.next_id();
         self.tabs.push(Tab::new(id));
