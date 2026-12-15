@@ -14,6 +14,16 @@ fn harness(dir: &Path) -> Harness<'static, SyspadApp> {
     let dir = dir.to_path_buf();
     // Same size as the real window.
     let mut h = Harness::builder().with_size(eframe::egui::vec2(1000.0, 700.0)).build_eframe(move |_| SyspadApp::new(dir));
+    // Most tests are about every note, whatever today's date is.
+    h.state_mut().sidebar.period = crate::query::Period::All;
+    h.run();
+    h
+}
+
+/// Like `harness`, at the Recent period as on 2026-12-15: notes from 2026-11-01 on.
+fn harness_recent(dir: &Path) -> Harness<'static, SyspadApp> {
+    let mut h = harness(dir);
+    h.state_mut().sidebar.period = crate::query::Period::recent(chrono::NaiveDate::from_ymd_opt(2026, 12, 15).unwrap());
     h.run();
     h
 }
@@ -1923,6 +1933,10 @@ fn another_notes_folder_is_used_and_remembered() {
     h.get_by_label("Use this folder").click();
     h.run();
     answer(&mut h, "Save");
+    // Another folder starts at Recent; these notes may be older.
+    assert!(matches!(h.state().sidebar.period, crate::query::Period::Recent(_)));
+    h.state_mut().sidebar.period = crate::query::Period::All;
+    h.run();
     // The open note was saved where it belongs, and nothing of the old folder is left.
     assert!(read(&a, "20261203_100000-bbb.md").contains('x'));
     assert_eq!(tabs(&h), (vec!["New note".into()], 0));
@@ -2614,6 +2628,7 @@ fn listening(dir: &Path) -> (Harness<'static, SyspadApp>, std::sync::mpsc::Sende
     let mut h = Harness::builder()
         .with_size(eframe::egui::vec2(1000.0, 700.0))
         .build_eframe(move |_| SyspadApp::new(dir).listen_to(rx));
+    h.state_mut().sidebar.period = crate::query::Period::All;
     h.run();
     (h, tx)
 }
@@ -4962,4 +4977,103 @@ fn palette_switches_the_view() {
     h.get_by_label("Ctrl+2");
     press(&mut h, Modifiers::NONE, Key::Enter);
     assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Bookmarks);
+}
+
+/// Two notes in the Recent period of 2026-12-15, three older ones; only one old note holds "nginx".
+fn recent_and_older(dir: &Path) {
+    fs::write(dir.join("20261201_090000-infra.md"), "Disk full").unwrap();
+    fs::write(dir.join("20261104_090000-infra.md"), "Kernel update").unwrap();
+    fs::write(dir.join("20261031_090000-web.md"), "Reload nginx").unwrap();
+    fs::write(dir.join("20260915_090000-db.md"), "Backup plan").unwrap();
+    fs::write(dir.join("20250101_090000-db.md"), "Old year").unwrap();
+}
+
+#[test]
+fn recent_is_the_default_period() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let mut h = Harness::builder().with_size(eframe::egui::vec2(1000.0, 700.0)).build_eframe(move |_| SyspadApp::new(dir));
+    h.run();
+    let today = chrono::Local::now().date_naive();
+    assert_eq!(h.state().sidebar.period, crate::query::Period::recent(today));
+    let period = h.get_by_role_and_label(Role::ComboBox, "Period:");
+    assert!(period.value().is_some_and(|v| v == "Recent"), "{:?}", period.value());
+    assert!(h.query_by_label("<").is_none());
+}
+
+#[test]
+fn recent_hides_older_notes_behind_show_all() {
+    let tmp = tempfile::tempdir().unwrap();
+    recent_and_older(tmp.path());
+    let mut h = harness_recent(tmp.path());
+    h.get_by_label("2 notes");
+    h.get_by_label_contains("3 older notes");
+    assert!(h.query_by_label_contains("Backup plan").is_none());
+    h.get_by_label("Show all").click();
+    h.run();
+    assert_eq!(h.state().sidebar.period, crate::query::Period::All);
+    h.get_by_label("5 notes");
+    assert!(h.query_by_label_contains("older note").is_none());
+}
+
+#[test]
+fn recent_counts_one_older_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_090000-infra.md"), "Disk full").unwrap();
+    fs::write(tmp.path().join("20261031_090000-web.md"), "Reload nginx").unwrap();
+    let h = harness_recent(tmp.path());
+    h.get_by_label_contains("1 older note ");
+}
+
+#[test]
+fn recent_with_nothing_hidden_has_no_older_row() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_090000-infra.md"), "Disk full").unwrap();
+    let h = harness_recent(tmp.path());
+    h.get_by_label("1 note");
+    assert!(h.query_by_label_contains("older note").is_none());
+}
+
+#[test]
+fn recent_counts_only_notes_the_other_filters_show() {
+    let tmp = tempfile::tempdir().unwrap();
+    recent_and_older(tmp.path());
+    let mut h = harness_recent(tmp.path());
+    h.state_mut().sidebar.project = Some("db".into());
+    h.run();
+    h.get_by_label_contains("2 older notes");
+}
+
+#[test]
+fn search_looks_past_the_recent_period() {
+    let tmp = tempfile::tempdir().unwrap();
+    recent_and_older(tmp.path());
+    let mut h = harness_recent(tmp.path());
+    h.state_mut().sidebar.query = "nginx".into();
+    h.run();
+    h.get_by_label_contains("Reload nginx");
+    assert!(h.query_by_label_contains("older note").is_none());
+}
+
+#[test]
+fn search_keeps_a_month_period() {
+    let tmp = tempfile::tempdir().unwrap();
+    recent_and_older(tmp.path());
+    let mut h = harness(tmp.path());
+    h.state_mut().sidebar.period = crate::query::Period::Month(2026, 12);
+    h.state_mut().sidebar.query = "nginx".into();
+    h.run();
+    assert!(h.query_by_label_contains("Reload nginx").is_none());
+}
+
+#[test]
+fn older_row_stays_in_sight_under_a_long_list() {
+    let tmp = tempfile::tempdir().unwrap();
+    for n in 0..60 {
+        fs::write(tmp.path().join(format!("202612{:02}_{:02}0000-infra.md", n % 28 + 1, n % 24)), format!("Note {n}")).unwrap();
+    }
+    fs::write(tmp.path().join("20261031_090000-web.md"), "Reload nginx").unwrap();
+    let h = harness_recent(tmp.path());
+    let show_all = h.get_by_label("Show all").rect();
+    assert!(show_all.bottom() <= h.ctx.content_rect().bottom(), "{show_all:?}");
 }

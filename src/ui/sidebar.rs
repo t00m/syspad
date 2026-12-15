@@ -55,7 +55,7 @@ impl Default for SidebarState {
             tab: Tab::Notes,
             query: String::new(),
             project: None,
-            period: Period::All,
+            period: Period::recent(Local::now().date_naive()),
             meta_key: None,
             meta_value: None,
             focus_search: false,
@@ -279,10 +279,37 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     }
     ui.separator();
     let property = s.meta_key.as_deref().zip(s.meta_value.as_deref());
-    let found = s.cache.rows(&app.index, app.index_gen, &s.query, s.project.as_deref(), s.period, property);
-    note_count(ui, found.len());
-    let rows: Vec<_> = found.iter().map(|(m, line)| (m, line.as_str())).collect();
-    note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open)
+    // Recent never limits a search. Without one, the notes it hides are counted, from the same search.
+    let recent = matches!(s.period, Period::Recent(_));
+    let asked = if recent { Period::All } else { s.period };
+    let found = s.cache.rows(&app.index, app.index_gen, &s.query, s.project.as_deref(), asked, property);
+    let limit = recent && s.query.trim().is_empty();
+    let rows: Vec<_> =
+        found.iter().filter(|(m, _)| !limit || s.period.contains(m.timestamp)).map(|(m, line)| (m, line.as_str())).collect();
+    let hidden = found.len() - rows.len();
+    note_count(ui, rows.len());
+    if hidden == 0 {
+        return note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open);
+    }
+    // The list scrolls in what is left above the older row, so the row stays in sight.
+    let spacing = ui.spacing();
+    let reserve = spacing.interact_size.y + 3.0 * spacing.item_spacing.y + 1.0;
+    let size = egui::vec2(ui.available_width(), (ui.available_height() - reserve).max(0.0));
+    let action = ui.allocate_ui(size, |ui| note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open)).inner;
+    if older_row(ui, hidden) {
+        s.period = Period::All;
+    }
+    action
+}
+
+/// Last row of a Recent list: how many notes it hides, and a link to show them. True on a click.
+fn older_row(ui: &mut egui::Ui, hidden: usize) -> bool {
+    ui.separator();
+    ui.horizontal(|ui| {
+        ui.weak(if hidden == 1 { "1 older note ·".to_string() } else { format!("{hidden} older notes ·") });
+        ui.link("Show all").clicked()
+    })
+    .inner
 }
 
 /// Notes whose metadata gives a value to a property: the property, then one of its values.
@@ -349,7 +376,7 @@ fn period_kind(p: Period) -> &'static str {
 fn period_kind_picker(ui: &mut egui::Ui, period: &mut Period) -> egui::Response {
     let day = period.reference_day().unwrap_or_else(|| Local::now().date_naive());
     let kind = period_kind(*period);
-    let choices = [Period::All, Period::year_of(day), Period::month_of(day), Period::week_of(day), Period::day_of(day)];
+    let choices = [Period::recent(Local::now().date_naive()), Period::All, Period::year_of(day), Period::month_of(day), Period::week_of(day), Period::day_of(day)];
     egui::ComboBox::from_id_salt("period")
         .width(60.0)
         .selected_text(kind)
@@ -366,7 +393,7 @@ fn period_kind_picker(ui: &mut egui::Ui, period: &mut Period) -> egui::Response 
 
 /// Arrows to step to the previous or next period, then its name.
 fn period_stepper(ui: &mut egui::Ui, period: &mut Period) {
-    if *period == Period::All {
+    if matches!(period, Period::All | Period::Recent(_)) {
         return;
     }
     // Arrows first, so a long label wraps instead of widening the panel.
