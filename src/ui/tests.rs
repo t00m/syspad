@@ -4930,3 +4930,36 @@ fn quick_open_says_when_nothing_matches() {
     type_text(&mut h, "zzzz");
     h.get_by_label("No matching note");
 }
+
+#[test]
+fn ctrl_number_switches_the_view() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::Num3);
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Templates);
+    press(&mut h, Modifiers::COMMAND, Key::Num5);
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Images);
+    press(&mut h, Modifiers::COMMAND, Key::Num1);
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Notes);
+}
+
+#[test]
+fn ctrl_number_waits_while_a_dialog_is_open() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().show_about = true;
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::Num2);
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Notes);
+}
+
+#[test]
+fn palette_switches_the_view() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    type_text(&mut h, "view book");
+    h.get_by_label("Ctrl+2");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Bookmarks);
+}

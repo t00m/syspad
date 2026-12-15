@@ -655,6 +655,11 @@ impl SyspadApp {
         if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::O)) {
             palette::open_notes(self);
         }
+        for (tab, _, _, key) in sidebar::VIEWS {
+            if ctx.input_mut(|i| i.consume_key(cmd, key)) {
+                sidebar::show_view(self, tab);
+            }
+        }
         let (save, new, preview, picker, rescan, find) = ctx.input_mut(|i| {
             (
                 i.consume_key(cmd, egui::Key::S),

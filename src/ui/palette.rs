@@ -5,6 +5,7 @@ use eframe::egui;
 use super::{editor, files, SyspadApp};
 use crate::session::Action;
 use crate::store::NoteMeta;
+use super::sidebar::{self, Tab};
 
 /// An action the palette can run. Each calls the same code as its menu item or key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,16 +49,21 @@ pub(super) enum Command {
     About,
     Rescan,
     QuickOpen,
+    ViewNotes,
+    ViewBookmarks,
+    ViewTemplates,
+    ViewAttachments,
+    ViewImages,
 }
 
 use Command::*;
 
 impl Command {
-    pub(super) const ALL: [Command; 39] = [
+    pub(super) const ALL: [Command; 44] = [
         Save, NewNote, CloseTab, NextTab, PreviousTab, Preview, FindInNote, SearchNotes, GoToProject, GoToLine, RunShell,
         Metadata, Outline, Copy, Paste, PasteAsCode, InsertTimestamp, InsertTimeline, RedactSecrets, SelectAll, Sort, Unique,
         Reverse, Trim, Duplicate, DeleteLines, MoveUp, MoveDown, BackUp, Restore, NotesFolder, ImportFiles, FileTypes,
-        SyncWithGit, Settings, Help, About, Rescan, QuickOpen,
+        SyncWithGit, Settings, Help, About, Rescan, QuickOpen, ViewNotes, ViewBookmarks, ViewTemplates, ViewAttachments, ViewImages,
     ];
 
     pub(super) fn name(self) -> &'static str {
@@ -101,6 +107,11 @@ impl Command {
             About => "About syspad…",
             Rescan => "Rescan the notes folder",
             QuickOpen => "Quick open a note",
+            ViewNotes => "View: Notes",
+            ViewBookmarks => "View: Bookmarks",
+            ViewTemplates => "View: Templates",
+            ViewAttachments => "View: Attachments",
+            ViewImages => "View: Images",
         }
     }
 
@@ -130,6 +141,11 @@ impl Command {
             Help => "F1",
             Rescan => "F5",
             QuickOpen => "Ctrl+O",
+            ViewNotes => "Ctrl+1",
+            ViewBookmarks => "Ctrl+2",
+            ViewTemplates => "Ctrl+3",
+            ViewAttachments => "Ctrl+4",
+            ViewImages => "Ctrl+5",
             _ => return None,
         })
     }
@@ -207,6 +223,11 @@ impl Command {
             About => app.show_about = true,
             Rescan => app.rescan(),
             QuickOpen => open_notes(app),
+            ViewNotes => sidebar::show_view(app, Tab::Notes),
+            ViewBookmarks => sidebar::show_view(app, Tab::Bookmarks),
+            ViewTemplates => sidebar::show_view(app, Tab::Templates),
+            ViewAttachments => sidebar::show_view(app, Tab::Attachments),
+            ViewImages => sidebar::show_view(app, Tab::Images),
         }
     }
 }
