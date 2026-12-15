@@ -499,12 +499,13 @@ pub(super) const ICON_SCALE: f32 = 1.3;
 /// An icon at `ICON_SCALE` times the body size, then a word at the body size.
 pub(super) fn icon_text(ui: &egui::Ui, icon: &str, word: &str) -> egui::text::LayoutJob {
     let font = egui::TextStyle::Button.resolve(ui.style());
-    let color = ui.visuals().text_color();
+    // Filled in by the widget, so a selected button or a hovered row gets its own text colour.
+    let color = egui::Color32::PLACEHOLDER;
     let big = egui::FontId::new(font.size * ICON_SCALE, font.family.clone());
     let mut job = egui::text::LayoutJob::default();
     job.append(icon, 0.0, egui::TextFormat { valign: egui::Align::Center, ..egui::TextFormat::simple(big, color) });
     if !word.is_empty() {
-        job.append(word, 6.0, egui::TextFormat { valign: egui::Align::Center, ..egui::TextFormat::simple(font, color) });
+        job.append(word, 4.0, egui::TextFormat { valign: egui::Align::Center, ..egui::TextFormat::simple(font, color) });
     }
     job
 }

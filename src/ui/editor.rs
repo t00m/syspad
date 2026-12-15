@@ -9,16 +9,15 @@ const PICKER_ID: &str = "project-picker";
 const EDITOR_ID: &str = "note-editor";
 pub(super) const STAMP_FORMAT: &str = "%Y%m%d %H:%M:%S";
 /// The picker and its list keep this width whatever they hold.
-const PICKER_WIDTH: f32 = 130.0;
+const PICKER_WIDTH: f32 = 110.0;
 // Toolbar icons. Each has a hover text with its name and shortcut.
-pub(super) const SAVE: &str = "💾";
-pub(super) const PREVIEW: &str = "🖹";
-pub(super) const COPY: &str = "🗐";
-pub(super) const PASTE: &str = "🗊";
-pub(super) const FIND: &str = "🔍";
-pub(super) const RUN: &str = "▶";
-pub(super) const OUTLINE: &str = "TOC";
-pub(super) const METADATA: &str = "🏷";
+/// Words of the top bar buttons, also their names for screen readers and tests.
+pub(super) const SAVE: &str = "Save";
+pub(super) const PREVIEW: &str = "Preview";
+pub(super) const FIND: &str = "Find";
+pub(super) const RUN: &str = "Run";
+pub(super) const OUTLINE: &str = "Outline";
+pub(super) const METADATA: &str = "Metadata";
 pub(super) const TEXT: &str = "Aa";
 
 /// Colours and font of the highlighted editor text.
@@ -77,10 +76,24 @@ impl egui::cache::ComputerMut<(&str, &Look), egui::text::LayoutJob> for Highligh
 /// Styled text of the last frames, so an unchanged note is not styled again.
 type HighlightCache = egui::cache::FrameCache<egui::text::LayoutJob, Highlighter>;
 
+/// A top bar button: icon and word. `selected` makes it a toggle. Its name is the word.
+fn bar_button(ui: &mut egui::Ui, icon: &str, word: &str, selected: Option<bool>) -> egui::Response {
+    let text = super::sidebar::icon_text(ui, icon, word);
+    let resp = match selected {
+        Some(on) => ui.add(egui::Button::selectable(on, text)),
+        None => ui.add(egui::Button::new(text)),
+    };
+    resp.widget_info(|| match selected {
+        Some(on) => egui::WidgetInfo::selected(egui::Role::Button, true, on, word),
+        None => egui::WidgetInfo::labeled(egui::Role::Button, true, word),
+    });
+    resp
+}
+
 /// A separator as high as one button, so the toolbar keeps its height.
 fn bar_separator(ui: &mut egui::Ui) {
     let height = ui.spacing().interact_size.y;
-    ui.add_sized([ui.spacing().item_spacing.x, height], egui::Separator::default().vertical());
+    ui.add_sized([2.0, height], egui::Separator::default().vertical().spacing(2.0));
 }
 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
@@ -95,34 +108,24 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let right_id = egui::Id::unique("toolbar-right-width");
     let right_width = ui.data(|d| d.get_temp::<f32>(right_id)).unwrap_or(240.0);
     ui.horizontal_top(|ui| {
-        let ctx = ui.ctx().clone();
         let left_width = (ui.available_width() - right_width - ui.spacing().item_spacing.x).max(0.0);
         let left = egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true);
         ui.allocate_ui_with_layout(egui::vec2(left_width, 0.0), left, |ui| {
-            ui.label("Project:");
+            use egui_phosphor::regular as ph;
             picker(app, ui);
-            bar_separator(ui);
-            if ui.button(SAVE).on_hover_text("Save (Ctrl+S)").clicked() {
+            if bar_button(ui, ph::FLOPPY_DISK, SAVE, None).on_hover_text("Save (Ctrl+S)").clicked() {
                 app.save();
             }
-            bar_separator(ui);
-            if ui.button(COPY).on_hover_text("Copy the selection, or the whole note").clicked() {
-                copy(app, &ctx);
-            }
-            let paste_button = egui::Button::new(PASTE);
-            if ui.add_enabled(!app.preview, paste_button).on_hover_text("Paste at the cursor").clicked() {
-                paste(app, &ctx);
+            if bar_button(ui, ph::EYE, PREVIEW, Some(app.preview)).on_hover_text("Preview (Ctrl+P)").clicked() {
+                app.preview = !app.preview;
             }
             bar_separator(ui);
-            if ui.button(FIND).on_hover_text("Find in this note (Ctrl+G)").clicked() {
+            if bar_button(ui, ph::MAGNIFYING_GLASS, FIND, None).on_hover_text("Find in this note (Ctrl+G)").clicked() {
                 app.open_find();
             }
-            if ui.button(RUN).on_hover_text("Run a command and insert its output (Ctrl+R)").clicked() {
+            let run = bar_button(ui, ph::TERMINAL_WINDOW, RUN, None);
+            if run.on_hover_text("Run a command and insert its output (Ctrl+R)").clicked() {
                 app.open_command();
-            }
-            let (done, total) = crate::markdown::task_count(&app.session.text);
-            if total > 0 {
-                ui.label(format!("{done}/{total} done")).on_hover_text("Ticked boxes of the task list");
             }
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
@@ -132,14 +135,20 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             let stay = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
             let menu = egui::containers::menu::MenuButton::new(TEXT).config(stay);
             menu.ui(ui, |ui| text_menu(app, ui)).0.on_hover_text("Text size, theme and font");
+            use egui_phosphor::regular as ph;
             bar_separator(ui);
-            if ui.toggle_value(&mut app.settings.outline, OUTLINE).on_hover_text("Outline: headings of the note").changed() {
+            let outline = bar_button(ui, ph::LIST_BULLETS, OUTLINE, Some(app.settings.outline));
+            if outline.on_hover_text("Outline: headings of the note").clicked() {
+                app.settings.outline = !app.settings.outline;
                 app.save_settings();
             }
-            if ui.selectable_label(app.settings.metadata, METADATA).on_hover_text("Metadata (Ctrl+M)").clicked() {
+            if bar_button(ui, ph::TAG, METADATA, Some(app.settings.metadata)).on_hover_text("Metadata (Ctrl+M)").clicked() {
                 super::metadata::toggle(app);
             }
-            ui.toggle_value(&mut app.preview, PREVIEW).on_hover_text("Preview (Ctrl+P)");
+            let (done, total) = crate::markdown::task_count(&app.session.text);
+            if total > 0 {
+                ui.label(format!("{done}/{total} done")).on_hover_text("Ticked boxes of the task list");
+            }
             let used = start - ui.cursor().right();
             ui.data_mut(|d| d.insert_temp(right_id, used));
         });
@@ -703,9 +712,9 @@ fn picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let edit = egui::TextEdit::singleline(&mut app.picker.input)
         .id(id)
         .desired_width(PICKER_WIDTH)
-        .hint_text("unknown");
+        .hint_text("Project");
     // Exact size, so the wrapping top bar can never squeeze it.
-    let resp = ui.add_sized([PICKER_WIDTH, ui.spacing().interact_size.y], edit);
+    let resp = ui.add_sized([PICKER_WIDTH, ui.spacing().interact_size.y], edit).on_hover_text("Project of this note. Empty: unknown");
     if resp.changed() {
         app.picker.highlight = None;
     }

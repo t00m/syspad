@@ -435,10 +435,10 @@ fn icon_glyphs_are_in_fonts() {
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
     let font = eframe::egui::FontId::proportional(14.0);
-    use super::editor::{COPY, FIND, PASTE, PREVIEW, RUN, SAVE};
     use egui_phosphor::regular as ph;
     let views = [ph::LIST, ph::NOTE, ph::BOOKMARK_SIMPLE, ph::STACK, ph::PAPERCLIP, ph::IMAGE];
-    for icon in ["➕", "✏", "🗑", "★", "•", "×", SAVE, PREVIEW, COPY, PASTE, FIND, RUN].into_iter().chain(views) {
+    let bar = [ph::FLOPPY_DISK, ph::EYE, ph::MAGNIFYING_GLASS, ph::TERMINAL_WINDOW, ph::TAG, ph::LIST_BULLETS];
+    for icon in ["➕", "✏", "🗑", "★", "•", "×"].into_iter().chain(views).chain(bar) {
         assert!(h.ctx.fonts_mut(|f| f.has_glyphs(&font, icon)), "missing glyph {icon}");
     }
 }
@@ -729,11 +729,12 @@ fn picker_mouse_click_picks_project() {
 
 #[test]
 fn view_buttons_are_on_the_right() {
-    use super::editor::{METADATA, OUTLINE, PREVIEW, TEXT};
+    use super::editor::{METADATA, OUTLINE, TEXT};
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
     let width = h.ctx.content_rect().width();
-    for icon in [PREVIEW, METADATA, OUTLINE, TEXT] {
+    // Preview sits next to Save, on the left.
+    for icon in [METADATA, OUTLINE, TEXT] {
         assert!(h.get_by_label(icon).rect().left() > width * 0.7, "{icon}");
     }
     // Help and About are in the ☰ menu.
@@ -856,44 +857,42 @@ fn right_click(h: &mut Harness<'_, SyspadApp>, pos: eframe::egui::Pos2) {
     }
 }
 
-#[test]
-fn copy_button_copies_editor_selection() {
-    let tmp = tempfile::tempdir().unwrap();
-    let mut h = harness(tmp.path());
-    type_text(&mut h, "hello world");
-    for _ in 0..5 {
-        press(&mut h, Modifiers::SHIFT, Key::ArrowLeft);
-    }
-    click_step(&mut h, super::editor::COPY);
-    assert_eq!(copied(&h), ["world"]);
+/// Right-clicks the editor, then clicks this item of its menu.
+fn editor_menu_step(h: &mut Harness<'_, SyspadApp>, item: &str) {
+    let at = h.get_by_role(eframe::egui::accesskit::Role::MultilineTextInput).rect().center();
+    right_click(h, at);
+    click_step(h, item);
 }
 
 #[test]
-fn copy_button_without_selection_copies_note() {
+fn copy_without_selection_copies_note() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     type_text(&mut h, "hello world");
-    click_step(&mut h, super::editor::COPY);
+    editor_menu_step(&mut h, "Copy");
     assert_eq!(copied(&h), ["hello world"]);
 }
 
 #[test]
-fn copy_button_in_preview_copies_markdown_note() {
+fn palette_copy_in_preview_copies_markdown_note() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     type_text(&mut h, "See [docs](https://x.org)");
     press(&mut h, Modifiers::COMMAND, Key::P);
-    click_step(&mut h, super::editor::COPY);
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    type_text(&mut h, "Copy");
+    h.event(Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
+    h.step();
     assert_eq!(copied(&h), ["See [docs](https://x.org)"]);
 }
 
 #[test]
-fn paste_button_inserts_clipboard_at_cursor() {
+fn menu_paste_inserts_clipboard_at_cursor() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     type_text(&mut h, "ab");
     press(&mut h, Modifiers::NONE, Key::ArrowLeft);
-    click_step(&mut h, super::editor::PASTE);
+    editor_menu_step(&mut h, "Paste");
     let asked = h.output().viewport_output.values().any(|v| {
         v.commands.iter().any(|c| matches!(c, eframe::egui::ViewportCommand::RequestPaste))
     });
@@ -914,7 +913,7 @@ fn editor_context_menu_copies_selection() {
     }
     let at = h.get_by_role(eframe::egui::accesskit::Role::MultilineTextInput).rect().center();
     right_click(&mut h, at);
-    click_step(&mut h, super::editor::COPY);
+    click_step(&mut h, "Copy");
     assert_eq!(copied(&h), ["world"]);
 }
 
@@ -969,10 +968,11 @@ fn preview_right_click_on_empty_space_keeps_selection() {
 
 /// Width of the single-line text box in the editor top bar.
 fn picker_width(h: &Harness<'_, SyspadApp>) -> f32 {
-    let third = h.ctx.content_rect().width() / 3.0;
+    // The text box on the row of the Save button.
+    let save = h.get_by_label(super::editor::SAVE).rect();
     h.get_all_by_role(eframe::egui::accesskit::Role::TextInput)
         .map(|n| n.rect())
-        .find(|r| r.left() > third)
+        .find(|r| (r.center().y - save.center().y).abs() < 4.0 && r.right() <= save.left())
         .unwrap()
         .width()
 }
@@ -1738,7 +1738,8 @@ fn a_running_command_can_be_stopped_and_closing_keeps_the_note() {
     h.get_by_label(super::editor::RUN).click();
     h.run();
     type_text(&mut h, "echo hi; sleep 30");
-    h.get_by_label("Run").click();
+    // The dialog's Run button, not the one of the top bar.
+    h.get_all_by_label("Run").last().unwrap().click();
     h.step();
     h.step();
     h.get_by_label("Stop").click();
@@ -2805,11 +2806,11 @@ fn outline_toggle_hides_and_shows_the_panel() {
 
 #[test]
 fn editor_toolbar_fits_one_line() {
-    use super::editor::{COPY, FIND, METADATA, OUTLINE, PASTE, PREVIEW, RUN, SAVE, TEXT};
+    use super::editor::{FIND, METADATA, OUTLINE, PREVIEW, RUN, SAVE, TEXT};
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
     let row = h.get_by_label(SAVE).rect().center().y;
-    for icon in [PREVIEW, COPY, PASTE, FIND, RUN, OUTLINE, TEXT, METADATA] {
+    for icon in [PREVIEW, FIND, RUN, OUTLINE, TEXT, METADATA] {
         let y = h.get_by_label(icon).rect().center().y;
         assert!((y - row).abs() < 2.0, "{icon} at {y}, row at {row}");
     }
@@ -5077,3 +5078,46 @@ fn older_row_stays_in_sight_under_a_long_list() {
     let show_all = h.get_by_label("Show all").rect();
     assert!(show_all.bottom() <= h.ctx.content_rect().bottom(), "{show_all:?}");
 }
+
+#[test]
+fn top_bar_buttons_show_icon_and_word_in_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    use super::editor::{FIND, METADATA, OUTLINE, PREVIEW, RUN, SAVE};
+    let at = |name: &str| h.get_by_label(name).rect();
+    let (save, preview, find, run) = (at(SAVE), at(PREVIEW), at(FIND), at(RUN));
+    assert!(save.right() < preview.left() && preview.right() < find.left() && find.right() < run.left());
+    let (metadata, outline, text) = (at(METADATA), at(OUTLINE), at(super::editor::TEXT));
+    assert!(run.right() < metadata.left() && metadata.right() < outline.left() && outline.right() < text.left());
+    // A word next to the icon makes a button clearly wider than high.
+    for (name, rect) in [(SAVE, save), (PREVIEW, preview), (FIND, find), (RUN, run), (METADATA, metadata), (OUTLINE, outline)] {
+        assert!(rect.width() > 2.0 * rect.height(), "{name} {rect:?}");
+        assert!((rect.center().y - save.center().y).abs() < 2.0, "{name} not on the row");
+    }
+}
+
+#[test]
+fn preview_button_shows_its_state() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    use egui_kittest::kittest::NodeT;
+    use eframe::egui::accesskit::Toggled;
+    let toggled = |h: &Harness<'_, SyspadApp>| h.get_by_label(super::editor::PREVIEW).accesskit_node().toggled();
+    assert_eq!(toggled(&h), Some(Toggled::False));
+    h.get_by_label(super::editor::PREVIEW).click();
+    h.run();
+    assert!(h.state().preview);
+    assert_eq!(toggled(&h), Some(Toggled::True));
+}
+
+#[test]
+fn top_bar_has_no_copy_paste_or_project_label() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    assert!(h.query_by_label("Copy").is_none());
+    assert!(h.query_by_label("Paste").is_none());
+    // The Project filter of the left panel keeps its label; the top bar has none.
+    assert_eq!(h.query_all_by_label("Project:").count(), 1);
+}
+
+
