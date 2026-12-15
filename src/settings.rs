@@ -1,4 +1,4 @@
-//! User preferences kept in a small text file next to the notes.
+//! User preferences: the look of the window, kept for the computer, and git sync, kept next to the notes.
 
 use std::path::{Path, PathBuf};
 
@@ -66,11 +66,23 @@ impl Default for Settings {
     }
 }
 
+/// Keys of the look of the window, kept for the whole computer. The others belong to the notes folder.
+pub const LOOK_KEYS: [&str; 6] = ["font_size", "font_family", "outline", "metadata", "line_numbers", "theme"];
+
+/// True if the text sets any part of the look.
+pub fn has_look(text: &str) -> bool {
+    text.lines().any(|l| l.split_once('=').is_some_and(|(k, _)| LOOK_KEYS.contains(&k.trim())))
+}
+
 impl Settings {
-    /// Reads `key = value` lines. Unknown keys and bad values are skipped.
+    /// Reads `key = value` lines from a file. A missing file gives the defaults.
     pub fn load(file: &Path) -> Self {
+        Self::parse(&std::fs::read_to_string(file).unwrap_or_default())
+    }
+
+    /// Reads `key = value` lines. Unknown keys and bad values are skipped.
+    pub fn parse(text: &str) -> Self {
         let mut s = Self::default();
-        let Ok(text) = std::fs::read_to_string(file) else { return s };
         for line in text.lines() {
             let Some((key, value)) = line.split_once('=') else { continue };
             let value = value.trim();
@@ -102,23 +114,52 @@ impl Settings {
         s
     }
 
+    /// Writes every setting to one file.
     pub fn save(&self, file: &Path) -> std::io::Result<()> {
+        self.write(file, &format!("{}{}", self.look_text(), self.folder_text()))
+    }
+
+    /// Writes the settings of the notes folder only.
+    pub fn save_folder(&self, file: &Path) -> std::io::Result<()> {
+        self.write(file, &self.folder_text())
+    }
+
+    fn write(&self, file: &Path, text: &str) -> std::io::Result<()> {
         if let Some(dir) = file.parent() {
             std::fs::create_dir_all(dir)?;
         }
+        std::fs::write(file, text)
+    }
+
+    /// The lines of the look, as in `LOOK_KEYS`.
+    pub fn look_text(&self) -> String {
         let family = self.font_family.as_deref().unwrap_or("");
-        let text = format!(
-            "font_size = {}\nfont_family = {family}\noutline = {}\nmetadata = {}\nline_numbers = {}\ntheme = {}\ngit_sync = {}\ngit_sync_interval = {}\ngit_timeout = {}\n",
+        format!(
+            "font_size = {}\nfont_family = {family}\noutline = {}\nmetadata = {}\nline_numbers = {}\ntheme = {}\n",
             self.font_size,
             self.outline,
             self.metadata,
             self.line_numbers,
-            self.theme.name(),
-            self.git_sync,
-            self.git_sync_interval,
-            self.git_timeout
-        );
-        std::fs::write(file, text)
+            self.theme.name()
+        )
+    }
+
+    /// The lines of the notes folder: git sync and its timing.
+    pub fn folder_text(&self) -> String {
+        format!("git_sync = {}\ngit_sync_interval = {}\ngit_timeout = {}\n", self.git_sync, self.git_sync_interval, self.git_timeout)
+    }
+
+    /// These settings with the look of `other`.
+    pub fn with_look_of(&self, other: &Settings) -> Settings {
+        Settings {
+            font_size: other.font_size,
+            font_family: other.font_family.clone(),
+            outline: other.outline,
+            metadata: other.metadata,
+            line_numbers: other.line_numbers,
+            theme: other.theme,
+            ..self.clone()
+        }
     }
 
     /// Changes the font size by `delta` points, within the limits.
@@ -265,6 +306,24 @@ mod tests {
         std::fs::write(&file, "git_sync_interval = 1440\ngit_timeout = 600\n").unwrap();
         let s = Settings::load(&file);
         assert_eq!((s.git_sync_interval, s.git_timeout), (1440, 600));
+    }
+
+    #[test]
+    fn look_and_git_keys_are_kept_apart() {
+        let s = Settings { font_size: 17.0, theme: Theme::Dark, line_numbers: true, git_sync: true, git_timeout: 120, ..Settings::default() };
+        let (look, folder) = (s.look_text(), s.folder_text());
+        for key in LOOK_KEYS {
+            assert!(look.contains(&format!("{key} = ")), "{key}");
+            assert!(!folder.contains(&format!("{key} = ")), "{key}");
+        }
+        assert!(!look.contains("git_"));
+        assert!(folder.contains("git_sync = true\n") && folder.contains("git_timeout = 120\n"));
+        assert!(has_look(&look) && !has_look(&folder) && !has_look("notes = /srv\n"));
+        // Only the look is taken from the other settings.
+        let other = Settings::parse(&look);
+        let mixed = Settings::default().with_look_of(&other);
+        assert_eq!((mixed.font_size, mixed.theme, mixed.line_numbers, mixed.git_sync), (17.0, Theme::Dark, true, false));
+        assert_eq!(Settings::parse(&format!("{look}{folder}")), s);
     }
 
     #[test]

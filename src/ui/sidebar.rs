@@ -143,7 +143,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             super::import::file_types_item(app, ui);
             super::sync::menu_item(app, ui);
             ui.separator();
-            if ui.button("Settings…").on_hover_text("Text, outline and git sync options of this notes folder").clicked() {
+            if ui.button("Settings…").on_hover_text("The look of syspad on this computer, and git sync of this notes folder").clicked() {
                 app.show_settings = true;
                 ui.close();
             }

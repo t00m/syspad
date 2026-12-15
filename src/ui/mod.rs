@@ -257,7 +257,25 @@ impl SyspadApp {
         }
         app.use_drafts(folders.drafts_dir());
         app.folders = Some(folders);
+        app.load_look();
         app
+    }
+
+    /// Takes the look from this computer's `syspad.conf`. The first time, the look of the notes
+    /// folder moves there, so nothing changes on screen.
+    fn load_look(&mut self) {
+        let Some(folders) = &self.folders else { return };
+        match folders.text().filter(|t| crate::settings::has_look(t)) {
+            Some(text) => self.settings = self.settings.with_look_of(&Settings::parse(&text)),
+            None => {
+                self.save_look();
+                // The folder file keeps only its own lines from now on.
+                let file = crate::settings::path(self.store.dir());
+                if file.exists() {
+                    self.save_settings();
+                }
+            }
+        }
     }
 
     /// Closes all tabs, shows another notes folder and remembers it.
@@ -287,8 +305,14 @@ impl SyspadApp {
         // A folder without settings takes over the current ones, but not sync: it needs the user's yes.
         let file = crate::settings::path(self.store.dir());
         if file.exists() {
-            self.settings = Settings::load(&file);
-            self.style_ready = false;
+            let loaded = Settings::load(&file);
+            if self.folders.is_some() {
+                // The look belongs to this computer.
+                self.settings = loaded.with_look_of(&self.settings);
+            } else {
+                self.settings = loaded;
+                self.style_ready = false;
+            }
         } else {
             self.settings.git_sync = false;
             if self.settings != Settings::default() {
@@ -379,9 +403,26 @@ impl SyspadApp {
         self.system_fonts.as_ref().map_or(&[], |(_, names)| names.as_slice())
     }
 
+    /// Saves the look in this computer's `syspad.conf` and the rest in the notes folder. Without
+    /// a `syspad.conf` all of them stay in the notes folder.
     fn save_settings(&mut self) {
         let file = crate::settings::path(self.store.dir());
-        if let Err(e) = self.settings.save(&file) {
+        let saved = if self.folders.is_some() {
+            self.save_look();
+            self.settings.save_folder(&file)
+        } else {
+            self.settings.save(&file)
+        };
+        if let Err(e) = saved {
+            self.status = Some(format!("Can't save settings to {}: {e}", file.display()));
+        }
+    }
+
+    fn save_look(&mut self) {
+        let Some(folders) = &self.folders else { return };
+        let keys = crate::settings::LOOK_KEYS;
+        if let Err(e) = folders.write_keys(|k| keys.contains(&k), &self.settings.look_text()) {
+            let file = folders.file().unwrap_or_default();
             self.status = Some(format!("Can't save settings to {}: {e}", file.display()));
         }
     }

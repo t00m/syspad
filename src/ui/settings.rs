@@ -1,4 +1,4 @@
-//! The settings window: the options of `.syspad.conf`, saved as soon as they change.
+//! The settings window: the look of `syspad.conf` and the sync of `.syspad.conf`, saved as soon as they change.
 
 use eframe::egui;
 
@@ -19,13 +19,14 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     }
     let before = app.settings.clone();
     let file = crate::settings::path(app.store.dir());
+    let machine = app.folders.as_ref().and_then(crate::folder::FolderConfig::file).unwrap_or_else(|| file.clone());
     let mut family = None;
     let mut act = None;
     let modal = egui::Modal::new(egui::Id::unique("settings")).show(ctx, |ui| {
         ui.set_width(460.0);
         ui.heading("Settings");
-        ui.label(format!("Saved in {}, for this notes folder only.", file.display()));
-        ui.separator();
+        ui.strong("This computer");
+        ui.weak(format!("Saved in {}", machine.display()));
         egui::Grid::new("settings-text").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
             ui.label("Text size");
             let size = egui::DragValue::new(&mut app.settings.font_size).range(MIN_SIZE..=MAX_SIZE).speed(0.2).fixed_decimals(0).suffix(" pt");
@@ -50,7 +51,8 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
             ui.end_row();
         });
         ui.separator();
-        ui.strong("Sync with git");
+        ui.strong("This notes folder");
+        ui.weak(format!("Saved in {}", file.display()));
         egui::Grid::new("settings-git").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
             ui.label("Sync");
             ui.horizontal(|ui| {

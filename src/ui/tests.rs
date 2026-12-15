@@ -3555,7 +3555,7 @@ fn settings_window_saves_a_change_at_once() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     open_settings(&mut h);
-    h.get_by_label_contains(".syspad.conf, for this notes folder only.");
+    h.get_by_label("This notes folder");
     h.get_by_label("Show the headings of the note at the right").click();
     h.run();
     assert!(!h.state().settings.outline);
@@ -5191,4 +5191,72 @@ fn settings_window_turns_line_numbers_on() {
     h.run();
     assert!(h.state().settings.line_numbers);
     assert!(conf(tmp.path()).contains("line_numbers = true"));
+}
+
+/// syspad with the folder choice and the look in `bin/syspad.conf`, as the real program.
+fn harness_machine(tmp: &Path) -> (Harness<'static, SyspadApp>, crate::folder::FolderConfig) {
+    let folders = crate::folder::FolderConfig::portable(tmp.join("bin"), None);
+    let (notes, f) = (tmp.join("notes"), folders.clone());
+    fs::create_dir_all(&notes).unwrap();
+    let mut h = Harness::builder().with_size(eframe::egui::vec2(1000.0, 700.0)).build_eframe(move |_| SyspadApp::with_folders(notes, f));
+    h.run();
+    (h, folders)
+}
+
+#[test]
+fn look_is_kept_for_this_computer() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, folders) = harness_machine(tmp.path());
+    open_settings(&mut h);
+    h.get_by_label("This computer");
+    h.get_by_label("This notes folder");
+    h.get_by_label_contains("bin/syspad.conf");
+    h.get_by_label("Dark").click();
+    h.get_by_label("Number the lines at the left of the editor").click();
+    h.run();
+    let machine = folders.text().unwrap();
+    assert!(machine.contains("theme = dark\n") && machine.contains("line_numbers = true\n"));
+    let folder = conf(&tmp.path().join("notes"));
+    assert!(!folder.contains("theme") && !folder.contains("line_numbers"));
+    assert!(folder.contains("git_sync_interval = 5"));
+}
+
+#[test]
+fn look_of_the_folder_moves_to_this_computer_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notes = tmp.path().join("notes");
+    fs::create_dir_all(&notes).unwrap();
+    fs::write(crate::settings::path(&notes), "theme = dark\nfont_size = 17\ngit_sync_interval = 15\n").unwrap();
+    fs::create_dir_all(tmp.path().join("bin")).unwrap();
+    fs::write(tmp.path().join("bin/syspad.conf"), format!("notes = {}\n", notes.display())).unwrap();
+    let (h, folders) = harness_machine(tmp.path());
+    let s = &h.state().settings;
+    assert_eq!((s.theme, s.font_size, s.git_sync_interval), (crate::settings::Theme::Dark, 17.0, 15));
+    let machine = folders.text().unwrap();
+    assert!(machine.contains("theme = dark\n") && machine.contains("font_size = 17\n"));
+    assert_eq!(folders.load(), Some(notes.clone()));
+    let folder = conf(&notes);
+    assert!(!folder.contains("theme") && !folder.contains("font_size"));
+    assert!(folder.contains("git_sync_interval = 15"));
+    // From now on the machine wins over an old line in a folder.
+    fs::write(crate::settings::path(&notes), "theme = light\n").unwrap();
+    drop(h);
+    let (h, _) = harness_machine(tmp.path());
+    assert_eq!(h.state().settings.theme, crate::settings::Theme::Dark);
+}
+
+#[test]
+fn another_folder_keeps_the_look_and_brings_its_sync_timing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, folders) = harness_machine(tmp.path());
+    h.state_mut().change_font_size(4.0);
+    let other = tmp.path().join("other");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(crate::settings::path(&other), "font_size = 30\ngit_sync_interval = 15\n").unwrap();
+    h.state_mut().use_folder(other.clone());
+    h.run();
+    let s = &h.state().settings;
+    assert_eq!((s.font_size, s.git_sync_interval), (crate::settings::DEFAULT_SIZE + 4.0, 15));
+    assert_eq!(folders.load(), Some(other));
+    assert!(folders.text().unwrap().contains(&format!("font_size = {}\n", crate::settings::DEFAULT_SIZE + 4.0)));
 }
