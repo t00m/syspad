@@ -53,7 +53,15 @@ Notes are saved in a `notes` folder next to the program, unless you installed sy
 
 To use another folder, choose **☰ > Notes folder…**. It can have any name. syspad remembers it for future sessions. Your notes are not moved: copy them yourself, or use a backup. The choice is kept in `syspad.conf` next to the program, or in your user config folder if the program folder is read-only (`~/.config/syspad` on Linux, `%APPDATA%\syspad` on Windows).
 
-To use a folder for one run only, start syspad with `--notes DIR`. This choice is not remembered.
+To use a folder for one run only, start syspad with `--notes DIR`. This choice is not remembered as the folder in use, but the folder joins the repository list.
+
+Notes repositories: the dropdown at the top of the left panel shows the notes folder in use and switches to another one. Ctrl+Shift+O opens it. Each row shows the name, the folder and, for a git folder, its branch. A folder that can't be found, such as an unplugged disk, is greyed with **not found**. Switching asks first what to do with unsaved text.
+
+- Every folder you use is added to the list, named after its last part: at the first start, with **☰ > Notes folder…** or with **Add folder…** at the end of the dropdown.
+- **Manage repositories…** renames, orders and removes them. Removing one never deletes its files; the folder in use stays in the list.
+- In the command palette, **Repository: <name>** switches too.
+
+The list is kept in `syspad.conf`, one line each: `repository = Work | /home/me/notes/work | git@example.com:me/work-notes.git`. For a git folder the address of its upstream is kept, for a later clone on another computer. An address with a user name or password, such as `https://user:token@example.com/notes.git`, is not kept: syspad says so in the status bar.
 
 Each note is named `{timestamp}-{project}.md`, for example `20261201_193400-infra-backup.md`. Files that use `_` after the timestamp, such as `20261201_191608_project_setup.md`, are notes too: the text after the separator is the project. syspad reads the project only from the filename, never from the file content.
 
@@ -513,7 +521,7 @@ The preview shows the metadata closed, as **Note's metadata**, above the note.
 
 ## Command palette and quick open
 
-- **Command palette**: Ctrl+Shift+P lists every action of syspad with its key, such as **Save**, **Redact secrets** or **Lines: Sort**. Type a few of its letters in order, such as `rdsc` for **Redact secrets**, and press Enter. Up and Down pick another row, Esc closes the list. An action that can't run now, such as an edit while the preview shows, stays in the list, greyed.
+- **Command palette**: Ctrl+Shift+P lists every action of syspad with its key, such as **Save**, **Redact secrets** or **Lines: Sort**. Type a few of its letters in order, such as `rdsc` for **Redact secrets**, and press Enter. Up and Down pick another row, Esc closes the list. An action that can't run now, such as an edit while the preview shows, stays in the list, greyed. After the actions come the notes repositories, as **Repository: <name>**.
 - **Quick open**: Ctrl+O lists the notes of the folder by title and project, the last changed first. Type a few letters of a title or a project and press Enter to open the note, or to go to its tab when it is open already.
 
 ## Shortcuts
@@ -538,6 +546,7 @@ The preview shows the metadata closed, as **Note's metadata**, above the note.
 | Alt+Up, Alt+Down | Move the lines up or down |
 | Ctrl+Shift+P | Command palette |
 | Ctrl+O | Quick open a note |
+| Ctrl+Shift+O | Notes repositories |
 | Ctrl+1 to Ctrl+5 | Notes, Bookmarks, Templates, Attachments or Images view |
 | Ctrl+J | Go to a line |
 | Tab, Shift+Tab | Indent or outdent the selected lines or the list item |
