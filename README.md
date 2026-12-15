@@ -434,6 +434,8 @@ Right click in the editor for Copy, Paste, Paste as code block, Lines, Insert ti
 - **Timeline**: Ctrl+T, or **Insert timeline line** in the editor menu, adds `- HH:MM ` with the current time, for the timeline of an incident. On a blank line it goes there; on a line with text it goes below it.
 - **Paste as code block**: Ctrl+Shift+V, or **Paste as code block** in the editor menu, pastes the clipboard inside a code fence of three backticks, on lines of its own. Terminal colour codes and carriage returns are removed. When the first line starts with `$ `, the fence is marked `console`. Ctrl+V still pastes plain text.
 - **Lines**: Ctrl+Shift+D duplicates the lines the cursor or selection touches, Ctrl+Shift+K deletes them, and Alt+Up and Alt+Down move them. The **Lines** submenu of the editor menu has the same commands, plus **Sort**, **Unique**, **Reverse** and **Trim trailing spaces**. These four work on the selected lines, or on the whole note when nothing is selected. Sort compares characters, so `web10` comes before `web2`. Unique keeps the first copy of each line, in place.
+- **Line numbers**: **Aa > Line numbers** numbers each line at the left of the editor. A line that wraps gets one number. The choice is kept as `line_numbers` in `.syspad.conf`; it is off at first.
+- **Go to line**: Ctrl+J opens **Go to line**. Type a line number, or a line and a column such as `412:7`, and press Enter. A number outside the note shows `Line 1 to <count>`. Esc closes it. In the preview, Ctrl+J goes back to the editor first. The status bar shows where the cursor is, as `Ln 12, Col 5`.
 - **Indent**: Tab and Shift+Tab add or remove two spaces at the start of the selected lines, which stay selected. With nothing selected, they do the same on a list item. Elsewhere, Tab inserts a tab.
 
 ## Run a command
@@ -529,6 +531,7 @@ The preview shows the metadata closed, as **Note's metadata**, above the note.
 | Ctrl+T | Insert a `- HH:MM ` timeline line |
 | Ctrl+Shift+D, Ctrl+Shift+K | Duplicate or delete the lines |
 | Alt+Up, Alt+Down | Move the lines up or down |
+| Ctrl+J | Go to a line |
 | Tab, Shift+Tab | Indent or outdent the selected lines or the list item |
 | F3, Shift+F3 | Next or previous match |
 | Ctrl+click, Shift+click | Select notes in the list |
