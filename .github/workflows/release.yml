@@ -32,6 +32,17 @@ jobs:
         arch: [x86_64, aarch64, armv7]
     steps:
       - uses: actions/checkout@v4
+      # The crates and the compiled dependencies of the container build. Rust itself is installed
+      # again each time: it is quick, and it would take most of the cache space.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            target/container/cargo/registry
+            target/container/cargo/git
+            target/ubi8
+            target/ubuntu20
+          key: linux-${{ matrix.arch }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: linux-${{ matrix.arch }}-
       - run: ./build.sh ${{ matrix.arch }}
       - run: sudo apt-get -qq update && sudo apt-get -qq install -y squashfs-tools
       - run: packaging/package.sh ${{ matrix.arch }}

@@ -6,11 +6,13 @@ set -euo pipefail
 cd "$(dirname "$0")"
 PATH=$PATH:${CARGO_HOME:-$HOME/.cargo}/bin
 
-# Runs a script in a container, with the Rust toolchain kept between builds.
+# Runs a script in a container, with the Rust toolchain and the crates kept between builds
+# in target/container, where CI can cache them too.
 in_container() {
+    mkdir -p target/container/cargo target/container/rustup
     podman run --rm \
         -v "$PWD":/src:Z -w /src \
-        -v syspad-cargo:/root/.cargo -v syspad-rustup:/root/.rustup \
+        -v "$PWD/target/container/cargo":/root/.cargo:Z -v "$PWD/target/container/rustup":/root/.rustup:Z \
         "$1" bash -euc '
             '"$2"'
             if [ ! -x /root/.cargo/bin/cargo ]; then
