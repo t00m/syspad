@@ -23,7 +23,7 @@ Each note is a file named `{timestamp}-{project}.md`, for example `20261201_1934
 
 ## Saving
 
-syspad saves a note only when you ask: Ctrl+S or 💾.
+syspad saves a note only when you ask: Ctrl+S or **Save**.
 
 - The status bar shows `*` after the time while the note has unsaved changes.
 - Before you leave a note with unsaved changes, syspad asks whether to save, discard or stay.
@@ -56,19 +56,19 @@ Each note you open gets its own tab above the editor.
 
 ## Editor top bar
 
-Hover an icon to see its name and shortcut. Lines separate the groups: the project, saving, the clipboard and the tools on the left, the views of the note and the text looks on the right.
+Each button shows an icon and its name; hover it to see its shortcut. In a narrow window only the icons stay. The box at the left is the project of the note; empty means `unknown`.
 
 | Button | Does |
 |---|---|
-| 💾 | Save (Ctrl+S) |
-| 🗐 | Copy the selection, or the whole note |
-| 🗊 | Paste at the cursor |
-| 🔍 | Find in this note (Ctrl+G) |
-| ▶ | Run a command and insert its output (Ctrl+R) |
-| 🖹 | Preview the Markdown (Ctrl+P) |
-| 🏷 | Metadata: the Note's metadata editor (Ctrl+M) |
-| TOC | Show or hide the headings of the note at the right |
+| Save | Save (Ctrl+S) |
+| Preview | Preview the Markdown (Ctrl+P); pressed while on |
+| Find | Find in this note (Ctrl+G) |
+| Run | Run a command and insert its output (Ctrl+R) |
+| Metadata | The Note's metadata editor (Ctrl+M) |
+| Outline | Show or hide the headings of the note at the right |
 | Aa | Text size, theme and font |
+
+Copy and Paste are in the right-click menu of the editor, on Ctrl+C and Ctrl+V, and in the command palette.
 
 Right click in the editor for Copy, Paste, Paste as code block, Lines, Insert timestamp, Insert timeline line, Run command…, Redact secrets and Select all.
 
@@ -91,7 +91,7 @@ The bottom bar sums up the note: its kind, then its lines, words and characters,
 
 Ctrl+P shows the note as Markdown.
 
-- Task lists such as `- [ ] drain web01` show a check box. A click ticks it and writes `[x]` in the note; Ctrl+S saves it. The top bar then shows how many are ticked, such as `3/7 done`.
+- Task lists such as `- [ ] drain web01` show a check box. A click ticks it and writes `[x]` in the note; Ctrl+S saves it. The status bar then shows how many are ticked, such as `3/7 done`.
 - Each code block has a **Copy** button. In a `console` block it copies only the commands, without the prompt and the output.
 - Text copied from the preview goes to the clipboard as Markdown.
 - Tables show as a grid. A wide table scrolls sideways.
@@ -100,7 +100,7 @@ Ctrl+P shows the note as Markdown.
 
 A note can start with metadata: lines such as `Author: Tomás Vírseda` between two `---` lines, at the very top. syspad follows the rules of KB4IT for them, so the notes can be published as a KB4IT site.
 
-🏷 in the top bar, or Ctrl+M, opens the **Note's metadata editor** at the right of the note.
+**Metadata** in the top bar, or Ctrl+M, opens the **Note's metadata editor** at the right of the note.
 
 - For a note without metadata, choose the kind of note and click **Add metadata**. The kinds are Procedure, Note, Post, Report, Change, Incident, Task and Meeting. syspad adds the properties KB4IT needs, with the defaults of that kind and the author your other notes have.
 - Each property has a field. The ones every note needs are always there. An empty one has an orange name.
@@ -117,7 +117,7 @@ The preview shows the metadata closed, as **Note's metadata**, above the note.
 
 ## Find in a note
 
-Ctrl+G or 🔍 opens the find bar.
+Ctrl+G or **Find** opens the find bar.
 
 - All matches are marked. Enter or F3 goes to the next one, Shift+Enter or Shift+F3 to the previous one.
 - Case, accents and extra spaces don't matter.
@@ -167,7 +167,7 @@ A template can hold placeholders that the new note gets values for:
 
 ## Run a command
 
-Ctrl+R or ▶ opens the command dialog. Type a command and press Enter or **Run**.
+Ctrl+R or **Run** opens the command dialog. Type a command and press Enter or **Run**.
 
 - It runs in `sh` on Linux and `cmd` on Windows, in your home folder. The output shows as it comes.
 - **Stop** ends the command and every program it started.
@@ -284,7 +284,7 @@ syspad has a light and a dark theme. **System** follows the light or dark mode o
 
 - **Text size** and **Font** of the editor and the preview. The **Aa** button changes them too.
 - **Theme**: **System**, **Light** or **Dark**. The **Aa** button changes it too.
-- **TOC**: the list of headings at the right of the note.
+- **TOC**: the list of headings at the right of the note, shown by **Outline** in the top bar.
 - **Sync every**: minutes between two git syncs, 1 to 1440.
 - **git timeout**: seconds a git command may run before syspad stops it, 10 to 600.
 

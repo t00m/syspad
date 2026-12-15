@@ -316,7 +316,7 @@ Another computer that still runs 1.5.0 may make `.template` again. 1.5.1 moves i
 
 ## Find in a note
 
-Ctrl+G or 🔍 opens the find bar. It also opens when you click a search result.
+Ctrl+G or **Find** opens the find bar. It also opens when you click a search result.
 
 - All matches are marked. Enter and F3 go to the next one, Shift+Enter and Shift+F3 to the previous one. Esc closes the bar.
 - Case, accents and the number of spaces don't matter, as in the notes search.
@@ -404,22 +404,22 @@ Each note you open gets its own tab above the editor. A note is open only once: 
 
 ## Editor top bar
 
-All actions fit on one line. Hover an icon to see its name and shortcut. Lines separate the groups: project, saving, clipboard and tools on the left, the views of the note and the text looks on the right.
+Each button shows an icon and its name; hover it to see its shortcut. In a window too narrow for the names, only the icons stay. On the left: the project, then the note's actions. On the right: the views of the note and the text looks.
 
-- **Project** picks the project of the note.
-- 💾 saves (Ctrl+S).
-- 🗐 copies the selected text, or the whole note when nothing is selected. In the preview it copies the whole note as Markdown.
-- 🗊 pastes the clipboard at the cursor.
-- 🔍 finds text in the note (Ctrl+G).
-- ▶ runs a command and inserts its output (Ctrl+R). See [Run a command](#run-a-command).
-- 🖹 shows the preview (Ctrl+P).
-- 🏷 (Metadata) opens the Note's metadata editor at the right of the note (Ctrl+M). See [Note's metadata](#notes-metadata).
-- **TOC** shows or hides the list of headings at the right of the note. Click a heading to go to it, in the editor or the preview. Drag the panel edge to make it wider, or to close it.
+- **Project** picks the project of the note. Empty means `unknown`.
+- **Save** saves (Ctrl+S).
+- **Preview** shows the preview, and shows as pressed while it is on (Ctrl+P).
+- **Find** finds text in the note (Ctrl+G).
+- **Run** runs a command and inserts its output (Ctrl+R). See [Run a command](#run-a-command).
+- **Metadata** opens the Note's metadata editor at the right of the note (Ctrl+M). See [Note's metadata](#notes-metadata).
+- **Outline** shows or hides the list of headings at the right of the note. Click a heading to go to it, in the editor or the preview. Drag the panel edge to make it wider, or to close it.
 - **Aa** opens a menu with **A-** and **A+** for the text size, the theme, and a list of all fonts installed on your computer for the editor and preview. **Theme** is **System** (light or dark, as your system), **Light** or **Dark**. **Default font** goes back to the built-in fonts.
+
+Copy and Paste are in the editor's right-click menu, on Ctrl+C and Ctrl+V, and in the command palette. **Copy** with nothing selected copies the whole note; in the preview, the palette's **Copy** copies the whole note as Markdown.
 
 Help and About are in the ☰ menu. F1 opens the help.
 
-The status bar at the bottom sums up the note: its kind from the Note's metadata, such as Procedure or Change, or **Note not classified yet**, then its lines, words and characters. Messages from syspad follow. The sync state and the time of the note stay on the right.
+The status bar at the bottom sums up the note: its kind from the Note's metadata, such as Procedure or Change, or **Note not classified yet**, then its lines, words and characters, the cursor line and column, and how many task boxes are ticked, such as `3/7 done`. Messages from syspad follow. The sync state and the time of the note stay on the right.
 
 Text size, theme, font and whether the TOC and the metadata editor show are saved in `notes/.syspad.conf` and used the next time syspad starts.
 
@@ -440,7 +440,7 @@ Right click in the editor for Copy, Paste, Paste as code block, Lines, Insert ti
 
 ## Run a command
 
-Ctrl+R, ▶ in the top bar or **Run command…** in the editor menu opens a dialog. Type a command and press Enter or **Run**.
+Ctrl+R, **Run** in the top bar or **Run command…** in the editor menu opens a dialog. Type a command and press Enter or **Run**.
 
 - The command runs in `sh` on Linux and `cmd` on Windows, in your home folder. The window keeps working while it runs, and the output shows as it comes.
 - **Stop** ends the command and every program it started.
@@ -457,7 +457,7 @@ Ctrl+P shows the note as Markdown. Text you copy from the preview goes to the cl
 - Plain words inside one paragraph are copied as they are.
 - Otherwise, every block your selection touches is copied whole, from its source.
 
-Task lists such as `- [ ] drain web01` show a check box. A click ticks it and writes `[x]` in the note; Ctrl+S saves it. This makes a note a checklist you can follow during a change. While a note has task boxes, the editor top bar shows how many are ticked, such as `3/7 done`.
+Task lists such as `- [ ] drain web01` show a check box. A click ticks it and writes `[x]` in the note; Ctrl+S saves it. This makes a note a checklist you can follow during a change. While a note has task boxes, the status bar shows how many are ticked, such as `3/7 done`.
 
 Each code block has a **Copy** button in its top right corner. It copies the code as it is, ready to paste in a terminal. In a `console` block, such as the ones `--run` writes, it copies only the commands: the lines after a `$ ` or `# ` prompt, without the prompt and without the output. A line that ends with `\` takes the next line with it.
 
@@ -486,7 +486,7 @@ WorkType: Knowledge
 # Update the kernel
 ```
 
-🏷 in the editor top bar, or Ctrl+M, opens the **Note's metadata editor** at the right of the note:
+**Metadata** in the editor top bar, or Ctrl+M, opens the **Note's metadata editor** at the right of the note:
 
 - **Add metadata**: for a note without metadata. Choose the kind of note first: Procedure, Note, Post or Report for knowledge, Change, Incident, Task or Meeting for records. syspad adds the properties every KB4IT document needs, with the Category, WorkType, DocType, Status and Priority of that kind, today's date, and the author most of your notes have.
 - **Fields**: the mandatory properties (Author, Category, Date, DocType, Product, Scope, Status, Summary, Tag, Topic and WorkType) are always shown, the empty ones with an orange name. Category, WorkType, DocType, Status and Priority take a value from their list; a new Category sets the WorkType that goes with it, and the other way round. Other fields suggest values while you type: first those your other notes use, most used first, then those KB4IT lists. Several values go on one line, separated by commas.
