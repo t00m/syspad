@@ -124,6 +124,21 @@ fn change_lines(text: &str, start: usize, end: usize, change: impl Fn(&str) -> S
     Edit { text: new, start: from, end: from + chars(&block) }
 }
 
+/// Ctrl+T: a `- HH:MM ` line in place of a blank cursor line, or below a line with text.
+pub fn timeline(text: &str, cursor: usize, time: &str) -> Edit {
+    let (start, end) = line_bounds(text, byte_at(text, cursor));
+    let entry = format!("- {time} ");
+    let (before, after) = if text[start..end].trim().is_empty() {
+        (&text[..start], &text[end..])
+    } else {
+        (&text[..end], &text[end..])
+    };
+    let lead = if before.len() == start { "" } else { "\n" };
+    let new = format!("{before}{lead}{entry}{after}");
+    let to = chars(before) + chars(lead) + chars(&entry);
+    Edit { text: new, start: to, end: to }
+}
+
 /// Tab: indents the touched lines.
 pub fn indent(text: &str, start: usize, end: usize) -> Edit {
     change_lines(text, start, end, |line| format!("{INDENT}{line}"))
@@ -214,6 +229,18 @@ mod tests {
     fn shift_tab_outdents_cursor_line() {
         assert_eq!(outdent("x\n    - a", 9, 9), edit("x\n  - a", 7, 7));
         assert_eq!(outdent(" a", 0, 0), edit("a", 0, 0));
+    }
+
+    #[test]
+    fn timeline_on_empty_line() {
+        assert_eq!(timeline("", 0, "09:41"), edit("- 09:41 ", 8, 8));
+        assert_eq!(timeline("a\n\nb", 2, "09:41"), edit("a\n- 09:41 \nb", 10, 10));
+    }
+
+    #[test]
+    fn timeline_goes_below_text() {
+        assert_eq!(timeline("- 09:40 alert", 4, "09:41"), edit("- 09:40 alert\n- 09:41 ", 22, 22));
+        assert_eq!(timeline("x\ny", 0, "09:41"), edit("x\n- 09:41 \ny", 10, 10));
     }
 
     #[test]
