@@ -41,6 +41,8 @@ pub struct Settings {
     pub outline: bool,
     /// The Note's metadata editor shows at the right of the note.
     pub metadata: bool,
+    /// The editor shows the number of each line at its left.
+    pub line_numbers: bool,
     /// The notes folder is synced with its git upstream.
     pub git_sync: bool,
     pub git_sync_interval: u32,
@@ -55,6 +57,7 @@ impl Default for Settings {
             font_family: None,
             outline: true,
             metadata: false,
+            line_numbers: false,
             git_sync: false,
             git_sync_interval: DEFAULT_SYNC_MINUTES,
             git_timeout: DEFAULT_GIT_TIMEOUT,
@@ -81,6 +84,7 @@ impl Settings {
                 "font_family" => s.font_family = (!value.is_empty()).then(|| value.to_string()),
                 "outline" => s.outline = value != "false",
                 "metadata" => s.metadata = value == "true",
+                "line_numbers" => s.line_numbers = value == "true",
                 // Only an explicit true turns sync on: it sends notes to a server.
                 "git_sync" => s.git_sync = value == "true",
                 "git_sync_interval" => s.git_sync_interval = in_range(value, SYNC_MINUTES, DEFAULT_SYNC_MINUTES),
@@ -104,10 +108,11 @@ impl Settings {
         }
         let family = self.font_family.as_deref().unwrap_or("");
         let text = format!(
-            "font_size = {}\nfont_family = {family}\noutline = {}\nmetadata = {}\ntheme = {}\ngit_sync = {}\ngit_sync_interval = {}\ngit_timeout = {}\n",
+            "font_size = {}\nfont_family = {family}\noutline = {}\nmetadata = {}\nline_numbers = {}\ntheme = {}\ngit_sync = {}\ngit_sync_interval = {}\ngit_timeout = {}\n",
             self.font_size,
             self.outline,
             self.metadata,
+            self.line_numbers,
             self.theme.name(),
             self.git_sync,
             self.git_sync_interval,
@@ -172,6 +177,19 @@ mod tests {
         assert!(!Settings::load(&file).metadata);
         std::fs::write(&file, "metadata = true\n").unwrap();
         assert!(Settings::load(&file).metadata);
+    }
+
+    #[test]
+    fn line_numbers_are_off_unless_turned_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(FILE_NAME);
+        assert!(!Settings::load(&file).line_numbers);
+        std::fs::write(&file, "line_numbers = yes\n").unwrap();
+        assert!(!Settings::load(&file).line_numbers);
+        let s = Settings { line_numbers: true, ..Settings::default() };
+        s.save(&file).unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains("line_numbers = true\n"));
+        assert!(Settings::load(&file).line_numbers);
     }
 
     #[test]
