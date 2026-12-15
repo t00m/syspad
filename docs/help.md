@@ -127,12 +127,14 @@ Ctrl+G or 🔍 opens the find bar.
 
 The left panel has five views. Pick one in the dropdown next to the ☰ menu, or press its key: **Notes** (Ctrl+1), **Bookmarks** (Ctrl+2), **Templates** (Ctrl+3), **Attachments** (Ctrl+4) and **Images** (Ctrl+5).
 
+**Notes** starts with the notes of this month and last month: the **Recent** period. The last row says how many older notes are hidden; click **Show all** to see them all.
+
 In **Notes**:
 
 - **Search** finds notes that contain all the words, in the text, the project or the filename. Put a phrase in quotes to match it exactly. Case and accents don't matter. Ctrl+F jumps to the search field.
 - **Project** shows one project, with its number of notes.
 - **Metadata** shows the notes whose metadata gives a value to a property, such as Product is RHEL. It is there once a note has metadata.
-- **Period** shows a year, month, week or day. `<` and `>` step to the previous or next one; a calendar shows for month, week and day.
+- **Period** shows the recent notes, all of them, or a year, month, week or day. A search looks in every note while the period is Recent. `<` and `>` step to the previous or next one; a calendar shows for month, week and day.
 
 The ••• button or a right click on a note opens its actions: **Open**, **Edit**, **Duplicate**, **Bookmark**, **Export…** and **Move to trash**.
 

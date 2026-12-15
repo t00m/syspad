@@ -200,7 +200,7 @@ Each new note opens in its own tab; the last one is active. Files that were not 
 
 The left panel starts with the ☰ menu (backup, restore, notes folder, import, git sync, settings, help and about), then a dropdown with its five views, each shown with its icon and name: **Notes** (Ctrl+1), **Bookmarks** (Ctrl+2), **Templates** (Ctrl+3), **Attachments** (Ctrl+4) and **Images** (Ctrl+5). The keys work from anywhere, and the command palette has them too, as **View: Notes** and so on.
 
-**Notes** lists every note, newest first. Narrow it down with:
+**Notes** lists the notes of this month and last month, newest first: the **Recent** period. The last row says how many older notes it hides; click **Show all** to see every note. Narrow the list down with:
 
 - **Search**: words or a phrase. Ctrl+F jumps here and selects the old search.
   - Case and accents don't matter: `cafe` finds `Café`. Ligatures and full-width letters match their plain forms, `ss` finds `ß`, and Greek final `ς` matches `σ`.
@@ -208,7 +208,7 @@ The left panel starts with the ☰ menu (backup, restore, notes folder, import, 
   - The note text, its project and its filename are searched. Each result shows the first line that matches. Click it to open the note at that line.
 - **Project**: All, or one project. The list shows how many notes each project has.
 - **Metadata**: notes whose metadata gives a value to a property, such as Product is RHEL. Pick the property, then the value; each shows how many notes use it. The filter shows once a note has metadata.
-- **Period**, next to Project: All, Year, Month, Week (Monday to Sunday) or Day. Use `<` and `>` to step to the previous or next period. For Month, Week and Day a calendar shows; days with notes are underlined, and a click shows that day (or its week, in week view).
+- **Period**, next to Project: Recent, All, Year, Month, Week (Monday to Sunday) or Day. syspad starts at Recent, and so does another notes folder. A search looks in every note while the period is Recent; Year, Month, Week and Day still narrow it. Use `<` and `>` to step to the previous or next period. For Month, Week and Day a calendar shows; days with notes are underlined, and a click shows that day (or its week, in week view).
 
 **Bookmarks** lists the notes you bookmarked, newest first. They have a ★ in every list.
 
