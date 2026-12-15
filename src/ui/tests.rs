@@ -5181,3 +5181,14 @@ fn both_themes_use_syspad_colours() {
     h.run();
     assert_eq!(panel(&h), eframe::egui::Color32::from_rgb(0x20, 0x21, 0x24));
 }
+
+#[test]
+fn settings_window_turns_line_numbers_on() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    open_settings(&mut h);
+    h.get_by_label("Number the lines at the left of the editor").click();
+    h.run();
+    assert!(h.state().settings.line_numbers);
+    assert!(conf(tmp.path()).contains("line_numbers = true"));
+}

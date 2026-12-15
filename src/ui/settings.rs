@@ -45,6 +45,9 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
             ui.label("TOC");
             ui.checkbox(&mut app.settings.outline, "Show the headings of the note at the right");
             ui.end_row();
+            ui.label("Line numbers");
+            ui.checkbox(&mut app.settings.line_numbers, "Number the lines at the left of the editor");
+            ui.end_row();
         });
         ui.separator();
         ui.strong("Sync with git");

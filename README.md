@@ -423,7 +423,7 @@ The status bar at the bottom sums up the note: its kind from the Note's metadata
 
 Text size, theme, font and whether the TOC and the metadata editor show are saved in `notes/.syspad.conf` and used the next time syspad starts.
 
-**☰ > Settings…** shows all the options of `notes/.syspad.conf` in one window: text size, font, theme, TOC, the git sync interval and the git timeout. A change is saved and used at once. **Restore defaults** resets them all, but leaves sync on or off as it is. Sync itself is turned on or off in **☰ > Sync with git…**.
+**☰ > Settings…** shows all the options of `notes/.syspad.conf` in one window: text size, font, theme, TOC, line numbers, the git sync interval and the git timeout. A change is saved and used at once. **Restore defaults** resets them all, but leaves sync on or off as it is. Sync itself is turned on or off in **☰ > Sync with git…**.
 
 Right click in the editor for Copy, Paste, Paste as code block, Lines, Insert timestamp, Insert timeline line, Run command…, Redact secrets and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
 

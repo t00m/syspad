@@ -285,6 +285,7 @@ syspad has a light and a dark theme, both with high-contrast text: near black on
 - **Text size** and **Font** of the editor and the preview. The **Aa** button changes them too.
 - **Theme**: **System**, **Light** or **Dark**. The **Aa** button changes it too.
 - **TOC**: the list of headings at the right of the note, shown by **Outline** in the top bar.
+- **Line numbers**: numbers at the left of the editor. **Aa > Line numbers** changes it too.
 - **Sync every**: minutes between two git syncs, 1 to 1440.
 - **git timeout**: seconds a git command may run before syspad stops it, 10 to 600.
 
