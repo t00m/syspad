@@ -4447,3 +4447,40 @@ fn typing_after_code_paste_request_keeps_plain_paste() {
     h.run();
     assert_eq!(h.state().session.text, "ax");
 }
+
+#[test]
+fn alt_down_moves_line() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "a\nb");
+    press(&mut h, Modifiers::NONE, Key::ArrowUp);
+    press(&mut h, Modifiers::ALT, Key::ArrowDown);
+    assert_eq!(h.state().session.text, "b\na");
+    press(&mut h, Modifiers::ALT, Key::ArrowUp);
+    assert_eq!(h.state().session.text, "a\nb");
+}
+
+#[test]
+fn line_keys_duplicate_and_delete() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "a\nb");
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::D);
+    assert_eq!(h.state().session.text, "a\nb\nb");
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::K);
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::K);
+    assert_eq!(h.state().session.text, "a");
+}
+
+#[test]
+fn lines_menu_sorts_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "web02\nweb01");
+    let at = h.get_by_role(Role::MultilineTextInput).rect().center();
+    right_click(&mut h, at);
+    h.get_by_label("Lines").hover();
+    h.run();
+    click_step(&mut h, "Sort");
+    assert_eq!(h.state().session.text, "web01\nweb02");
+}

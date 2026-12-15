@@ -127,6 +127,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     }
     if ui.memory(|m| m.has_focus(editor_id)) {
         list_keys(app, ui.ctx());
+        line_keys(app, ui.ctx());
     }
     egui::ScrollArea::vertical().id_salt(editor_id).show(ui, |ui| {
         let edit = egui::TextEdit::multiline(&mut app.session.text)
@@ -185,6 +186,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 paste_as_code(app, &ctx);
                 ui.close();
             }
+            ui.menu_button("Lines", |ui| lines_menu(app, ui));
             if ui.button("Insert timestamp").clicked() {
                 insert(app, &ctx, &super::now().format(STAMP_FORMAT).to_string());
                 ui.close();
@@ -330,6 +332,67 @@ pub(super) fn insert_timeline(app: &mut SyspadApp, ctx: &egui::Context) {
     let edit = crate::edit::timeline(&app.session.text, at, &time);
     apply(app, ctx, edit);
     app.focus_editor = true;
+}
+
+/// Runs a line edit on the editor selection. None leaves the note as it is.
+fn line_edit(app: &mut SyspadApp, ctx: &egui::Context, f: impl FnOnce(&str, usize, usize) -> Option<crate::edit::Edit>) {
+    let range = selected_range(app, ctx);
+    if let Some(edit) = f(&app.session.text, range.start, range.end) {
+        apply(app, ctx, edit);
+    }
+    app.focus_editor = true;
+}
+
+/// Duplicate, delete and move the touched lines.
+fn line_keys(app: &mut SyspadApp, ctx: &egui::Context) {
+    use egui::{Key, Modifiers};
+    let ctrl_shift = Modifiers::COMMAND | Modifiers::SHIFT;
+    let (dup, del, up, down) = ctx.input_mut(|i| {
+        (
+            i.consume_key(ctrl_shift, Key::D),
+            i.consume_key(ctrl_shift, Key::K),
+            i.consume_key(Modifiers::ALT, Key::ArrowUp),
+            i.consume_key(Modifiers::ALT, Key::ArrowDown),
+        )
+    });
+    if dup {
+        line_edit(app, ctx, |t, s, e| Some(crate::edit::duplicate(t, s, e)));
+    }
+    if del {
+        line_edit(app, ctx, |t, s, e| Some(crate::edit::delete(t, s, e)));
+    }
+    if up || down {
+        line_edit(app, ctx, |t, s, e| crate::edit::move_lines(t, s, e, up));
+    }
+}
+
+/// A line edit on text and a char range.
+type LineFn = fn(&str, usize, usize) -> Option<crate::edit::Edit>;
+
+/// Submenu of the editor menu with the line commands.
+fn lines_menu(app: &mut SyspadApp, ui: &mut egui::Ui) {
+    use crate::edit::Lines;
+    let ctx = ui.ctx().clone();
+    let hint = "On the selected lines, or on the whole note when nothing is selected";
+    for (label, op) in [("Sort", Lines::Sort), ("Unique", Lines::Unique), ("Reverse", Lines::Reverse), ("Trim trailing spaces", Lines::Trim)] {
+        if ui.button(label).on_hover_text(hint).clicked() {
+            line_edit(app, &ctx, |t, s, e| Some(crate::edit::lines(t, s, e, op)));
+            ui.close();
+        }
+    }
+    ui.separator();
+    let keys: [(&str, &str, LineFn); 4] = [
+        ("Duplicate", "Ctrl+Shift+D", |t, s, e| Some(crate::edit::duplicate(t, s, e))),
+        ("Delete", "Ctrl+Shift+K", |t, s, e| Some(crate::edit::delete(t, s, e))),
+        ("Move up", "Alt+Up", |t, s, e| crate::edit::move_lines(t, s, e, true)),
+        ("Move down", "Alt+Down", |t, s, e| crate::edit::move_lines(t, s, e, false)),
+    ];
+    for (label, key, f) in keys {
+        if ui.add(egui::Button::new(label).shortcut_text(key)).clicked() {
+            line_edit(app, &ctx, f);
+            ui.close();
+        }
+    }
 }
 
 /// Types text at the cursor, in place of the selection.
