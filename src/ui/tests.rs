@@ -2730,6 +2730,17 @@ fn project_and_period_filters_share_one_row() {
 }
 
 #[test]
+fn period_dropdown_stays_next_to_its_label_at_recent() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let h = harness_recent(tmp.path());
+    let project = h.get_by_role_and_label(Role::ComboBox, "Project:").rect();
+    let period = h.get_by_role_and_label(Role::ComboBox, "Period:").rect();
+    assert!((project.center().y - period.center().y).abs() < 2.0, "{project:?} {period:?}");
+    assert!(period.right() <= h.ctx.content_rect().width() / 3.0, "{period:?}");
+}
+
+#[test]
 fn menu_icon_comes_first_in_the_sidebar() {
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());

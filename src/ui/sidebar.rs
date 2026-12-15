@@ -118,7 +118,7 @@ pub(super) enum RowAction {
 
 const TIME_FORMAT: &str = "%Y-%m-%d %H:%M";
 /// Width of the project filter, so both filters fit one row of the default panel.
-const PROJECT_WIDTH: f32 = 90.0;
+const PROJECT_WIDTH: f32 = 76.0;
 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
