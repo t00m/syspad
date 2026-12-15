@@ -58,12 +58,13 @@ Hover an icon to see its name and shortcut. Lines separate the groups: the proje
 | TOC | Show or hide the headings of the note at the right |
 | Aa | Text size, theme and font |
 
-Right click in the editor for Copy, Paste, Insert timestamp, Insert timeline line, Run command…, Redact secrets and Select all.
+Right click in the editor for Copy, Paste, Paste as code block, Insert timestamp, Insert timeline line, Run command…, Redact secrets and Select all.
 
 ## Editing
 
 - **Lists**: Enter at the end of a list item starts the next one, with the same indent and marker. Numbers go up by one, and a task item starts unticked: `- [x] drain web01` gives `- [ ] `. Enter on an item that holds only its marker ends the list.
 - **Timeline**: Ctrl+T, or **Insert timeline line** in the editor menu, adds `- HH:MM ` with the current time, for the timeline of an incident. On a blank line it goes there; on a line with text it goes below it.
+- **Paste as code block**: Ctrl+Shift+V, or **Paste as code block** in the editor menu, pastes the clipboard inside a code fence of three backticks, on lines of its own. Terminal colour codes and carriage returns are removed. When the first line starts with `$ `, the fence is marked `console`. Ctrl+V still pastes plain text.
 - **Indent**: Tab and Shift+Tab add or remove two spaces at the start of the selected lines, which stay selected. With nothing selected, they do the same on a list item. Elsewhere, Tab inserts a tab.
 
 ## Status bar
@@ -306,6 +307,7 @@ If a window is already open on the same notes folder, a new start hands its work
 | Ctrl+R | Run a command |
 | Ctrl+M | Note's metadata editor |
 | Enter | Continue a list, or end it on an empty item |
+| Ctrl+Shift+V | Paste as a code block |
 | Ctrl+T | Insert a `- HH:MM ` timeline line |
 | Tab, Shift+Tab | Indent or outdent the selected lines or the list item |
 | F3, Shift+F3 | Next or previous match |
