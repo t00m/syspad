@@ -4354,3 +4354,46 @@ fn attachment_names_line_up_after_the_icons() {
     assert_eq!(left("a.txt"), left("a much longer name.txt"));
     assert!(left("a.txt") - h.get_all_by_label("🗑").next().unwrap().rect().right() < 16.0);
 }
+
+#[test]
+fn enter_continues_list_in_editor() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "- a");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    type_text(&mut h, "b");
+    assert_eq!(h.state().session.text, "- a\n- b");
+}
+
+#[test]
+fn enter_on_plain_line_adds_newline() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "a");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    type_text(&mut h, "b");
+    assert_eq!(h.state().session.text, "a\nb");
+}
+
+#[test]
+fn tab_indents_list_item() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "- item");
+    press(&mut h, Modifiers::NONE, Key::Tab);
+    assert_eq!(h.state().session.text, "  - item");
+    press(&mut h, Modifiers::SHIFT, Key::Tab);
+    assert_eq!(h.state().session.text, "- item");
+}
+
+#[test]
+fn tab_indents_selected_lines_and_keeps_them() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "a\nb");
+    press(&mut h, Modifiers::SHIFT, Key::ArrowUp);
+    press(&mut h, Modifiers::NONE, Key::Tab);
+    assert_eq!(h.state().session.text, "  a\n  b");
+    press(&mut h, Modifiers::NONE, Key::Tab);
+    assert_eq!(h.state().session.text, "    a\n    b");
+}

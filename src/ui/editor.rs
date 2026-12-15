@@ -121,6 +121,10 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         set_cursor(app, ui.ctx(), at);
         app.focus_editor = true;
     }
+    // Before the text box, which would take these keys.
+    if ui.memory(|m| m.has_focus(editor_id)) {
+        list_keys(app, ui.ctx());
+    }
     egui::ScrollArea::vertical().id_salt(editor_id).show(ui, |ui| {
         let edit = egui::TextEdit::multiline(&mut app.session.text)
             .id(editor_id)
@@ -265,6 +269,47 @@ pub(super) fn set_cursor(app: &SyspadApp, ctx: &egui::Context, index: usize) {
     let at = egui::text::CCursor::new(index);
     state.cursor.set_char_range(Some(egui::text::CCursorRange::one(at)));
     state.store(ctx, id);
+}
+
+/// Selects a char range in the editor.
+fn set_selection(app: &SyspadApp, ctx: &egui::Context, start: usize, end: usize) {
+    let id = editor_id(app);
+    let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
+    let range = egui::text::CCursorRange::two(egui::text::CCursor::new(start), egui::text::CCursor::new(end));
+    state.cursor.set_char_range(Some(range));
+    state.store(ctx, id);
+}
+
+/// Puts an edit of `crate::edit` into the note.
+fn apply(app: &mut SyspadApp, ctx: &egui::Context, edit: crate::edit::Edit) {
+    app.session.text = edit.text;
+    set_selection(app, ctx, edit.start, edit.end);
+    app.session.mark_typing(super::now());
+}
+
+/// Enter continues a list; Tab and Shift+Tab indent the selected lines or a list item.
+fn list_keys(app: &mut SyspadApp, ctx: &egui::Context) {
+    use egui::{Key, Modifiers};
+    let range = selected_range(app, ctx);
+    let text = &app.session.text;
+    let selected = range.start != range.end;
+    let lines = selected || crate::edit::on_list_item(text, range.start);
+    let next = if selected { None } else { crate::edit::enter(text, range.start) };
+    // Shift first: Tab alone also matches Shift+Tab.
+    let edit = ctx.input_mut(|i| {
+        if lines && i.consume_key(Modifiers::SHIFT, Key::Tab) {
+            Some(crate::edit::outdent(text, range.start, range.end))
+        } else if lines && i.consume_key(Modifiers::NONE, Key::Tab) {
+            Some(crate::edit::indent(text, range.start, range.end))
+        } else if next.is_some() && i.consume_key(Modifiers::NONE, Key::Enter) {
+            next
+        } else {
+            None
+        }
+    });
+    if let Some(edit) = edit {
+        apply(app, ctx, edit);
+    }
 }
 
 /// Types text at the cursor, in place of the selection.
