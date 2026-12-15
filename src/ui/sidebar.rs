@@ -336,6 +336,7 @@ fn bookmarks(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
 
 fn period_kind(p: Period) -> &'static str {
     match p {
+        Period::Recent(_) => "Recent",
         Period::All => "All",
         Period::Year(..) => "Year",
         Period::Month(..) => "Month",
