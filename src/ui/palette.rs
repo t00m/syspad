@@ -275,7 +275,16 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     let commands: Vec<Command> = Command::ALL.into_iter().filter(|c| c.exists(app)).collect();
     let rows: Vec<Row> = match &palette.notes {
         Some(notes) => notes.iter().map(|m| Row { label: note_label(m), key: None, enabled: true }).collect(),
-        None => commands.iter().map(|c| Row { label: c.name().to_string(), key: c.key(), enabled: c.enabled(app) }).collect(),
+        None => {
+            let actions = commands.iter().map(|c| Row { label: c.name().to_string(), key: c.key(), enabled: c.enabled(app) });
+            // Then the repositories, after the commands so their indexes stay apart.
+            let repos = app.repos.iter().enumerate().map(|(i, r)| Row {
+                label: format!("Repository: {}", r.name),
+                key: None,
+                enabled: app.can_switch_to(i),
+            });
+            actions.chain(repos).collect()
+        }
     };
     let (title, hint, empty) = match palette.notes {
         Some(_) => ("Quick open", "Type a few letters of a title or project", "No matching note"),
@@ -334,7 +343,8 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
             let meta = notes.swap_remove(i);
             app.request(Action::Open { meta, edit: false, query: String::new() }, ctx);
         }
-        (Some(i), None) => commands[i].run(app, ctx),
+        (Some(i), None) if i < commands.len() => commands[i].run(app, ctx),
+        (Some(i), None) => app.switch_repo(i - commands.len(), ctx),
         (None, notes) if !modal.should_close() => {
             palette.notes = notes;
             app.palette = Some(palette);

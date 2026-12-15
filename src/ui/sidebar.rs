@@ -24,6 +24,8 @@ pub(super) enum Tab {
 
 pub(super) struct SidebarState {
     pub tab: Tab,
+    /// Ctrl+Shift+O asks for the repository dropdown to open on the next frame.
+    pub open_repos: bool,
     pub query: String,
     pub project: Option<String>,
     pub period: Period,
@@ -53,6 +55,7 @@ impl Default for SidebarState {
     fn default() -> Self {
         Self {
             tab: Tab::Notes,
+            open_repos: false,
             query: String::new(),
             project: None,
             period: Period::recent(Local::now().date_naive()),
@@ -122,6 +125,9 @@ const PROJECT_WIDTH: f32 = 76.0;
 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
+    if app.folders.is_some() {
+        repo_picker(app, ui);
+    }
     // The menu, then the view dropdown in the rest of the row.
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
@@ -507,6 +513,73 @@ pub(super) fn icon_text(ui: &egui::Ui, icon: &str, word: &str) -> egui::text::La
     if !word.is_empty() {
         job.append(word, 4.0, egui::TextFormat { valign: egui::Align::Center, ..egui::TextFormat::simple(font, color) });
     }
+    job
+}
+
+/// What the repository dropdown asked for.
+enum RepoPick {
+    Switch(usize),
+    Add,
+}
+
+/// The repository dropdown: the folders of `syspad.conf`, and a way to add one.
+fn repo_picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
+    let current = crate::repos::position(&app.repos, app.store.dir());
+    let name = current.map_or_else(|| crate::repos::name_of(app.store.dir()), |i| app.repos[i].name.clone());
+    // The popup id of a ComboBox is its own id with "popup"; its own id comes from `IdSalt::new(salt)`.
+    if std::mem::take(&mut app.sidebar.open_repos) {
+        egui::Popup::open_id(&ctx, ui.make_persistent_id(egui::IdSalt::new("repository")).with("popup"));
+    }
+    let home = std::env::home_dir();
+    let mut picked = None;
+    let combo = egui::ComboBox::from_id_salt("repository")
+        .width(ui.available_width())
+        .selected_text(icon_text(ui, egui_phosphor::regular::FOLDER, &name))
+        .show_ui(ui, |ui| {
+            for (i, r) in app.repos.iter().enumerate() {
+                let found = r.dir.is_dir();
+                let side = if found { crate::repos::branch(&r.dir) } else { Some("not found".to_string()) };
+                ui.horizontal(|ui| {
+                    let path = crate::repos::short_path(&r.dir, home.as_deref(), 34);
+                    let row = ui.add_enabled(found, egui::Button::selectable(Some(i) == current, repo_row(ui, &r.name, &path, Some(i) == current)));
+                    row.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, found, Some(i) == current, &r.name));
+                    if row.clicked() {
+                        picked = Some(RepoPick::Switch(i));
+                    }
+                    row.on_hover_text(r.dir.display().to_string()).on_disabled_hover_text(r.dir.display().to_string());
+                    if let Some(side) = side {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.weak(side));
+                    }
+                });
+            }
+            ui.separator();
+            if ui.button("Add folder…").on_hover_text("Choose a notes folder and add it to the list").clicked() {
+                picked = Some(RepoPick::Add);
+            }
+        });
+    combo.response.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Repository");
+        info.current_text_value = Some(name.clone());
+        info
+    });
+    combo.response.on_hover_text("Notes repository (Ctrl+Shift+O)");
+    match picked {
+        Some(RepoPick::Switch(i)) => app.switch_repo(i, &ctx),
+        Some(RepoPick::Add) => app.open_files(files::Kind::Folder),
+        None => {}
+    }
+}
+
+/// A row of the repository dropdown: the name, and the folder under it in small faded text. On the
+/// selected row the folder takes the row's text colour, which reads on the accent.
+fn repo_row(ui: &egui::Ui, name: &str, path: &str, selected: bool) -> egui::text::LayoutJob {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let small = egui::TextStyle::Small.resolve(ui.style());
+    let mut job = egui::text::LayoutJob::default();
+    job.append(name, 0.0, egui::TextFormat::simple(font, egui::Color32::PLACEHOLDER));
+    let faded = if selected { egui::Color32::PLACEHOLDER } else { ui.visuals().weak_text_color() };
+    job.append(&format!("\n{path}"), 0.0, egui::TextFormat::simple(small, faded));
     job
 }
 

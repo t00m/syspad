@@ -266,6 +266,18 @@ impl SyspadApp {
         app
     }
 
+    /// Whether a repository of the list can be switched to: it exists and is not in use.
+    fn can_switch_to(&self, i: usize) -> bool {
+        self.repos.get(i).is_some_and(|r| r.dir.is_dir() && !crate::repos::same_dir(&r.dir, self.store.dir()))
+    }
+
+    /// Switches to a repository of the list, after asking about unsaved text.
+    fn switch_repo(&mut self, i: usize, ctx: &egui::Context) {
+        if self.can_switch_to(i) {
+            self.request(Action::UseFolder(self.repos[i].dir.clone()), ctx);
+        }
+    }
+
     /// Adds the folder in use to the repository list, with the address of its git upstream.
     fn remember_repo(&mut self) {
         let Some(folders) = &self.folders else { return };
@@ -722,6 +734,10 @@ impl SyspadApp {
         // Before Ctrl+P, which also matches Ctrl+Shift+P.
         if ctx.input_mut(|i| i.consume_key(cmd | egui::Modifiers::SHIFT, egui::Key::P)) {
             palette::open(self);
+        }
+        // Before Ctrl+O, which also matches Ctrl+Shift+O.
+        if self.folders.is_some() && ctx.input_mut(|i| i.consume_key(cmd | egui::Modifiers::SHIFT, egui::Key::O)) {
+            self.sidebar.open_repos = true;
         }
         if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::O)) {
             palette::open_notes(self);

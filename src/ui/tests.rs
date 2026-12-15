@@ -5303,3 +5303,101 @@ fn a_git_folder_keeps_its_upstream_but_not_a_password() {
     assert!(!folders.text().unwrap().contains("secret"));
     assert_eq!(h.state().status.as_deref(), Some("The remote address of infra holds a user name or password, so it is not kept"));
 }
+
+/// syspad on `notes` with `Work` and a missing `Gone` in the list. Returns the Work folder.
+fn harness_repos(tmp: &Path) -> (Harness<'static, SyspadApp>, crate::folder::FolderConfig, std::path::PathBuf) {
+    let (notes, work) = (tmp.join("notes"), tmp.join("work"));
+    fs::create_dir_all(&work).unwrap();
+    fs::write(work.join("20261203_110000-ccc.md"), "CHARLIE").unwrap();
+    fs::create_dir_all(tmp.join("bin")).unwrap();
+    let list = format!(
+        "notes = {}\nrepository = notes | {}\nrepository = Work | {}\nrepository = Gone | {}\n",
+        notes.display(),
+        notes.display(),
+        work.display(),
+        tmp.join("gone").display()
+    );
+    fs::write(tmp.join("bin/syspad.conf"), list).unwrap();
+    let (mut h, folders) = harness_machine(tmp);
+    h.state_mut().sidebar.period = crate::query::Period::All;
+    h.run();
+    (h, folders, work)
+}
+
+fn open_repos(h: &mut Harness<'_, SyspadApp>) {
+    h.get_by_role_and_label(Role::ComboBox, "Repository").click();
+    h.run();
+}
+
+#[test]
+fn repository_dropdown_switches_after_asking_about_unsaved_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, folders, work) = harness_repos(tmp.path());
+    type_text(&mut h, "df -h");
+    open_repos(&mut h);
+    h.get_by_label("not found");
+    h.get_by_label("Add folder…");
+    h.get_by_label("Work").click();
+    h.run();
+    answer(&mut h, "Save");
+    assert_eq!(h.state().store.dir(), work.as_path());
+    assert_eq!(folders.load(), Some(work));
+    let saved: Vec<String> = names(&tmp.path().join("notes")).into_iter().filter(|n| n.ends_with(".md")).collect();
+    assert_eq!(saved.len(), 1);
+    assert!(read(&tmp.path().join("notes"), &saved[0]).contains("df -h"));
+    assert_eq!(h.state().notes.len(), 1);
+}
+
+#[test]
+fn a_missing_repository_cant_be_picked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, _, _) = harness_repos(tmp.path());
+    open_repos(&mut h);
+    h.get_by_label("Gone").click();
+    h.run();
+    assert_eq!(h.state().store.dir(), tmp.path().join("notes"));
+}
+
+#[test]
+fn ctrl_shift_o_opens_the_repository_dropdown() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, _, _) = harness_repos(tmp.path());
+    assert!(h.query_by_label("Work").is_none());
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::O);
+    h.run();
+    h.get_by_label("Work");
+    // Not quick open.
+    assert!(h.query_by_label("Quick open").is_none());
+}
+
+#[test]
+fn palette_switches_repository() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, _, work) = harness_repos(tmp.path());
+    palette(&mut h, "repository");
+    h.get_by_label("Repository: Gone");
+    h.get_by_label("Repository: notes");
+    type_text(&mut h, " work");
+    assert!(h.query_by_label("Repository: Gone").is_none());
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.run();
+    assert_eq!(h.state().store.dir(), work.as_path());
+}
+
+#[test]
+fn add_folder_opens_the_folder_dialog() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, _, _) = harness_repos(tmp.path());
+    open_repos(&mut h);
+    h.get_by_label("Add folder…").click();
+    h.run();
+    h.get_by_label("Use this folder");
+}
+
+#[test]
+fn no_repository_dropdown_without_syspad_conf() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    assert!(h.query_by_role_and_label(Role::ComboBox, "Repository").is_none());
+}
+
