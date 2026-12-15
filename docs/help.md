@@ -276,7 +276,7 @@ Open **☰ > Sync with git…** and click **Turn off sync**. The repository stay
 
 ## Theme
 
-syspad has a light and a dark theme. **System** follows the light or dark mode of your computer, and is the default. Choose **Light** or **Dark** in the **Aa** menu or in **☰ > Settings…**. The theme is saved with the other settings of the notes folder.
+syspad has a light and a dark theme, both with high-contrast text: near black on light grey and white, near white on dark grey, with blue for selections and links. **System** follows the light or dark mode of your computer, and is the default. Choose **Light** or **Dark** in the **Aa** menu or in **☰ > Settings…**. The theme is saved with the other settings of the notes folder.
 
 ## Settings
 
