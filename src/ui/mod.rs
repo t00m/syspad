@@ -652,6 +652,9 @@ impl SyspadApp {
         if ctx.input_mut(|i| i.consume_key(cmd | egui::Modifiers::SHIFT, egui::Key::P)) {
             palette::open(self);
         }
+        if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::O)) {
+            palette::open_notes(self);
+        }
         let (save, new, preview, picker, rescan, find) = ctx.input_mut(|i| {
             (
                 i.consume_key(cmd, egui::Key::S),

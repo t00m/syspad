@@ -1,9 +1,10 @@
-//! Command palette: every action by name, found by typing a few of its letters.
+//! Command palette and quick open: every action, or every note, found by typing a few of its letters.
 
 use eframe::egui;
 
 use super::{editor, files, SyspadApp};
 use crate::session::Action;
+use crate::store::NoteMeta;
 
 /// An action the palette can run. Each calls the same code as its menu item or key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,16 +47,17 @@ pub(super) enum Command {
     Help,
     About,
     Rescan,
+    QuickOpen,
 }
 
 use Command::*;
 
 impl Command {
-    pub(super) const ALL: [Command; 38] = [
+    pub(super) const ALL: [Command; 39] = [
         Save, NewNote, CloseTab, NextTab, PreviousTab, Preview, FindInNote, SearchNotes, GoToProject, GoToLine, RunShell,
         Metadata, Outline, Copy, Paste, PasteAsCode, InsertTimestamp, InsertTimeline, RedactSecrets, SelectAll, Sort, Unique,
         Reverse, Trim, Duplicate, DeleteLines, MoveUp, MoveDown, BackUp, Restore, NotesFolder, ImportFiles, FileTypes,
-        SyncWithGit, Settings, Help, About, Rescan,
+        SyncWithGit, Settings, Help, About, Rescan, QuickOpen,
     ];
 
     pub(super) fn name(self) -> &'static str {
@@ -98,6 +100,7 @@ impl Command {
             Help => "Help…",
             About => "About syspad…",
             Rescan => "Rescan the notes folder",
+            QuickOpen => "Quick open a note",
         }
     }
 
@@ -126,6 +129,7 @@ impl Command {
             MoveDown => "Alt+Down",
             Help => "F1",
             Rescan => "F5",
+            QuickOpen => "Ctrl+O",
             _ => return None,
         })
     }
@@ -202,26 +206,61 @@ impl Command {
             Help => app.help.open = true,
             About => app.show_about = true,
             Rescan => app.rescan(),
+            QuickOpen => open_notes(app),
         }
     }
 }
 
-/// The open palette: what is typed and which row is picked.
+/// The open palette: what is typed, which row is picked, and the notes in quick open.
 #[derive(Default)]
 pub(super) struct Palette {
     query: String,
     highlight: usize,
+    /// None lists the commands; Some lists these notes, last changed first.
+    notes: Option<Vec<NoteMeta>>,
 }
 
 pub(super) fn open(app: &mut SyspadApp) {
     app.palette = Some(Palette::default());
 }
 
+/// Quick open: the notes of the folder, last changed first.
+pub(super) fn open_notes(app: &mut SyspadApp) {
+    let changed = |m: &NoteMeta| std::fs::metadata(&m.path).and_then(|d| d.modified()).ok();
+    let mut notes: Vec<_> = app.notes.iter().map(|m| (changed(m), m.clone())).collect();
+    notes.sort_by_key(|(time, _)| std::cmp::Reverse(*time));
+    app.palette = Some(Palette { notes: Some(notes.into_iter().map(|(_, m)| m).collect()), ..Default::default() });
+}
+
+/// How a note shows in quick open: its title, or file name, and its project.
+fn note_label(meta: &NoteMeta) -> String {
+    let title = if meta.title.trim().is_empty() {
+        meta.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    } else {
+        meta.title.clone()
+    };
+    format!("{title} · {}", meta.project)
+}
+
+/// A row of the list: its name, its key, and whether it can be picked now.
+struct Row {
+    label: String,
+    key: Option<&'static str>,
+    enabled: bool,
+}
+
 pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     let Some(mut palette) = app.palette.take() else { return };
     let commands: Vec<Command> = Command::ALL.into_iter().filter(|c| c.exists(app)).collect();
-    let enabled: Vec<bool> = commands.iter().map(|c| c.enabled(app)).collect();
-    let order = crate::fuzzy::rank(&palette.query, &commands, |c| c.name().to_string());
+    let rows: Vec<Row> = match &palette.notes {
+        Some(notes) => notes.iter().map(|m| Row { label: note_label(m), key: None, enabled: true }).collect(),
+        None => commands.iter().map(|c| Row { label: c.name().to_string(), key: c.key(), enabled: c.enabled(app) }).collect(),
+    };
+    let (title, hint, empty) = match palette.notes {
+        Some(_) => ("Quick open", "Type a few letters of a title or project", "No matching note"),
+        None => ("Command palette", "Type a few letters of an action", "No matching action"),
+    };
+    let order = crate::fuzzy::rank(&palette.query, &rows, |r| r.label.clone());
     let (up, down, enter) = ctx.input_mut(|i| {
         (
             i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
@@ -240,8 +279,8 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     let mut chosen = None;
     let modal = egui::Modal::new(egui::Id::unique("palette")).show(ctx, |ui| {
         ui.set_width(440.0);
-        ui.strong("Command palette");
-        let edit = egui::TextEdit::singleline(&mut palette.query).hint_text("Type a few letters of an action").desired_width(f32::INFINITY);
+        ui.strong(title);
+        let edit = egui::TextEdit::singleline(&mut palette.query).hint_text(hint).desired_width(f32::INFINITY);
         let resp = ui.add(edit);
         resp.request_focus();
         if resp.changed() {
@@ -250,28 +289,35 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         ui.separator();
         egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
             if order.is_empty() {
-                ui.weak("No matching action");
+                ui.weak(empty);
             }
-            for (row, &i) in order.iter().enumerate() {
-                let command = commands[i];
+            for (n, &i) in order.iter().enumerate() {
+                let row = &rows[i];
                 ui.horizontal(|ui| {
-                    let button = egui::Button::selectable(row == palette.highlight, command.name());
-                    if ui.add_enabled(enabled[i], button).clicked() {
-                        chosen = Some(command);
+                    let button = egui::Button::selectable(n == palette.highlight, &row.label).truncate();
+                    if ui.add_enabled(row.enabled, button).clicked() {
+                        chosen = Some(i);
                     }
-                    if let Some(key) = command.key() {
+                    if let Some(key) = row.key {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.weak(key));
                     }
                 });
             }
         });
     });
-    if enter && let Some(&i) = order.get(palette.highlight) && enabled[i] {
-        chosen = Some(commands[i]);
+    if enter && let Some(&i) = order.get(palette.highlight) && rows[i].enabled {
+        chosen = Some(i);
     }
-    if let Some(command) = chosen {
-        command.run(app, ctx);
-    } else if !modal.should_close() {
-        app.palette = Some(palette);
+    match (chosen, palette.notes.take()) {
+        (Some(i), Some(mut notes)) => {
+            let meta = notes.swap_remove(i);
+            app.request(Action::Open { meta, edit: false, query: String::new() }, ctx);
+        }
+        (Some(i), None) => commands[i].run(app, ctx),
+        (None, notes) if !modal.should_close() => {
+            palette.notes = notes;
+            app.palette = Some(palette);
+        }
+        _ => {}
     }
 }

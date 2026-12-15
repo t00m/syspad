@@ -4844,3 +4844,67 @@ fn palette_has_every_editor_menu_item() {
         assert!(names.contains(&label.as_str()) || names.contains(&lines.as_str()), "{label} is not in the palette");
     }
 }
+
+/// Two notes; "Disk full" changed last.
+fn two_changed_notes(dir: &Path) {
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let backup = dir.join("20261201_090000-db.md");
+    fs::write(&backup, "# Backup plan\n").unwrap();
+    fs::File::options().write(true).open(&backup).unwrap().set_modified(old).unwrap();
+    fs::write(dir.join("20261130_090000-infra.md"), "# Disk full\n").unwrap();
+}
+
+#[test]
+fn quick_open_finds_notes_by_title() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_changed_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::O);
+    h.get_by_label("Quick open");
+    type_text(&mut h, "disk");
+    // Titles show as the sidebar shows them.
+    h.get_by_label("# Disk full · infra");
+    assert!(h.query_by_label("# Backup plan · db").is_none());
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.text, "# Disk full\n");
+    assert!(h.query_by_label("Quick open").is_none());
+}
+
+#[test]
+fn quick_open_lists_the_last_changed_note_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_changed_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::O);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.text, "# Disk full\n");
+}
+
+#[test]
+fn quick_open_goes_to_the_open_tab() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_changed_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::O);
+    type_text(&mut h, "disk");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    press(&mut h, Modifiers::COMMAND, Key::O);
+    type_text(&mut h, "backup");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().tabs.len(), 2);
+    press(&mut h, Modifiers::COMMAND, Key::O);
+    type_text(&mut h, "disk");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().tabs.len(), 2);
+    assert_eq!(h.state().active, 0);
+}
+
+#[test]
+fn quick_open_says_when_nothing_matches() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_changed_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::O);
+    type_text(&mut h, "zzzz");
+    h.get_by_label("No matching note");
+}
