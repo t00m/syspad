@@ -144,6 +144,8 @@ pub struct SyspadApp {
     draft: Option<crate::drafts::Writer>,
     /// Drafts of earlier runs to offer back.
     found_drafts: Vec<(PathBuf, crate::drafts::Draft)>,
+    /// The open "Go to line" box.
+    go_to_line: Option<editor::GoToLine>,
 }
 
 /// Picker for a project. `unknown` shows as empty, so a name can be typed right away.
@@ -228,6 +230,7 @@ impl SyspadApp {
             drafts_root: None,
             draft: None,
             found_drafts: Vec::new(),
+            go_to_line: None,
         };
         app.rescan();
         app
@@ -660,6 +663,9 @@ impl SyspadApp {
         if !self.preview && ctx.input_mut(|i| i.consume_key(cmd, egui::Key::T)) {
             editor::insert_timeline(self, ctx);
         }
+        if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::J)) {
+            editor::open_go_to_line(self);
+        }
         if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::M)) {
             metadata::toggle(self);
         }
@@ -790,6 +796,7 @@ impl eframe::App for SyspadApp {
         sync::show(self, &ctx);
         sync::show_secret(self, &ctx);
         drafts::show(self, &ctx);
+        editor::show_go_to_line(self, &ctx);
         self.poll_import(&ctx);
         self.take_dropped(&ctx);
         self.open_linked(&ctx);

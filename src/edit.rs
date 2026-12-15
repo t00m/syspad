@@ -90,6 +90,20 @@ pub fn position(text: &str, cursor: usize) -> (usize, usize) {
     (line, column)
 }
 
+/// Char position of `line` or `line:column` in the text. A column past the end goes to the line end.
+pub fn parse_goto(input: &str, text: &str) -> Result<usize, String> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let error = || format!("Line 1 to {}", lines.len());
+    let (line, column) = input.trim().split_once(':').map_or((input.trim(), None), |(l, c)| (l, Some(c)));
+    let line: usize = line.parse().ok().filter(|n| (1..=lines.len()).contains(n)).ok_or_else(error)?;
+    let column: usize = match column {
+        Some(c) => c.parse().ok().filter(|n| *n >= 1).ok_or_else(error)?,
+        None => 1,
+    };
+    let before: usize = lines[..line - 1].iter().map(|l| chars(l) + 1).sum();
+    Ok(before + (column - 1).min(chars(lines[line - 1])))
+}
+
 /// Line number for each laid out row, given whether each row ends a line. Wrapped rows get none.
 pub fn numbered_rows(ends_line: impl IntoIterator<Item = bool>) -> Vec<Option<usize>> {
     let mut line = 0;
@@ -494,6 +508,24 @@ mod tests {
     fn wrapped_rows_get_one_number() {
         assert_eq!(numbered_rows([false, true, true, false]), [Some(1), None, Some(2), Some(3)]);
         assert!(numbered_rows([]).is_empty());
+    }
+
+    #[test]
+    fn goto_takes_a_line_and_a_column() {
+        let text = "ab\ncdé\nf";
+        assert_eq!(parse_goto("2", text), Ok(3));
+        assert_eq!(parse_goto(" 2:3 ", text), Ok(5));
+        // A column past the end goes to the end of the line.
+        assert_eq!(parse_goto("2:99", text), Ok(6));
+        assert_eq!(parse_goto("3", text), Ok(7));
+    }
+
+    #[test]
+    fn goto_refuses_what_is_not_a_line() {
+        let err = Err("Line 1 to 3".to_string());
+        for bad in ["", "0", "4", "abc", "2:0", "2:x", "-1", "1.5"] {
+            assert_eq!(parse_goto(bad, "a\nb\nc"), err, "{bad}");
+        }
     }
 
     #[test]

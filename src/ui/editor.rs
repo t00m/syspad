@@ -290,6 +290,52 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     }
 }
 
+/// The open "Go to line" box: what is typed and why it was refused.
+#[derive(Default)]
+pub(super) struct GoToLine {
+    input: String,
+    error: Option<String>,
+}
+
+/// Opens the "Go to line" box over the editor.
+pub(super) fn open_go_to_line(app: &mut SyspadApp) {
+    app.preview = false;
+    app.go_to_line = Some(GoToLine::default());
+}
+
+/// Small window that moves the cursor to a line, or a line and column.
+pub(super) fn show_go_to_line(app: &mut SyspadApp, ctx: &egui::Context) {
+    let Some(state) = &mut app.go_to_line else { return };
+    let (mut go, mut close) = (false, false);
+    let window = egui::Window::new("Go to line").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_TOP, [0.0, 80.0]);
+    window.show(ctx, |ui| {
+        let edit = egui::TextEdit::singleline(&mut state.input).hint_text("line or line:column").desired_width(160.0);
+        let resp = ui.add(edit);
+        resp.request_focus();
+        let (enter, escape) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
+        go = enter;
+        close = escape;
+        if resp.changed() {
+            state.error = None;
+        }
+        if let Some(error) = &state.error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
+    });
+    if close {
+        app.go_to_line = None;
+        app.focus_editor = true;
+    } else if go {
+        match crate::edit::parse_goto(&state.input, &app.session.text) {
+            Ok(at) => {
+                app.goto = Some(byte_at(&app.session.text, at));
+                app.go_to_line = None;
+            }
+            Err(e) => state.error = Some(e),
+        }
+    }
+}
+
 /// Width of the line number column, or 0 when it is off.
 fn gutter_width(app: &SyspadApp, ui: &egui::Ui) -> f32 {
     if !app.settings.line_numbers {

@@ -4687,3 +4687,58 @@ fn line_numbers_check_box_moves_the_text_and_is_saved() {
     assert!(saved.contains("line_numbers = true"));
     assert!(h.get_by_role(Role::MultilineTextInput).rect().left() > left);
 }
+
+fn numbered_note(h: &mut Harness<'_, SyspadApp>, lines: usize) {
+    let text: Vec<String> = (1..=lines).map(|n| format!("line {n}")).collect();
+    type_text(h, &text.join("\n"));
+}
+
+#[test]
+fn ctrl_j_goes_to_a_line() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    numbered_note(&mut h, 500);
+    press(&mut h, Modifiers::COMMAND, Key::J);
+    type_text(&mut h, "412");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(h.query_by_label("Go to line").is_none());
+    h.get_by_label("Ln 412, Col 1");
+    assert_eq!(h.state().session.text.lines().count(), 500);
+}
+
+#[test]
+fn bad_line_keeps_the_box_open() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    numbered_note(&mut h, 10);
+    press(&mut h, Modifiers::COMMAND, Key::J);
+    type_text(&mut h, "11");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.get_by_label("Go to line");
+    h.get_by_label("Line 1 to 10");
+}
+
+#[test]
+fn esc_closes_go_to_line_without_moving() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    numbered_note(&mut h, 10);
+    press(&mut h, Modifiers::COMMAND, Key::J);
+    type_text(&mut h, "3");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.query_by_label("Go to line").is_none());
+    h.get_by_label("Ln 10, Col 8");
+}
+
+#[test]
+fn ctrl_j_in_preview_goes_back_to_the_editor() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    numbered_note(&mut h, 5);
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    press(&mut h, Modifiers::COMMAND, Key::J);
+    assert!(!h.state().preview);
+    type_text(&mut h, "2:3");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.get_by_label("Ln 2, Col 3");
+}
