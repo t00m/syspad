@@ -198,7 +198,7 @@ Each new note opens in its own tab; the last one is active. Files that were not 
 
 ## Browse
 
-The left panel starts with the ☰ menu (backup, restore, notes folder, import, git sync, settings, help and about), then its five views. Each view is an icon: 📝 Notes, 🔖 Bookmarks, 🗐 Templates, 📎 Attachments and 🖼 Images. Hover an icon to see its name.
+The left panel starts with the ☰ menu (backup, restore, notes folder, import, git sync, settings, help and about), then a dropdown with its five views, each shown with its icon and name: **Notes** (Ctrl+1), **Bookmarks** (Ctrl+2), **Templates** (Ctrl+3), **Attachments** (Ctrl+4) and **Images** (Ctrl+5). The keys work from anywhere, and the command palette has them too, as **View: Notes** and so on.
 
 **Notes** lists every note, newest first. Narrow it down with:
 
@@ -538,6 +538,7 @@ The preview shows the metadata closed, as **Note's metadata**, above the note.
 | Alt+Up, Alt+Down | Move the lines up or down |
 | Ctrl+Shift+P | Command palette |
 | Ctrl+O | Quick open a note |
+| Ctrl+1 to Ctrl+5 | Notes, Bookmarks, Templates, Attachments or Images view |
 | Ctrl+J | Go to a line |
 | Tab, Shift+Tab | Indent or outdent the selected lines or the list item |
 | F3, Shift+F3 | Next or previous match |

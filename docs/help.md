@@ -125,7 +125,7 @@ Ctrl+G or 🔍 opens the find bar.
 
 ## Browse notes
 
-The left panel has five views, shown as icons: 📝 **Notes**, 🔖 **Bookmarks**, 🗐 **Templates**, 📎 **Attachments** and 🖼 **Images**. Hover an icon to see its name.
+The left panel has five views. Pick one in the dropdown next to the ☰ menu, or press its key: **Notes** (Ctrl+1), **Bookmarks** (Ctrl+2), **Templates** (Ctrl+3), **Attachments** (Ctrl+4) and **Images** (Ctrl+5).
 
 In **Notes**:
 
@@ -334,6 +334,7 @@ If a window is already open on the same notes folder, a new start hands its work
 | Alt+Up, Alt+Down | Move the lines up or down |
 | Ctrl+Shift+P | Command palette |
 | Ctrl+O | Quick open a note |
+| Ctrl+1 to Ctrl+5 | Notes, Bookmarks, Templates, Attachments or Images view |
 | Ctrl+J | Go to a line |
 | Tab, Shift+Tab | Indent or outdent the selected lines or the list item |
 | F3, Shift+F3 | Next or previous match |
