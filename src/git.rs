@@ -51,6 +51,8 @@ pub enum GitError {
     Busy(&'static str),
     /// A conflict in a file that is not a note.
     Stopped(String),
+    /// HEAD points to a commit, not to a branch.
+    Detached,
     /// The git command (pull, push, ...) ran longer than the timeout.
     TimedOut(String),
     /// First line of git's error output.
@@ -71,6 +73,7 @@ impl fmt::Display for GitError {
             GitError::NoUpstream(branch) => write!(f, "No upstream for branch {branch}: run git push -u once"),
             GitError::Busy(state) => write!(f, "Repository needs attention: {state}"),
             GitError::Stopped(file) => write!(f, "Sync stopped: resolve the conflict in {file} with git"),
+            GitError::Detached => write!(f, "No branch is checked out: HEAD is detached"),
             GitError::TimedOut(cmd) => write!(f, "git {cmd} timed out"),
             GitError::Failed(line) => write!(f, "{line}"),
         }
@@ -226,6 +229,9 @@ impl Git {
         if !self.own_repo()? {
             return Err(self.outer_repo()?.map_or_else(|| GitError::NotRepo(self.dir.clone()), |top| self.inside(top)));
         }
+        if !self.output(&["symbolic-ref", "-q", "HEAD"])?.ok() {
+            return Err(GitError::Detached);
+        }
         let branch = self.run(&["symbolic-ref", "--short", "HEAD"])?.stdout.trim().to_string();
         Ok(Repo { upstream: self.upstream(&branch)?, branch })
     }
@@ -303,6 +309,13 @@ impl Git {
             st.on_branch = true;
             st.branch = head.trim().trim_start_matches("refs/heads/").to_string();
             st.upstream = self.upstream(&st.branch).ok().flatten();
+        } else {
+            // An unfinished rebase knows the branch it started on.
+            let name = ["rebase-merge/head-name", "rebase-apply/head-name"]
+                .iter()
+                .filter_map(|p| ok(&["rev-parse", "--git-path", p]))
+                .find_map(|p| std::fs::read_to_string(self.dir.join(p.trim())).ok());
+            st.branch = name.map(|n| n.trim().trim_start_matches("refs/heads/").to_string()).unwrap_or_default();
         }
         // Entries are "XY path"; a rename or copy adds its old path as the next entry.
         let status = ok(&["status", "--porcelain=v1", "-z", "--untracked-files=no"]).unwrap_or_default();
@@ -464,6 +477,9 @@ impl Git {
     pub fn sync(&self, now: chrono::NaiveDateTime) -> Result<Synced, GitError> {
         if let Some(state) = self.busy()? {
             return Err(GitError::Busy(state));
+        }
+        if !self.output(&["symbolic-ref", "-q", "HEAD"])?.ok() {
+            return Err(GitError::Detached);
         }
         let branch = self.run(&["symbolic-ref", "--short", "HEAD"])?.stdout.trim().to_string();
         let up = self.upstream(&branch)?.ok_or(GitError::NoUpstream(branch))?;
@@ -1580,5 +1596,83 @@ pub(crate) mod tests {
         let get = |k: &str| c.get_envs().find(|(n, _)| *n == k).and_then(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()));
         assert_eq!(get("LC_ALL").as_deref(), Some("C"));
         assert_eq!(get("LANGUAGE").as_deref(), Some("C"));
+    }
+
+    /// Leaves an unfinished rebase behind, as a sync that stopped half-way does.
+    fn leftover_rebase(r: &TestRepo) -> Git {
+        with_upstream(r);
+        let git = r.git();
+        let dir = git.run(&["rev-parse", "--git-path", "rebase-merge"]).unwrap().stdout.trim().to_string();
+        std::fs::create_dir_all(r.notes.join(&dir)).unwrap();
+        std::fs::write(r.notes.join(dir).join("head-name"), "refs/heads/main\n").unwrap();
+        git
+    }
+
+    fn steps(report: &crate::problem::Report) -> String {
+        report.steps.join("\n")
+    }
+
+    /// Commands that change the repository or talk to the server.
+    fn changes_anything(git: &Git) -> bool {
+        let read_only = |a: &[String]| a[0] == "stash" && a.get(1).is_some_and(|x| x == "list");
+        git.log.borrow().iter().any(|a| !read_only(a) && ["pull", "push", "fetch", "commit", "rebase", "merge", "reset", "checkout", "stash", "add"].contains(&a[0].as_str()))
+    }
+
+    #[test]
+    fn leftover_rebase_is_reported() {
+        let r = repo();
+        let git = leftover_rebase(&r);
+        git.log.borrow_mut().clear();
+        let err = git.sync(now()).unwrap_err();
+        let report = git.report(&err);
+        assert!(!changes_anything(&git), "{:?}", git.log.borrow());
+        assert_eq!(report.kind, crate::problem::Kind::LeftoverState);
+        assert_eq!(report.title, "An unfinished git rebase blocks sync");
+    }
+
+    #[test]
+    fn leftover_on_branch_says_quit() {
+        let r = repo();
+        let git = leftover_rebase(&r);
+        let report = git.report(&git.sync(now()).unwrap_err());
+        assert!(report.why.contains("HEAD is on branch main"), "{}", report.why);
+        assert!(steps(&report).contains("git rebase --quit"), "{}", steps(&report));
+        assert!(!steps(&report).contains("--abort"), "{}", steps(&report));
+    }
+
+    #[test]
+    fn leftover_detached_explains() {
+        let r = repo();
+        let git = leftover_rebase(&r);
+        git.run(&["checkout", "-q", "--detach"]).unwrap();
+        let report = git.report(&git.sync(now()).unwrap_err());
+        assert_eq!(report.kind, crate::problem::Kind::LeftoverState);
+        assert!(report.why.contains("HEAD is detached"), "{}", report.why);
+        assert!(steps(&report).contains("git log --oneline -5 main"), "{}", steps(&report));
+    }
+
+    #[test]
+    fn leftover_with_changes_backs_up_first() {
+        let r = repo();
+        let git = leftover_rebase(&r);
+        std::fs::write(r.notes.join("20261201_090000-infra.md"), "changed\n").unwrap();
+        let report = git.report(&git.sync(now()).unwrap_err());
+        assert!(report.steps[0].starts_with("Back up") && report.steps[0].contains("20261201_090000-infra.md"), "{}", steps(&report));
+    }
+
+    #[test]
+    fn detached_head_is_reported() {
+        let r = repo();
+        with_upstream(&r);
+        let git = r.git();
+        git.run(&["checkout", "-q", "--detach"]).unwrap();
+        git.log.borrow_mut().clear();
+        let err = git.sync(now()).unwrap_err();
+        assert!(!changes_anything(&git), "{:?}", git.log.borrow());
+        assert_eq!(err, GitError::Detached);
+        let report = git.report(&err);
+        assert_eq!(report.kind, crate::problem::Kind::DetachedHead);
+        assert_eq!(report.title, "No branch is checked out");
+        assert!(steps(&report).contains("git switch"), "{}", steps(&report));
     }
 }

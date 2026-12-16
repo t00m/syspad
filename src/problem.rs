@@ -161,7 +161,18 @@ pub fn classify(error: &GitError, runs: &[Ran], state: &State, windows: bool) ->
     let text = output.to_lowercase();
     let has = |list: &[&str]| list.iter().any(|p| text.contains(p));
     let url = state.upstream.as_ref().map(|u| u.url.clone()).unwrap_or_default();
-    if let GitError::TimedOut(cmd) = error {
+    if let GitError::Busy(busy) = error {
+        leftover(&mut r, busy);
+    } else if *error == GitError::Detached {
+        r.kind = Kind::DetachedHead;
+        r.title = "No branch is checked out".into();
+        r.why = "HEAD is detached: the notes folder is not on a branch, so syspad can't tell where to push. A git checkout of a commit or a tag does this.".into();
+        back_up(&mut r);
+        r.steps.push("See where you are with git log --oneline -5.".into());
+        r.steps.push("If you made commits here that you want to keep, name them first: git branch keep-these".into());
+        r.steps.push("Go back to your branch: git switch main (or the name of your branch).".into());
+        r.steps.push("Click Retry sync.".into());
+    } else if let GitError::TimedOut(cmd) = error {
         r.kind = Kind::Timeout;
         r.title = error.to_string();
         r.why = format!("git {cmd} did not finish within the time limit. A slow network, a large repository or a server that does not answer can cause it.");
@@ -249,6 +260,46 @@ pub fn classify(error: &GitError, runs: &[Ran], state: &State, windows: bool) ->
         r.steps.push(format!("See those changes with git stash show -p {id}, and bring them back with git stash pop {id} once the sync works."));
     }
     r
+}
+
+/// The report of an unfinished rebase, merge or cherry-pick.
+fn leftover(r: &mut Report, busy: &str) {
+    let st = r.state.clone();
+    let branch = if st.branch.is_empty() { "your branch".to_string() } else { st.branch.clone() };
+    r.kind = Kind::LeftoverState;
+    r.title = format!("An unfinished git {busy} blocks sync");
+    r.why = format!("The notes folder is in the middle of a git {busy}: a sync or a git command stopped before it ended. syspad does not sync until it is over.");
+    if st.on_branch {
+        r.why.push_str(&format!(" HEAD is on branch {branch}, so the {busy} left nothing half done on it."));
+    } else {
+        r.why.push_str(&format!(" HEAD is detached: the {busy} stopped part way, and {branch} still points to where it started."));
+    }
+    if !st.changed.is_empty() {
+        r.why.push_str(&format!(" These files have changes not committed: {}.", st.changed.join(", ")));
+    }
+    if st.pending_autostash {
+        r.why.push_str(&format!(" The {busy} also holds an autostash: changes put aside before it started."));
+    }
+    back_up(r);
+    if st.on_branch {
+        // --abort resets tracked files, so it is never offered here.
+        r.steps.push(format!("In a terminal in the notes folder, run: git {busy} --quit. It ends the {busy} and keeps your files, your commits and any autostash."));
+    } else {
+        r.steps.push(format!("Compare where HEAD is with your branch: git log --oneline -5 and git log --oneline -5 {branch}"));
+        r.steps.push(format!("To finish the {busy}: fix the files git status names, git add them, then run git {busy} --continue."));
+        r.steps.push(format!("To drop it instead: git {busy} --abort. It puts {branch} back as it was and resets changed tracked files, so back them up first."));
+    }
+    if st.pending_autostash {
+        r.steps.push("If git stash list then shows an autostash entry, bring your changes back with git stash pop.".into());
+    }
+    r.steps.push("Click Retry sync.".into());
+}
+
+/// First step when tracked files have changes: save a copy of each.
+fn back_up(r: &mut Report) {
+    if !r.state.changed.is_empty() {
+        r.steps.push(format!("Back up these files before anything else, to a folder outside the notes folder: {}", r.state.changed.join(", ")));
+    }
 }
 
 /// The host git could not reach, from its output, else from the upstream address.
