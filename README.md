@@ -372,7 +372,7 @@ With sync on:
 
 - Each save, rename, duplicate, import, move to the trash, bookmark change, template change and attachment change is committed at once, with a message such as `syspad: save 20261210_101500-infra.md`. An added attachment is committed as `syspad: add <name>`. Only those files go into the commit: anything else you staged stays staged.
 - Before each commit, syspad looks for secrets the same way `syspad --redact` does, in notes, templates and the text files among attachments and images, such as a `.conf` or an `.svg`. Binary files are not checked. If it finds one, it asks: **Redact and commit** replaces each secret with `[REDACTED]` and commits, **Commit anyway** commits the text as it is, **Keep local** leaves the file uncommitted and asks again at its next save.
-- A sync pulls with rebase from the upstream, then pushes the current branch to it. It runs when syspad starts, every 5 minutes, and when you click **Sync now** in the sync window. The status bar shows **✔ Synced 10:42**, **🔄 Syncing…** or **⚠ Not synced**; hover over it for details, click it to open the sync window, which shows git's error and what to do. Local commits are kept when a sync fails.
+- A sync pulls with rebase from the upstream, then pushes the current branch to it. It runs when syspad starts, every 5 minutes, and when you click **Sync now** in the sync window. The status bar shows **✔ Synced 10:42**, **🔄 Syncing…** or **⚠ Not synced**; hover over it for details, click it to open the sync window. Local commits are kept when a sync fails.
 - syspad never force-pushes, deletes branches or changes a remote. It adds the remote `origin` only when you connect a folder that has none.
 
 When sync is turned on, syspad adds these lines if they are missing, keeps yours, and commits the files as `syspad: set up sync`:
@@ -383,9 +383,19 @@ When sync is turned on, syspad adds these lines if they are missing, keeps yours
 Conflicts:
 
 - A note changed on two machines is never merged line by line. Your version is saved as a new note in the same project, the file takes the server's version, and both are committed as `syspad: keep both <file>` and pushed. The status line names the new note.
-- A conflict in any other file, a template for example, stops the sync: resolve it with git. syspad doesn't sync a repository that is in the middle of a merge, rebase or cherry-pick.
+- A conflict in any other file, a template or an attachment for example, stops the sync. The sync window lists the files and shows how to keep either version. syspad doesn't sync a repository that is in the middle of a merge, rebase or cherry-pick.
 - A note that a pull deletes is copied into `.trash/` first.
 - If a pull changes the open note and it has unsaved text, syspad asks what to do, as for any change made outside it.
+
+When a sync fails, the sync window shows a title, why it happened, numbered steps to fix it, and a folded **Git output** section with each failed command, its exit code and its full output. syspad recognises an unfinished rebase, merge or cherry-pick (with the state of HEAD, uncommitted files and any autostash), an abort that could not write a file (on Windows, often a file open in Excel), a conflict outside notes, a refused login, an unreachable server, an untrusted certificate, a refused push, a detached HEAD, a missing name and email, a lock file, a timeout and a missing upstream. Anything else shows git's full output. git runs with `LC_ALL=C` and `LANGUAGE=C`, so its messages are in English.
+
+- **Copy details** copies the report as text for a support request. User names and passwords in addresses become `***`.
+- **Retry sync** syncs again.
+- **Quit the unfinished rebase** (or merge, cherry-pick) runs `git rebase --quit`, only while your branch is checked out: files, commits and any autostash stay. syspad never offers `--abort`, which resets tracked files.
+- **Remove lock file** deletes a git lock file older than `git_timeout`.
+- **Set name and email** runs `git config user.name` and `git config user.email` for this repository only.
+
+Each fix shows its command and runs only after **Run fix**. For problems only you can fix (unfinished state, failed abort, conflict outside notes, detached HEAD, missing name and email, lock file) the timed syncs pause until you click **Sync now**, **Retry sync** or a fix works. Each report is also appended to `sync.log` next to `syspad.conf` (never in the notes folder); past 1 MiB only the newest half is kept.
 
 Timing, in **☰ > Settings…** or in `notes/.syspad.conf`:
 

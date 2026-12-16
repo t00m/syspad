@@ -270,12 +270,37 @@ With sync on, the right of the status bar shows:
 | 🔄 Syncing… | A sync runs |
 | ⚠ Not synced | The last sync failed |
 
-Hover it for details, such as the time of the next sync. Click it to open the sync window, which shows git's error and what to do.
+Hover it to see what went wrong, or the time of the next sync. Click it to open the sync window.
+
+### When a sync fails
+
+The sync window explains the problem:
+
+- a title, such as **Can't reach gitlab.example.com** or **An unfinished git rebase blocks sync**,
+- **Why** it happened,
+- **How to fix** it, step by step, with the commands to type,
+- **Git output**, folded: each git command that failed, its exit code and everything it printed.
+
+syspad knows these problems: an unfinished rebase, merge or cherry-pick; an abort that could not write a file (on Windows, often a file open in Excel); a conflict in a file that is not a note; a refused login; a server it can't reach; a certificate git does not trust; a refused push; no branch checked out; no name and email for commits; a lock file; a timeout; no upstream. Anything else shows git's full output.
+
+Buttons under the report:
+
+- **Copy details** copies the whole report as text, to paste when you ask for help. User names and passwords in addresses become `***`.
+- **Retry sync** syncs again at once.
+- **Quit the unfinished rebase** (or merge, cherry-pick) runs `git rebase --quit`. It shows only when your branch is checked out. Your files, your commits and any autostash stay.
+- **Remove lock file** deletes a lock file older than the git timeout.
+- **Set name and email** sets them for this notes folder only.
+
+Each fix shows its exact command and runs only after you click **Run fix**.
+
+For a problem only you can fix, such as an unfinished rebase, the timed syncs pause until you click **Sync now**, **Retry sync** or a fix. Network and login problems keep retrying.
+
+Each report is also added to `sync.log`, next to `syspad.conf`, never in the notes folder. It keeps the newest reports, up to 1 MiB.
 
 ### Conflicts
 
 - A note changed on two computers is never merged line by line. Your version is saved as a new note in the same project, and the note takes the server's version. The status bar names the new note.
-- A conflict in any other file, a template for example, stops the sync. Resolve it with git in a terminal.
+- A conflict in any other file, a template or an attachment for example, stops the sync. The sync window lists the files and shows how to keep your version or the server's.
 - If a sync changes the open note while it has unsaved text, syspad asks what to do.
 
 ### Turn it off
