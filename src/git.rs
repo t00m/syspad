@@ -101,6 +101,8 @@ pub struct Git {
     timeout: Duration,
     /// Whether to set `GIT_SSH_COMMAND`; found on the first command.
     batch_ssh: std::cell::OnceCell<bool>,
+    /// Commands that failed since the last `report`, with all they printed.
+    trail: std::cell::RefCell<Vec<crate::problem::Ran>>,
     /// Every argument list run, for the tests.
     #[cfg(test)]
     log: std::cell::RefCell<Vec<Vec<String>>>,
@@ -113,6 +115,7 @@ impl Git {
             options,
             timeout,
             batch_ssh: Default::default(),
+            trail: Default::default(),
             #[cfg(test)]
             log: Default::default(),
         }
@@ -128,7 +131,7 @@ impl Git {
         c.args(args).current_dir(&self.dir);
         c.env("GIT_TERMINAL_PROMPT", "0").env("GIT_PAGER", "cat").env("GIT_MERGE_AUTOEDIT", "no");
         // Git's messages are read by syspad (first error line), so they stay in English.
-        c.env("LC_ALL", "C").env("LANGUAGE", "");
+        c.env("LC_ALL", "C").env("LANGUAGE", "C");
         if batch_ssh {
             c.env("GIT_SSH_COMMAND", BATCH_SSH);
         }
@@ -170,6 +173,8 @@ impl Git {
             }
             if Instant::now() >= end {
                 job.stop();
+                let stopped = Out { code: None, stdout: String::new(), stderr: format!("timed out after {} s", self.timeout.as_secs()) };
+                self.keep(args, &stopped);
                 return Err(GitError::TimedOut(name(args)));
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -179,7 +184,22 @@ impl Git {
     /// Runs git; a non-zero exit is an error with git's first error line.
     pub fn run(&self, args: &[&str]) -> Result<Out, GitError> {
         let out = self.output(args)?;
-        if out.ok() { Ok(out) } else { Err(GitError::Failed(first_line(&out, args))) }
+        if out.ok() {
+            return Ok(out);
+        }
+        self.keep(args, &out);
+        Err(GitError::Failed(first_line(&out, args)))
+    }
+
+    /// Keeps a failed command for the report.
+    fn keep(&self, args: &[&str], out: &Out) {
+        let args = args.iter().map(|a| a.to_string()).collect();
+        self.trail.borrow_mut().push(crate::problem::Ran { args, code: out.code, stdout: out.stdout.clone(), stderr: out.stderr.clone() });
+    }
+
+    /// Forgets the failed commands of an earlier request.
+    pub fn forget(&self) {
+        self.trail.borrow_mut().clear();
     }
 }
 
@@ -257,6 +277,52 @@ impl Git {
             }
         }
         Ok(None)
+    }
+}
+
+impl Git {
+    /// The report of a failure: what failed since the last `forget`, and the state of the repository.
+    pub fn report(&self, error: &GitError) -> crate::problem::Report {
+        let runs = std::mem::take(&mut *self.trail.borrow_mut());
+        let state = self.state();
+        // The look at the repository is not part of the problem.
+        self.forget();
+        let mut report = crate::problem::classify(error, &runs, &state, cfg!(windows));
+        report.at = Some(local_now());
+        report.notes_dir = self.dir.clone();
+        report
+    }
+
+    /// A read-only look at the repository. What can't be found stays empty.
+    pub fn state(&self) -> crate::problem::State {
+        let mut st = crate::problem::State::default();
+        let ok = |args: &[&str]| self.output(args).ok().filter(Out::ok).map(|o| o.stdout);
+        st.git_version = ok(&["--version"]).unwrap_or_default().trim().to_string();
+        st.busy = self.busy().ok().flatten();
+        if let Some(head) = ok(&["symbolic-ref", "-q", "HEAD"]) {
+            st.on_branch = true;
+            st.branch = head.trim().trim_start_matches("refs/heads/").to_string();
+            st.upstream = self.upstream(&st.branch).ok().flatten();
+        }
+        // Entries are "XY path"; a rename or copy adds its old path as the next entry.
+        let status = ok(&["status", "--porcelain=v1", "-z", "--untracked-files=no"]).unwrap_or_default();
+        let mut entries = status.split('\0').filter(|e| !e.is_empty());
+        while let Some(e) = entries.next() {
+            if e.len() > 3 {
+                st.changed.push(e[3..].to_string());
+            }
+            if matches!(e.as_bytes()[0], b'R' | b'C') {
+                entries.next();
+            }
+        }
+        st.autostash = ok(&["stash", "list"]).unwrap_or_default().lines().filter(|l| l.to_lowercase().contains("autostash")).map(str::to_string).collect();
+        let git_path = |p: &str| ok(&["rev-parse", "--git-path", p]).map(|o| self.dir.join(o.trim()));
+        st.pending_autostash = ["rebase-merge/autostash", "rebase-apply/autostash"].iter().any(|p| git_path(p).is_some_and(|f| f.exists()));
+        if let Some(lock) = git_path("index.lock").filter(|f| f.exists()) {
+            let age = std::fs::metadata(&lock).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).unwrap_or_default();
+            st.lock = Some((lock.display().to_string(), age));
+        }
+        st
     }
 }
 
@@ -406,6 +472,7 @@ impl Git {
         let out = self.output(&pull)?;
         let mut synced = Synced::default();
         if !out.ok() {
+            self.keep(&pull, &out);
             let unmerged = self.unmerged()?;
             if self.busy()? == Some("rebase") {
                 self.run(&["rebase", "--abort"])?;
@@ -433,6 +500,7 @@ impl Git {
         if out.ok() {
             return Ok(Vec::new());
         }
+        self.keep(&merge, &out);
         let unmerged = self.unmerged()?;
         let abort = || -> Result<(), GitError> {
             if self.busy()? == Some("merge") {
@@ -517,6 +585,8 @@ pub enum Event {
     Syncing,
     Synced { at: chrono::NaiveDateTime, synced: Synced },
     NotSynced(GitError),
+    /// Why the last request failed and how to fix it; follows the failure event.
+    Problem(Box<crate::problem::Report>),
 }
 
 /// How far sync is set up, for the sync window.
@@ -672,25 +742,52 @@ impl Worker {
                 }
                 queue.extend(requests.try_iter());
                 let Some(request) = queue.pop_front() else { continue };
+                git.forget();
+                // A failure event is followed by its report.
+                let problem = |git: &Git, e: &GitError| send(Event::Problem(Box::new(git.report(e))));
                 match request {
-                    Request::Inspect => send(Event::Inspected(git.inspect())),
+                    Request::Inspect => {
+                        let result = git.inspect();
+                        let failed = result.as_ref().err().cloned();
+                        send(Event::Inspected(result));
+                        if let Some(e) = failed {
+                            problem(&git, &e);
+                        }
+                    }
                     Request::SetTimeout(timeout) => git.timeout = timeout,
-                    Request::Check => send(Event::Checked(git.check())),
+                    Request::Check => {
+                        let result = git.check();
+                        let failed = result.as_ref().err().cloned();
+                        send(Event::Checked(result));
+                        if let Some(e) = failed {
+                            problem(&git, &e);
+                        }
+                    }
                     Request::Connect { url, identity, skip } => {
                         let identity = identity.as_ref().map(|(n, e)| (n.as_str(), e.as_str()));
                         send(Event::Connected(git.connect(&url, identity, &skip)));
                     }
                     Request::Setup => send(Event::SetUp(git.setup())),
-                    Request::Commit { paths, message, file } => send(Event::Committed { file, result: git.commit(&paths, &message) }),
+                    Request::Commit { paths, message, file } => {
+                        let result = git.commit(&paths, &message);
+                        let failed = result.as_ref().err().cloned();
+                        send(Event::Committed { file, result });
+                        if let Some(e) = failed {
+                            problem(&git, &e);
+                        }
+                    }
                     Request::Sync => {
                         // Syncs waiting in the queue are the same sync.
                         queue.retain(|r| *r != Request::Sync);
                         send(Event::Syncing);
                         let at = local_now();
-                        send(match git.sync(at) {
-                            Ok(synced) => Event::Synced { at, synced },
-                            Err(e) => Event::NotSynced(e),
-                        });
+                        match git.sync(at) {
+                            Ok(synced) => send(Event::Synced { at, synced }),
+                            Err(e) => {
+                                send(Event::NotSynced(e.clone()));
+                                problem(&git, &e);
+                            }
+                        }
                         // A sync asked for while this one ran is done already.
                         queue.extend(requests.try_iter().filter(|r| *r != Request::Sync));
                     }
@@ -1382,5 +1479,106 @@ pub(crate) mod tests {
         assert_eq!(err, GitError::TimedOut("pull".into()));
         assert_eq!(err.to_string(), "git pull timed out");
         assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    /// The notes folder with its remote gone, and a local commit to push.
+    fn offline(r: &TestRepo) -> Git {
+        with_upstream(r);
+        let git = r.git();
+        git.run(&["remote", "set-url", "origin", r.tmp.path().join("gone.git").to_str().unwrap()]).unwrap();
+        std::fs::write(r.notes.join("20261203_090000-ops.md"), "from here").unwrap();
+        commit_all(&git, "here");
+        git
+    }
+
+    #[test]
+    fn report_keeps_full_output() {
+        let r = repo();
+        let git = offline(&r);
+        let err = git.sync(now()).unwrap_err();
+        let report = git.report(&err);
+        let pull = report.runs.iter().find(|ran| ran.args[0] == "pull").expect("pull is kept");
+        assert!(matches!(pull.code, Some(c) if c != 0), "{:?}", pull.code);
+        assert!(pull.stderr.contains("gone.git") && pull.stderr.lines().count() > 1, "{}", pull.stderr);
+        assert_eq!(report.state.branch, "main");
+        assert!(report.state.on_branch);
+        assert!(report.state.git_version.starts_with("git version"), "{}", report.state.git_version);
+        assert_eq!(report.notes_dir, r.notes);
+        assert!(report.at.is_some());
+    }
+
+    #[test]
+    fn worker_sends_the_report() {
+        let r = repo();
+        offline(&r);
+        let worker = Worker::start(r.git(), || {});
+        worker.send(Request::Sync);
+        let events = wait_for(&worker, |e| matches!(e, Event::Problem(_)));
+        let i = events.iter().position(|e| matches!(e, Event::NotSynced(_))).expect("NotSynced first");
+        assert!(matches!(events[i + 1], Event::Problem(_)), "{events:?}");
+    }
+
+    #[test]
+    fn autostash_is_reported() {
+        let r = repo();
+        let git = offline(&r);
+        std::fs::write(r.notes.join("20261201_090000-infra.md"), "changed\n").unwrap();
+        let sha = git.run(&["stash", "create"]).unwrap().stdout.trim().to_string();
+        git.run(&["stash", "store", "-m", "autostash", &sha]).unwrap();
+        let err = git.sync(now()).unwrap_err();
+        let report = git.report(&err);
+        assert_eq!(report.state.autostash, vec!["stash@{0}: autostash".to_string()]);
+        let text = format!("{}\n{}", report.why, report.steps.join("\n"));
+        assert!(text.contains("saved in the git stash") && text.contains("git stash show -p stash@{0}") && text.contains("git stash pop"), "{text}");
+    }
+
+    #[test]
+    fn missing_identity_is_reported() {
+        let r = repo();
+        let git = r.git();
+        git.run(&["config", "--unset", "user.name"]).unwrap();
+        git.run(&["config", "--unset", "user.email"]).unwrap();
+        git.run(&["config", "user.useConfigOnly", "true"]).unwrap();
+        std::fs::write(r.notes.join("20261203_090000-ops.md"), "x").unwrap();
+        let err = git.commit(&["20261203_090000-ops.md".into()], "syspad: save x").unwrap_err();
+        assert_eq!(git.report(&err).kind, crate::problem::Kind::Identity);
+    }
+
+    #[test]
+    fn index_lock_is_reported() {
+        let r = repo();
+        let git = r.git();
+        let lock = r.notes.join(".git/index.lock");
+        std::fs::write(&lock, "").unwrap();
+        std::fs::write(r.notes.join("20261203_090000-ops.md"), "x").unwrap();
+        let err = git.commit(&["20261203_090000-ops.md".into()], "syspad: save x").unwrap_err();
+        let report = git.report(&err);
+        assert_eq!(report.kind, crate::problem::Kind::Lock);
+        assert!(report.files[0].ends_with("index.lock"), "{:?}", report.files);
+        assert!(report.state.lock.as_ref().is_some_and(|(f, _)| f.ends_with("index.lock")));
+    }
+
+    #[test]
+    fn failure_leaves_repo_as_is() {
+        let r = repo();
+        let git = offline(&r);
+        std::fs::write(r.notes.join("20261201_090000-infra.md"), "changed\n").unwrap();
+        let look = |git: &Git| {
+            ["rev-parse HEAD", "symbolic-ref HEAD", "status --porcelain", "stash list", "diff --cached --name-only"]
+                .map(|c| git.output(&c.split(' ').collect::<Vec<_>>()).unwrap().stdout)
+        };
+        let before = look(&git);
+        let err = git.sync(now()).unwrap_err();
+        git.report(&err);
+        assert_eq!(look(&git), before);
+    }
+
+    #[test]
+    fn commands_run_in_english() {
+        let r = repo();
+        let c = r.git().command(&["pull"], false);
+        let get = |k: &str| c.get_envs().find(|(n, _)| *n == k).and_then(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()));
+        assert_eq!(get("LC_ALL").as_deref(), Some("C"));
+        assert_eq!(get("LANGUAGE").as_deref(), Some("C"));
     }
 }

@@ -243,6 +243,11 @@ pub fn classify(error: &GitError, runs: &[Ran], state: &State, windows: bool) ->
             "Click Copy details and include the text when you ask for help.".into(),
         ];
     }
+    if let Some(entry) = state.autostash.first() {
+        let id = entry.split(':').next().unwrap_or("stash@{0}");
+        r.why.push_str(" Your uncommitted changes from a failed sync are saved in the git stash.");
+        r.steps.push(format!("See those changes with git stash show -p {id}, and bring them back with git stash pop {id} once the sync works."));
+    }
     r
 }
 
