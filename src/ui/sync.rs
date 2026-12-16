@@ -47,6 +47,8 @@ pub(super) struct SyncState {
     /// Time of the last good sync, and why the last sync or the start-up check failed.
     pub(super) last: Option<chrono::NaiveDateTime>,
     pub(super) error: Option<String>,
+    /// Why the last git request failed and how to fix it.
+    pub(super) report: Option<crate::problem::Report>,
     /// Window time of the next timed sync.
     pub(super) next_sync: f64,
     /// Syncs started, for the tests.
@@ -365,6 +367,7 @@ impl SyspadApp {
                 self.sync.running = false;
                 self.sync.last = Some(at);
                 self.sync.error = None;
+                self.sync.report = None;
                 self.after_pull(&synced.changed);
                 let kept: Vec<_> = synced
                     .conflicts
@@ -377,7 +380,14 @@ impl SyspadApp {
                 }
                 self.first_pull_done();
             }
-            Event::Problem(_) | Event::Fixed(_) => {}
+            Event::Problem(report) => {
+                // The status bar names the problem by its title.
+                if self.sync.error.is_some() {
+                    self.sync.error = Some(report.title.clone());
+                }
+                self.sync.report = Some(*report);
+            }
+            Event::Fixed(_) => {}
             Event::NotSynced(e) => {
                 self.sync.running = false;
                 self.sync.error = Some(e.to_string());
@@ -436,6 +446,7 @@ enum Act {
     On,
     Off,
     SyncNow,
+    Retry,
 }
 
 /// A hint for an error of git with the server, when one helps.
@@ -515,7 +526,7 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         Some(Act::Connect) => app.connect(),
         Some(Act::On) => app.turn_on(true),
         Some(Act::Off) => app.turn_off(),
-        Some(Act::SyncNow) => app.start_sync(ctx.input(|i| i.time)),
+        Some(Act::SyncNow | Act::Retry) => app.start_sync(ctx.input(|i| i.time)),
         None => {}
     }
 }
@@ -544,7 +555,8 @@ fn steps(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<Act> {
         }
         Err(e) => {
             line(ui, false, &e.to_string());
-            return ui.button("Check again").clicked().then_some(Act::Check);
+            let act = app.sync.report.as_ref().and_then(|r| report_view(ui, r));
+            return ui.button("Check again").clicked().then_some(Act::Check).or(act);
         }
     };
     line(ui, true, &check.version);
@@ -567,6 +579,8 @@ fn steps(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<Act> {
             ui.spinner();
             ui.label("Syncing…");
         });
+    } else if let Some(report) = &app.sync.report {
+        act = report_view(ui, report);
     } else if let Some(e) = app.sync.error.clone() {
         error(ui, &format!("Not synced: {e}"));
     } else if let Some(at) = app.sync.last {
@@ -578,6 +592,35 @@ fn steps(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<Act> {
         }
         if ui.button("Turn off sync").on_hover_text("Stop committing and syncing; the repository stays as it is").clicked() {
             act = Some(Act::Off);
+        }
+    });
+    act
+}
+
+/// Why git failed and how to fix it: title, cause, steps, git's output and the buttons.
+fn report_view(ui: &mut egui::Ui, report: &crate::problem::Report) -> Option<Act> {
+    use crate::problem::hide_credentials;
+    let mut act = None;
+    ui.colored_label(ui.visuals().error_fg_color, &report.title);
+    ui.label(format!("Why: {}", report.why));
+    ui.label("How to fix:");
+    for (i, step) in report.steps.iter().enumerate() {
+        ui.label(format!("{}. {step}", i + 1));
+    }
+    egui::CollapsingHeader::new("Git output").default_open(false).show(ui, |ui| {
+        egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
+            for ran in &report.runs {
+                let code = ran.code.map_or("none (stopped)".to_string(), |c| c.to_string());
+                ui.monospace(hide_credentials(&format!("$ {}\nExit code: {code}\n{}{}", ran.command(), ran.stderr, ran.stdout)));
+            }
+        });
+    });
+    ui.horizontal(|ui| {
+        if ui.button("Copy details").on_hover_text("Copy this report, without passwords, to ask for help").clicked() {
+            ui.ctx().copy_text(crate::problem::details(report, env!("CARGO_PKG_VERSION"), std::env::consts::OS));
+        }
+        if ui.button("Retry sync").clicked() {
+            act = Some(Act::Retry);
         }
     });
     act

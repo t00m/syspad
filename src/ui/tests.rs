@@ -5464,3 +5464,90 @@ fn a_name_that_cant_be_kept_is_not_saved() {
     assert_eq!(h.state().repos[1].name, "Work");
     assert_eq!(repo_names(&folders), ["notes", "Work", "Gone"]);
 }
+
+/// A failed pull with its report, as the git thread sends them.
+fn inject_problem(h: &mut Harness<'_, SyspadApp>, stderr: &str) -> crate::problem::Report {
+    use crate::problem::{Ran, State};
+    let error = crate::git::GitError::Failed(stderr.lines().next().unwrap_or("").to_string());
+    let ran = Ran { args: ["pull", "-q", "--rebase", "--autostash", "origin", "main"].map(String::from).to_vec(), code: Some(1), stdout: String::new(), stderr: stderr.into() };
+    let upstream = crate::git::Upstream { remote: "origin".into(), branch: "main".into(), url: "https://jdoe:secret@gitlab.example.com/notes.git".into() };
+    let state = State { on_branch: true, branch: "main".into(), upstream: Some(upstream), git_version: "git version 2.47.1".into(), ..Default::default() };
+    let report = crate::problem::classify(&error, &[ran], &state, false);
+    h.state_mut().on_sync_event(crate::git::Event::NotSynced(error));
+    h.state_mut().on_sync_event(crate::git::Event::Problem(Box::new(report.clone())));
+    h.run();
+    report
+}
+
+const OFFLINE: &str = "fatal: unable to access 'https://jdoe:secret@gitlab.example.com/notes.git/': Could not resolve host: gitlab.example.com";
+
+#[test]
+fn sync_window_shows_report() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = synced_harness(&r);
+    let report = inject_problem(&mut h, OFFLINE);
+    sync_window(&mut h);
+    h.get_by_label("Can't reach gitlab.example.com");
+    h.get_by_label(&format!("Why: {}", report.why));
+    h.get_by_label(&format!("1. {}", report.steps[0]));
+    h.get_by_label("Git output");
+    // The output stays folded until the user opens it.
+    assert!(h.query_by_label_contains("Could not resolve host").is_none());
+    h.get_by_label("Retry sync");
+}
+
+#[test]
+fn copy_details_from_the_window() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = synced_harness(&r);
+    inject_problem(&mut h, OFFLINE);
+    sync_window(&mut h);
+    h.get_by_label("Copy details").click();
+    h.step();
+    let text = copied(&h).join("\n");
+    assert!(text.contains("https://***:***@gitlab.example.com/notes.git"), "{text}");
+    assert!(!text.contains("secret") && text.contains("Problem: network"), "{text}");
+}
+
+#[test]
+fn status_opens_report() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = synced_harness(&r);
+    inject_problem(&mut h, OFFLINE);
+    assert_eq!(h.state().sync.error.as_deref(), Some("Can't reach gitlab.example.com"));
+    h.get_by_label("⚠ Not synced").click();
+    let _ = h.try_run();
+    settle(&mut h, |a| a.sync.window.check.is_some());
+    h.run();
+    h.get_by_label("Can't reach gitlab.example.com");
+}
+
+#[test]
+fn success_clears_report() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = synced_harness(&r);
+    inject_problem(&mut h, OFFLINE);
+    assert!(h.state().sync.report.is_some());
+    let at = chrono::NaiveDate::from_ymd_opt(2026, 12, 16).unwrap().and_hms_opt(9, 30, 0).unwrap();
+    h.state_mut().on_sync_event(crate::git::Event::Synced { at, synced: Default::default() });
+    h.run();
+    assert!(h.state().sync.report.is_none());
+    h.get_by_label("✔ Synced 09:30");
+}
+
+#[test]
+fn retry_starts_sync() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = synced_harness(&r);
+    inject_problem(&mut h, OFFLINE);
+    sync_window(&mut h);
+    let before = h.state().sync.syncs;
+    h.get_by_label("Retry sync").click();
+    let _ = h.try_run();
+    settle(&mut h, |a| a.sync.syncs > before && !a.sync.running);
+}
