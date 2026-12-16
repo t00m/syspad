@@ -53,7 +53,15 @@ Notes are saved in a `notes` folder next to the program, unless you installed sy
 
 To use another folder, choose **☰ > Notes folder…**. It can have any name. syspad remembers it for future sessions. Your notes are not moved: copy them yourself, or use a backup. The choice is kept in `syspad.conf` next to the program, or in your user config folder if the program folder is read-only (`~/.config/syspad` on Linux, `%APPDATA%\syspad` on Windows).
 
-To use a folder for one run only, start syspad with `--notes DIR`. This choice is not remembered.
+To use a folder for one run only, start syspad with `--notes DIR`. This choice is not remembered as the folder in use, but the folder joins the repository list.
+
+Notes repositories: the dropdown at the top of the left panel shows the notes folder in use and switches to another one. Ctrl+Shift+O opens it. Each row shows the name, the folder and, for a git folder, its branch. A folder that can't be found, such as an unplugged disk, is greyed with **not found**. Switching asks first what to do with unsaved text.
+
+- Every folder you use is added to the list, named after its last part: at the first start, with **☰ > Notes folder…** or with **Add folder…** at the end of the dropdown.
+- **Manage repositories…** renames, orders and removes them. Removing one never deletes its files; the folder in use stays in the list.
+- In the command palette, **Repository: <name>** switches too.
+
+The list is kept in `syspad.conf`, one line each: `repository = Work | /home/me/notes/work | git@example.com:me/work-notes.git`. For a git folder the address of its upstream is kept, for a later clone on another computer. An address with a user name or password, such as `https://user:token@example.com/notes.git`, is not kept: syspad says so in the status bar.
 
 Each note is named `{timestamp}-{project}.md`, for example `20261201_193400-infra-backup.md`. Files that use `_` after the timestamp, such as `20261201_191608_project_setup.md`, are notes too: the text after the separator is the project. syspad reads the project only from the filename, never from the file content.
 
@@ -72,6 +80,17 @@ Before you leave a note with unsaved changes, syspad asks whether to save them, 
 An empty note is never saved: if you delete all the text of a note, its file keeps the last text.
 
 If another program changed the file of the open note, syspad does not overwrite it. It asks whether to keep both, keep your text or load the file. If a save fails, your text stays in the editor and the status bar shows why.
+
+### Drafts
+
+While a note has unsaved changes, syspad writes a draft of its text every 30 seconds, and only when the text changed. Drafts are not notes: they live outside the notes folder, so git sync never sees them.
+
+- Packages and the AppImage: `~/.local/share/syspad/drafts/<id>/`, or under `$XDG_DATA_HOME`.
+- Portable, and on Windows: a `drafts` folder next to the program.
+
+`<id>` stands for the notes folder, and a file `folder` in it names that folder. On Linux the folder is readable only by you. Drafts keep the text as typed, secrets included.
+
+A save, a discard or closing the tab deletes the draft. If syspad stops before that, after a crash, a kill or a power cut, the next start shows **Unsaved text found** with each draft: its note, project and time. **Restore** opens one as an unsaved note, in its note if the file still exists, else as a new note in that project. Only one note can hold unsaved text, so the other drafts wait for the next start. **Discard** and **Discard all** delete drafts, and **Later** keeps them. If a draft can't be written, the status bar says `Can't write draft:` and why, once.
 
 ## Command line
 
@@ -187,9 +206,9 @@ Each new note opens in its own tab; the last one is active. Files that were not 
 
 ## Browse
 
-The left panel starts with the ☰ menu (backup, restore, notes folder, import, git sync, settings, help and about), then its five views. Each view is an icon: 📝 Notes, 🔖 Bookmarks, 🗐 Templates, 📎 Attachments and 🖼 Images. Hover an icon to see its name.
+The left panel starts with the ☰ menu (backup, restore, notes folder, import, git sync, settings, help and about), then a dropdown with its five views, each shown with its icon and name: **Notes** (Ctrl+1), **Bookmarks** (Ctrl+2), **Templates** (Ctrl+3), **Attachments** (Ctrl+4) and **Images** (Ctrl+5). The keys work from anywhere, and the command palette has them too, as **View: Notes** and so on.
 
-**Notes** lists every note, newest first. Narrow it down with:
+**Notes** lists the notes of this month and last month, newest first: the **Recent** period. The last row says how many older notes it hides; click **Show all** to see every note. Narrow the list down with:
 
 - **Search**: words or a phrase. Ctrl+F jumps here and selects the old search.
   - Case and accents don't matter: `cafe` finds `Café`. Ligatures and full-width letters match their plain forms, `ss` finds `ß`, and Greek final `ς` matches `σ`.
@@ -197,7 +216,7 @@ The left panel starts with the ☰ menu (backup, restore, notes folder, import, 
   - The note text, its project and its filename are searched. Each result shows the first line that matches. Click it to open the note at that line.
 - **Project**: All, or one project. The list shows how many notes each project has.
 - **Metadata**: notes whose metadata gives a value to a property, such as Product is RHEL. Pick the property, then the value; each shows how many notes use it. The filter shows once a note has metadata.
-- **Period**, next to Project: All, Year, Month, Week (Monday to Sunday) or Day. Use `<` and `>` to step to the previous or next period. For Month, Week and Day a calendar shows; days with notes are underlined, and a click shows that day (or its week, in week view).
+- **Period**, next to Project: Recent, All, Year, Month, Week (Monday to Sunday) or Day. syspad starts at Recent, and so does another notes folder. A search looks in every note while the period is Recent; Year, Month, Week and Day still narrow it. Use `<` and `>` to step to the previous or next period. For Month, Week and Day a calendar shows; days with notes are underlined, and a click shows that day (or its week, in week view).
 
 **Bookmarks** lists the notes you bookmarked, newest first. They have a ★ in every list.
 
@@ -305,7 +324,7 @@ Another computer that still runs 1.5.0 may make `.template` again. 1.5.1 moves i
 
 ## Find in a note
 
-Ctrl+G or 🔍 opens the find bar. It also opens when you click a search result.
+Ctrl+G or **Find** opens the find bar. It also opens when you click a search result.
 
 - All matches are marked. Enter and F3 go to the next one, Shift+Enter and Shift+F3 to the previous one. Esc closes the bar.
 - Case, accents and the number of spaces don't matter, as in the notes search.
@@ -347,7 +366,7 @@ Choose **☰ > Sync with git…**. The window checks each step and tells you wha
 
 The notes folder and the repository on the server can have any name.
 
-A notes folder inside another repository is refused: its commits would go to that repository. The window names the repository it is in. Choose another notes folder, or move your notes to a folder of their own. If `.syspad.conf` is already in the repository, run `git rm --cached .syspad.conf` and commit: its font settings belong to one machine.
+A notes folder inside another repository is refused: its commits would go to that repository. The window names the repository it is in. Choose another notes folder, or move your notes to a folder of their own. If `.syspad.conf` is already in the repository, run `git rm --cached .syspad.conf` and commit: its sync settings belong to one machine.
 
 With sync on:
 
@@ -393,32 +412,43 @@ Each note you open gets its own tab above the editor. A note is open only once: 
 
 ## Editor top bar
 
-All actions fit on one line. Hover an icon to see its name and shortcut. Lines separate the groups: project, saving, clipboard and tools on the left, the views of the note and the text looks on the right.
+Each button shows an icon and its name; hover it to see its shortcut. In a window too narrow for the names, only the icons stay. On the left: the project, then the note's actions. On the right: the views of the note and the text looks.
 
-- **Project** picks the project of the note.
-- 💾 saves (Ctrl+S).
-- 🗐 copies the selected text, or the whole note when nothing is selected. In the preview it copies the whole note as Markdown.
-- 🗊 pastes the clipboard at the cursor.
-- 🔍 finds text in the note (Ctrl+G).
-- ▶ runs a command and inserts its output (Ctrl+R). See [Run a command](#run-a-command).
-- 🖹 shows the preview (Ctrl+P).
-- 🏷 (Metadata) opens the Note's metadata editor at the right of the note (Ctrl+M). See [Note's metadata](#notes-metadata).
-- **TOC** shows or hides the list of headings at the right of the note. Click a heading to go to it, in the editor or the preview. Drag the panel edge to make it wider, or to close it.
-- **Aa** opens a menu with **A-** and **A+** for the text size, the theme, and a list of all fonts installed on your computer for the editor and preview. **Theme** is **System** (light or dark, as your system), **Light** or **Dark**. **Default font** goes back to the built-in fonts.
+- **Project** picks the project of the note. Empty means `unknown`.
+- **Save** saves (Ctrl+S).
+- **Preview** shows the preview, and shows as pressed while it is on (Ctrl+P).
+- **Find** finds text in the note (Ctrl+G).
+- **Run** runs a command and inserts its output (Ctrl+R). See [Run a command](#run-a-command).
+- **Metadata** opens the Note's metadata editor at the right of the note (Ctrl+M). See [Note's metadata](#notes-metadata).
+- **Outline** shows or hides the list of headings at the right of the note. Click a heading to go to it, in the editor or the preview. Drag the panel edge to make it wider, or to close it.
+- **Aa** opens a menu with **A-** and **A+** for the text size, the theme, and a list of all fonts installed on your computer for the editor and preview. **Theme** is **System** (light or dark, as your system), **Light** or **Dark**. Both themes use high-contrast text, near black or near white, on soft grey panels, with blue for selections and links. **Default font** goes back to the built-in fonts.
+
+Copy and Paste are in the editor's right-click menu, on Ctrl+C and Ctrl+V, and in the command palette. **Copy** with nothing selected copies the whole note; in the preview, the palette's **Copy** copies the whole note as Markdown.
 
 Help and About are in the ☰ menu. F1 opens the help.
 
-The status bar at the bottom sums up the note: its kind from the Note's metadata, such as Procedure or Change, or **Note not classified yet**, then its lines, words and characters. Messages from syspad follow. The sync state and the time of the note stay on the right.
+The status bar at the bottom sums up the note: its kind from the Note's metadata, such as Procedure or Change, or **Note not classified yet**, then its lines, words and characters, the cursor line and column, and how many task boxes are ticked, such as `3/7 done`. Messages from syspad follow. The sync state and the time of the note stay on the right.
 
-Text size, theme, font and whether the TOC and the metadata editor show are saved in `notes/.syspad.conf` and used the next time syspad starts.
+Text size, theme, font and whether the TOC, the metadata editor and line numbers show are the look of the window. They are saved for this computer in `syspad.conf`, next to `notes =`, and are the same for every notes folder. Git sync and its timing are saved for each notes folder in `notes/.syspad.conf`. The first start of 1.6.0 moves the look from the notes folder to `syspad.conf`, so nothing changes on screen.
 
-**☰ > Settings…** shows all the options of `notes/.syspad.conf` in one window: text size, font, theme, TOC, the git sync interval and the git timeout. A change is saved and used at once. **Restore defaults** resets them all, but leaves sync on or off as it is. Sync itself is turned on or off in **☰ > Sync with git…**.
+**☰ > Settings…** shows all the options in one window, under **This computer** (`syspad.conf`) and **This notes folder** (`notes/.syspad.conf`): text size, font, theme, TOC, line numbers, the git sync interval and the git timeout. A change is saved and used at once. **Restore defaults** resets them all, but leaves sync on or off as it is. Sync itself is turned on or off in **☰ > Sync with git…**.
 
-Right click in the editor for Copy, Paste, Insert timestamp, Run command…, Redact secrets and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
+Right click in the editor for Copy, Paste, Paste as code block, Lines, Insert timestamp, Insert timeline line, Run command…, Redact secrets and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
+
+## Editing
+
+- **Highlighting**: the editor colours the Markdown as you type. Headings and `**strong**` text use the strong text colour of the theme, links and URLs the link colour, and the metadata block and `[REDACTED]` marks a faded colour. Code blocks and `inline code` get a tinted background. Every character stays as you typed it. A note longer than 200,000 characters is shown without colours, to keep typing smooth.
+- **Lists**: Enter at the end of a list item starts the next one, with the same indent and marker. Numbers go up by one, and a task item starts unticked: `- [x] drain web01` gives `- [ ] `. Enter on an item that holds only its marker ends the list.
+- **Timeline**: Ctrl+T, or **Insert timeline line** in the editor menu, adds `- HH:MM ` with the current time, for the timeline of an incident. On a blank line it goes there; on a line with text it goes below it.
+- **Paste as code block**: Ctrl+Shift+V, or **Paste as code block** in the editor menu, pastes the clipboard inside a code fence of three backticks, on lines of its own. Terminal colour codes and carriage returns are removed. When the first line starts with `$ `, the fence is marked `console`. Ctrl+V still pastes plain text.
+- **Lines**: Ctrl+Shift+D duplicates the lines the cursor or selection touches, Ctrl+Shift+K deletes them, and Alt+Up and Alt+Down move them. The **Lines** submenu of the editor menu has the same commands, plus **Sort**, **Unique**, **Reverse** and **Trim trailing spaces**. These four work on the selected lines, or on the whole note when nothing is selected. Sort compares characters, so `web10` comes before `web2`. Unique keeps the first copy of each line, in place.
+- **Line numbers**: **Aa > Line numbers** numbers each line at the left of the editor. A line that wraps gets one number. The choice is kept as `line_numbers` in `syspad.conf`, for this computer; it is off at first.
+- **Go to line**: Ctrl+J opens **Go to line**. Type a line number, or a line and a column such as `412:7`, and press Enter. A number outside the note shows `Line 1 to <count>`. Esc closes it. In the preview, Ctrl+J goes back to the editor first. The status bar shows where the cursor is, as `Ln 12, Col 5`.
+- **Indent**: Tab and Shift+Tab add or remove two spaces at the start of the selected lines, which stay selected. With nothing selected, they do the same on a list item. Elsewhere, Tab inserts a tab.
 
 ## Run a command
 
-Ctrl+R, ▶ in the top bar or **Run command…** in the editor menu opens a dialog. Type a command and press Enter or **Run**.
+Ctrl+R, **Run** in the top bar or **Run command…** in the editor menu opens a dialog. Type a command and press Enter or **Run**.
 
 - The command runs in `sh` on Linux and `cmd` on Windows, in your home folder. The window keeps working while it runs, and the output shows as it comes.
 - **Stop** ends the command and every program it started.
@@ -435,7 +465,7 @@ Ctrl+P shows the note as Markdown. Text you copy from the preview goes to the cl
 - Plain words inside one paragraph are copied as they are.
 - Otherwise, every block your selection touches is copied whole, from its source.
 
-Task lists such as `- [ ] drain web01` show a check box. A click ticks it and writes `[x]` in the note; Ctrl+S saves it. This makes a note a checklist you can follow during a change. While a note has task boxes, the editor top bar shows how many are ticked, such as `3/7 done`.
+Task lists such as `- [ ] drain web01` show a check box. A click ticks it and writes `[x]` in the note; Ctrl+S saves it. This makes a note a checklist you can follow during a change. While a note has task boxes, the status bar shows how many are ticked, such as `3/7 done`.
 
 Each code block has a **Copy** button in its top right corner. It copies the code as it is, ready to paste in a terminal. In a `console` block, such as the ones `--run` writes, it copies only the commands: the lines after a `$ ` or `# ` prompt, without the prompt and without the output. A line that ends with `\` takes the next line with it.
 
@@ -464,7 +494,7 @@ WorkType: Knowledge
 # Update the kernel
 ```
 
-🏷 in the editor top bar, or Ctrl+M, opens the **Note's metadata editor** at the right of the note:
+**Metadata** in the editor top bar, or Ctrl+M, opens the **Note's metadata editor** at the right of the note:
 
 - **Add metadata**: for a note without metadata. Choose the kind of note first: Procedure, Note, Post or Report for knowledge, Change, Incident, Task or Meeting for records. syspad adds the properties every KB4IT document needs, with the Category, WorkType, DocType, Status and Priority of that kind, today's date, and the author most of your notes have.
 - **Fields**: the mandatory properties (Author, Category, Date, DocType, Product, Scope, Status, Summary, Tag, Topic and WorkType) are always shown, the empty ones with an orange name. Category, WorkType, DocType, Status and Priority take a value from their list; a new Category sets the WorkType that goes with it, and the other way round. Other fields suggest values while you type: first those your other notes use, most used first, then those KB4IT lists. Several values go on one line, separated by commas.
@@ -489,6 +519,11 @@ syspad keeps the values your notes use in `.syspad-metadata.json` in the notes f
 
 The preview shows the metadata closed, as **Note's metadata**, above the note.
 
+## Command palette and quick open
+
+- **Command palette**: Ctrl+Shift+P lists every action of syspad with its key, such as **Save**, **Redact secrets** or **Lines: Sort**. Type a few of its letters in order, such as `rdsc` for **Redact secrets**, and press Enter. Up and Down pick another row, Esc closes the list. An action that can't run now, such as an edit while the preview shows, stays in the list, greyed. After the actions come the notes repositories, as **Repository: <name>**.
+- **Quick open**: Ctrl+O lists the notes of the folder by title and project, the last changed first. Type a few letters of a title or a project and press Enter to open the note, or to go to its tab when it is open already.
+
 ## Shortcuts
 
 | Key | Action |
@@ -504,6 +539,17 @@ The preview shows the metadata closed, as **Note's metadata**, above the note.
 | Ctrl+G | Find in this note |
 | Ctrl+R | Run a command and insert its output |
 | Ctrl+M | Show or hide the Note's metadata editor |
+| Enter | Continue a list, or end it on an empty item |
+| Ctrl+Shift+V | Paste as a code block |
+| Ctrl+T | Insert a `- HH:MM ` timeline line |
+| Ctrl+Shift+D, Ctrl+Shift+K | Duplicate or delete the lines |
+| Alt+Up, Alt+Down | Move the lines up or down |
+| Ctrl+Shift+P | Command palette |
+| Ctrl+O | Quick open a note |
+| Ctrl+Shift+O | Notes repositories |
+| Ctrl+1 to Ctrl+5 | Notes, Bookmarks, Templates, Attachments or Images view |
+| Ctrl+J | Go to a line |
+| Tab, Shift+Tab | Indent or outdent the selected lines or the list item |
 | F3, Shift+F3 | Next or previous match |
 | Ctrl+click, Shift+click | Select notes in the list |
 | Esc | Close the find bar, or clear the selection |

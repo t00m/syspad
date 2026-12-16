@@ -1,0 +1,354 @@
+//! Command palette and quick open: every action, or every note, found by typing a few of its letters.
+
+use eframe::egui;
+
+use super::{editor, files, SyspadApp};
+use crate::session::Action;
+use crate::store::NoteMeta;
+use super::sidebar::{self, Tab};
+
+/// An action the palette can run. Each calls the same code as its menu item or key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Command {
+    Save,
+    NewNote,
+    CloseTab,
+    NextTab,
+    PreviousTab,
+    Preview,
+    FindInNote,
+    SearchNotes,
+    GoToProject,
+    GoToLine,
+    RunShell,
+    Metadata,
+    Outline,
+    Copy,
+    Paste,
+    PasteAsCode,
+    InsertTimestamp,
+    InsertTimeline,
+    RedactSecrets,
+    SelectAll,
+    Sort,
+    Unique,
+    Reverse,
+    Trim,
+    Duplicate,
+    DeleteLines,
+    MoveUp,
+    MoveDown,
+    BackUp,
+    Restore,
+    NotesFolder,
+    ImportFiles,
+    FileTypes,
+    SyncWithGit,
+    Settings,
+    Help,
+    About,
+    Rescan,
+    QuickOpen,
+    ViewNotes,
+    ViewBookmarks,
+    ViewTemplates,
+    ViewAttachments,
+    ViewImages,
+}
+
+use Command::*;
+
+impl Command {
+    pub(super) const ALL: [Command; 44] = [
+        Save, NewNote, CloseTab, NextTab, PreviousTab, Preview, FindInNote, SearchNotes, GoToProject, GoToLine, RunShell,
+        Metadata, Outline, Copy, Paste, PasteAsCode, InsertTimestamp, InsertTimeline, RedactSecrets, SelectAll, Sort, Unique,
+        Reverse, Trim, Duplicate, DeleteLines, MoveUp, MoveDown, BackUp, Restore, NotesFolder, ImportFiles, FileTypes,
+        SyncWithGit, Settings, Help, About, Rescan, QuickOpen, ViewNotes, ViewBookmarks, ViewTemplates, ViewAttachments, ViewImages,
+    ];
+
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Save => "Save",
+            NewNote => "New note",
+            CloseTab => "Close tab",
+            NextTab => "Next tab",
+            PreviousTab => "Previous tab",
+            Preview => "Preview",
+            FindInNote => "Find in this note",
+            SearchNotes => "Search notes",
+            GoToProject => "Go to the project field",
+            GoToLine => "Go to line",
+            RunShell => "Run command…",
+            Metadata => "Note's metadata",
+            Outline => "Outline (TOC)",
+            Copy => "Copy",
+            Paste => "Paste",
+            PasteAsCode => "Paste as code block",
+            InsertTimestamp => "Insert timestamp",
+            InsertTimeline => "Insert timeline line",
+            RedactSecrets => "Redact secrets",
+            SelectAll => "Select all",
+            Sort => "Lines: Sort",
+            Unique => "Lines: Unique",
+            Reverse => "Lines: Reverse",
+            Trim => "Lines: Trim trailing spaces",
+            Duplicate => "Lines: Duplicate",
+            DeleteLines => "Lines: Delete",
+            MoveUp => "Lines: Move up",
+            MoveDown => "Lines: Move down",
+            BackUp => "Back up…",
+            Restore => "Restore…",
+            NotesFolder => "Notes folder…",
+            ImportFiles => "Import files…",
+            FileTypes => "Register or unregister file types",
+            SyncWithGit => "Sync with git…",
+            Settings => "Settings…",
+            Help => "Help…",
+            About => "About syspad…",
+            Rescan => "Rescan the notes folder",
+            QuickOpen => "Quick open a note",
+            ViewNotes => "View: Notes",
+            ViewBookmarks => "View: Bookmarks",
+            ViewTemplates => "View: Templates",
+            ViewAttachments => "View: Attachments",
+            ViewImages => "View: Images",
+        }
+    }
+
+    pub(super) fn key(self) -> Option<&'static str> {
+        Some(match self {
+            Save => "Ctrl+S",
+            NewNote => "Ctrl+N",
+            CloseTab => "Ctrl+W",
+            NextTab => "Ctrl+Tab",
+            PreviousTab => "Ctrl+Shift+Tab",
+            Preview => "Ctrl+P",
+            FindInNote => "Ctrl+G",
+            SearchNotes => "Ctrl+F",
+            GoToProject => "Ctrl+L",
+            GoToLine => "Ctrl+J",
+            RunShell => "Ctrl+R",
+            Metadata => "Ctrl+M",
+            Copy => "Ctrl+C",
+            Paste => "Ctrl+V",
+            PasteAsCode => "Ctrl+Shift+V",
+            InsertTimeline => "Ctrl+T",
+            SelectAll => "Ctrl+A",
+            Duplicate => "Ctrl+Shift+D",
+            DeleteLines => "Ctrl+Shift+K",
+            MoveUp => "Alt+Up",
+            MoveDown => "Alt+Down",
+            Help => "F1",
+            Rescan => "F5",
+            QuickOpen => "Ctrl+O",
+            ViewNotes => "Ctrl+1",
+            ViewBookmarks => "Ctrl+2",
+            ViewTemplates => "Ctrl+3",
+            ViewAttachments => "Ctrl+4",
+            ViewImages => "Ctrl+5",
+            _ => return None,
+        })
+    }
+
+    /// Commands this system has at all.
+    fn exists(self, app: &SyspadApp) -> bool {
+        self != FileTypes || app.file_types.is_some()
+    }
+
+    /// Whether the command can run now. Edits of the text need the editor, not the preview.
+    fn enabled(self, app: &SyspadApp) -> bool {
+        let edits = matches!(
+            self,
+            Paste | PasteAsCode | InsertTimestamp | InsertTimeline | RedactSecrets | SelectAll | Sort | Unique | Reverse | Trim
+                | Duplicate | DeleteLines | MoveUp | MoveDown
+        );
+        !edits || !app.preview
+    }
+
+    fn run(self, app: &mut SyspadApp, ctx: &egui::Context) {
+        use crate::edit::{self, Lines};
+        match self {
+            Save => app.save(),
+            NewNote => app.request(Action::New, ctx),
+            CloseTab => app.request(Action::CloseTab(app.tabs[app.active].id), ctx),
+            NextTab => app.step_tab(1, ctx),
+            PreviousTab => app.step_tab(-1, ctx),
+            Preview => app.preview = !app.preview,
+            FindInNote => app.open_find(),
+            SearchNotes => {
+                app.sidebar.tab = super::sidebar::Tab::Notes;
+                app.sidebar.focus_search = true;
+            }
+            GoToProject => app.focus_picker = true,
+            GoToLine => editor::open_go_to_line(app),
+            RunShell => app.open_command(),
+            Metadata => super::metadata::toggle(app),
+            Outline => {
+                app.settings.outline = !app.settings.outline;
+                app.save_settings();
+            }
+            Copy => editor::copy(app, ctx),
+            Paste => editor::paste(app, ctx),
+            PasteAsCode => editor::paste_as_code(app, ctx),
+            InsertTimestamp => editor::insert(app, ctx, &super::now().format(editor::STAMP_FORMAT).to_string()),
+            InsertTimeline => editor::insert_timeline(app, ctx),
+            RedactSecrets => editor::redact(app, ctx),
+            SelectAll => editor::select_all(app, ctx),
+            Sort | Unique | Reverse | Trim => {
+                let op = match self {
+                    Sort => Lines::Sort,
+                    Unique => Lines::Unique,
+                    Reverse => Lines::Reverse,
+                    _ => Lines::Trim,
+                };
+                editor::line_edit(app, ctx, |t, s, e| Some(edit::lines(t, s, e, op)));
+            }
+            Duplicate => editor::line_edit(app, ctx, |t, s, e| Some(edit::duplicate(t, s, e))),
+            DeleteLines => editor::line_edit(app, ctx, |t, s, e| Some(edit::delete(t, s, e))),
+            MoveUp => editor::line_edit(app, ctx, |t, s, e| edit::move_lines(t, s, e, true)),
+            MoveDown => editor::line_edit(app, ctx, |t, s, e| edit::move_lines(t, s, e, false)),
+            BackUp => app.open_files(files::Kind::Backup),
+            Restore => app.open_files(files::Kind::Restore),
+            NotesFolder => app.open_files(files::Kind::Folder),
+            ImportFiles => app.pick_import(String::new(), ctx),
+            FileTypes => {
+                if let Some(types) = &app.file_types {
+                    let registered = (types.registered)();
+                    app.file_types_result = Some((types.toggle)(!registered).unwrap_or_else(|e| e));
+                }
+            }
+            SyncWithGit => app.open_sync_window(ctx),
+            Settings => app.show_settings = true,
+            Help => app.help.open = true,
+            About => app.show_about = true,
+            Rescan => app.rescan(),
+            QuickOpen => open_notes(app),
+            ViewNotes => sidebar::show_view(app, Tab::Notes),
+            ViewBookmarks => sidebar::show_view(app, Tab::Bookmarks),
+            ViewTemplates => sidebar::show_view(app, Tab::Templates),
+            ViewAttachments => sidebar::show_view(app, Tab::Attachments),
+            ViewImages => sidebar::show_view(app, Tab::Images),
+        }
+    }
+}
+
+/// The open palette: what is typed, which row is picked, and the notes in quick open.
+#[derive(Default)]
+pub(super) struct Palette {
+    query: String,
+    highlight: usize,
+    /// None lists the commands; Some lists these notes, last changed first.
+    notes: Option<Vec<NoteMeta>>,
+}
+
+pub(super) fn open(app: &mut SyspadApp) {
+    app.palette = Some(Palette::default());
+}
+
+/// Quick open: the notes of the folder, last changed first.
+pub(super) fn open_notes(app: &mut SyspadApp) {
+    let changed = |m: &NoteMeta| std::fs::metadata(&m.path).and_then(|d| d.modified()).ok();
+    let mut notes: Vec<_> = app.notes.iter().map(|m| (changed(m), m.clone())).collect();
+    notes.sort_by_key(|(time, _)| std::cmp::Reverse(*time));
+    app.palette = Some(Palette { notes: Some(notes.into_iter().map(|(_, m)| m).collect()), ..Default::default() });
+}
+
+/// How a note shows in quick open: its title, or file name, and its project.
+fn note_label(meta: &NoteMeta) -> String {
+    let title = if meta.title.trim().is_empty() {
+        meta.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    } else {
+        meta.title.clone()
+    };
+    format!("{title} · {}", meta.project)
+}
+
+/// A row of the list: its name, its key, and whether it can be picked now.
+struct Row {
+    label: String,
+    key: Option<&'static str>,
+    enabled: bool,
+}
+
+pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
+    let Some(mut palette) = app.palette.take() else { return };
+    let commands: Vec<Command> = Command::ALL.into_iter().filter(|c| c.exists(app)).collect();
+    let rows: Vec<Row> = match &palette.notes {
+        Some(notes) => notes.iter().map(|m| Row { label: note_label(m), key: None, enabled: true }).collect(),
+        None => {
+            let actions = commands.iter().map(|c| Row { label: c.name().to_string(), key: c.key(), enabled: c.enabled(app) });
+            // Then the repositories, after the commands so their indexes stay apart.
+            let repos = app.repos.iter().enumerate().map(|(i, r)| Row {
+                label: format!("Repository: {}", r.name),
+                key: None,
+                enabled: app.can_switch_to(i),
+            });
+            actions.chain(repos).collect()
+        }
+    };
+    let (title, hint, empty) = match palette.notes {
+        Some(_) => ("Quick open", "Type a few letters of a title or project", "No matching note"),
+        None => ("Command palette", "Type a few letters of an action", "No matching action"),
+    };
+    let order = crate::fuzzy::rank(&palette.query, &rows, |r| r.label.clone());
+    let (up, down, enter) = ctx.input_mut(|i| {
+        (
+            i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
+            i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
+            i.key_pressed(egui::Key::Enter),
+        )
+    });
+    let last = order.len().saturating_sub(1);
+    palette.highlight = palette.highlight.min(last);
+    if up {
+        palette.highlight = palette.highlight.saturating_sub(1);
+    }
+    if down {
+        palette.highlight = (palette.highlight + 1).min(last);
+    }
+    let mut chosen = None;
+    let modal = egui::Modal::new(egui::Id::unique("palette")).show(ctx, |ui| {
+        ui.set_width(440.0);
+        ui.strong(title);
+        let edit = egui::TextEdit::singleline(&mut palette.query).hint_text(hint).desired_width(f32::INFINITY);
+        let resp = ui.add(edit);
+        resp.request_focus();
+        if resp.changed() {
+            palette.highlight = 0;
+        }
+        ui.separator();
+        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+            if order.is_empty() {
+                ui.weak(empty);
+            }
+            for (n, &i) in order.iter().enumerate() {
+                let row = &rows[i];
+                ui.horizontal(|ui| {
+                    let button = egui::Button::selectable(n == palette.highlight, &row.label).truncate();
+                    if ui.add_enabled(row.enabled, button).clicked() {
+                        chosen = Some(i);
+                    }
+                    if let Some(key) = row.key {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.weak(key));
+                    }
+                });
+            }
+        });
+    });
+    if enter && let Some(&i) = order.get(palette.highlight) && rows[i].enabled {
+        chosen = Some(i);
+    }
+    match (chosen, palette.notes.take()) {
+        (Some(i), Some(mut notes)) => {
+            let meta = notes.swap_remove(i);
+            app.request(Action::Open { meta, edit: false, query: String::new() }, ctx);
+        }
+        (Some(i), None) if i < commands.len() => commands[i].run(app, ctx),
+        (Some(i), None) => app.switch_repo(i - commands.len(), ctx),
+        (None, notes) if !modal.should_close() => {
+            palette.notes = notes;
+            app.palette = Some(palette);
+        }
+        _ => {}
+    }
+}

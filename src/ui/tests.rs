@@ -14,8 +14,26 @@ fn harness(dir: &Path) -> Harness<'static, SyspadApp> {
     let dir = dir.to_path_buf();
     // Same size as the real window.
     let mut h = Harness::builder().with_size(eframe::egui::vec2(1000.0, 700.0)).build_eframe(move |_| SyspadApp::new(dir));
+    // Most tests are about every note, whatever today's date is.
+    h.state_mut().sidebar.period = crate::query::Period::All;
     h.run();
     h
+}
+
+/// Like `harness`, at the Recent period as on 2026-12-15: notes from 2026-11-01 on.
+fn harness_recent(dir: &Path) -> Harness<'static, SyspadApp> {
+    let mut h = harness(dir);
+    h.state_mut().sidebar.period = crate::query::Period::recent(chrono::NaiveDate::from_ymd_opt(2026, 12, 15).unwrap());
+    h.run();
+    h
+}
+
+/// Shows a view of the left panel through its dropdown.
+fn pick_view(h: &mut Harness<'_, SyspadApp>, name: &str) {
+    h.get_by_role_and_label(Role::ComboBox, "View").click();
+    h.run();
+    h.get_by_label(name).click();
+    h.run();
 }
 
 fn type_text(h: &mut Harness<'_, SyspadApp>, text: &str) {
@@ -417,8 +435,10 @@ fn icon_glyphs_are_in_fonts() {
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
     let font = eframe::egui::FontId::proportional(14.0);
-    use super::editor::{COPY, FIND, PASTE, PREVIEW, RUN, SAVE};
-    for icon in ["➕", "✏", "🗑", "★", "•", "×", "☰", SAVE, PREVIEW, COPY, PASTE, FIND, RUN] {
+    use egui_phosphor::regular as ph;
+    let views = [ph::LIST, ph::NOTE, ph::BOOKMARK_SIMPLE, ph::STACK, ph::PAPERCLIP, ph::IMAGE];
+    let bar = [ph::FLOPPY_DISK, ph::EYE, ph::MAGNIFYING_GLASS, ph::TERMINAL_WINDOW, ph::TAG, ph::LIST_BULLETS];
+    for icon in ["➕", "✏", "🗑", "★", "•", "×"].into_iter().chain(views).chain(bar) {
         assert!(h.ctx.fonts_mut(|f| f.has_glyphs(&font, icon)), "missing glyph {icon}");
     }
 }
@@ -649,7 +669,7 @@ fn copy_in_preview_gives_markdown_source() {
 fn about_shows_and_closes() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("About syspad…").click();
     h.run();
@@ -709,11 +729,12 @@ fn picker_mouse_click_picks_project() {
 
 #[test]
 fn view_buttons_are_on_the_right() {
-    use super::editor::{METADATA, OUTLINE, PREVIEW, TEXT};
+    use super::editor::{METADATA, OUTLINE, TEXT};
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
     let width = h.ctx.content_rect().width();
-    for icon in [PREVIEW, METADATA, OUTLINE, TEXT] {
+    // Preview sits next to Save, on the left.
+    for icon in [METADATA, OUTLINE, TEXT] {
         assert!(h.get_by_label(icon).rect().left() > width * 0.7, "{icon}");
     }
     // Help and About are in the ☰ menu.
@@ -836,44 +857,42 @@ fn right_click(h: &mut Harness<'_, SyspadApp>, pos: eframe::egui::Pos2) {
     }
 }
 
-#[test]
-fn copy_button_copies_editor_selection() {
-    let tmp = tempfile::tempdir().unwrap();
-    let mut h = harness(tmp.path());
-    type_text(&mut h, "hello world");
-    for _ in 0..5 {
-        press(&mut h, Modifiers::SHIFT, Key::ArrowLeft);
-    }
-    click_step(&mut h, super::editor::COPY);
-    assert_eq!(copied(&h), ["world"]);
+/// Right-clicks the editor, then clicks this item of its menu.
+fn editor_menu_step(h: &mut Harness<'_, SyspadApp>, item: &str) {
+    let at = h.get_by_role(eframe::egui::accesskit::Role::MultilineTextInput).rect().center();
+    right_click(h, at);
+    click_step(h, item);
 }
 
 #[test]
-fn copy_button_without_selection_copies_note() {
+fn copy_without_selection_copies_note() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     type_text(&mut h, "hello world");
-    click_step(&mut h, super::editor::COPY);
+    editor_menu_step(&mut h, "Copy");
     assert_eq!(copied(&h), ["hello world"]);
 }
 
 #[test]
-fn copy_button_in_preview_copies_markdown_note() {
+fn palette_copy_in_preview_copies_markdown_note() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     type_text(&mut h, "See [docs](https://x.org)");
     press(&mut h, Modifiers::COMMAND, Key::P);
-    click_step(&mut h, super::editor::COPY);
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    type_text(&mut h, "Copy");
+    h.event(Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
+    h.step();
     assert_eq!(copied(&h), ["See [docs](https://x.org)"]);
 }
 
 #[test]
-fn paste_button_inserts_clipboard_at_cursor() {
+fn menu_paste_inserts_clipboard_at_cursor() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     type_text(&mut h, "ab");
     press(&mut h, Modifiers::NONE, Key::ArrowLeft);
-    click_step(&mut h, super::editor::PASTE);
+    editor_menu_step(&mut h, "Paste");
     let asked = h.output().viewport_output.values().any(|v| {
         v.commands.iter().any(|c| matches!(c, eframe::egui::ViewportCommand::RequestPaste))
     });
@@ -894,7 +913,7 @@ fn editor_context_menu_copies_selection() {
     }
     let at = h.get_by_role(eframe::egui::accesskit::Role::MultilineTextInput).rect().center();
     right_click(&mut h, at);
-    click_step(&mut h, super::editor::COPY);
+    click_step(&mut h, "Copy");
     assert_eq!(copied(&h), ["world"]);
 }
 
@@ -949,10 +968,11 @@ fn preview_right_click_on_empty_space_keeps_selection() {
 
 /// Width of the single-line text box in the editor top bar.
 fn picker_width(h: &Harness<'_, SyspadApp>) -> f32 {
-    let third = h.ctx.content_rect().width() / 3.0;
+    // The text box on the row of the Save button.
+    let save = h.get_by_label(super::editor::SAVE).rect();
     h.get_all_by_role(eframe::egui::accesskit::Role::TextInput)
         .map(|n| n.rect())
-        .find(|r| r.left() > third)
+        .find(|r| (r.center().y - save.center().y).abs() < 4.0 && r.right() <= save.left())
         .unwrap()
         .width()
 }
@@ -1001,13 +1021,13 @@ fn bookmark_action_adds_note_to_bookmarks_view() {
     at_dec_2026(&mut h);
     row_menu(&mut h, 0, "Bookmark");
     assert_eq!(h.get_all_by_label_contains("★").count(), 1);
-    h.get_by_label("Bookmarks").click();
+    pick_view(&mut h, "Bookmarks");
     h.run();
     h.get_by_label_contains("Rotate logs");
     h.get_by_label("1 note");
     assert!(h.query_by_label_contains("Disk full").is_none());
     let mut h2 = harness(tmp.path());
-    h2.get_by_label("Bookmarks").click();
+    pick_view(&mut h2, "Bookmarks");
     h2.run();
     h2.get_by_label_contains("Rotate logs");
     row_menu(&mut h2, 0, "Remove bookmark");
@@ -1025,7 +1045,7 @@ fn bookmark_follows_rename_and_is_dropped_on_delete() {
     h.run();
     h.state_mut().picker.input = "infra".into();
     press(&mut h, Modifiers::COMMAND, Key::S);
-    h.get_by_label("Bookmarks").click();
+    pick_view(&mut h, "Bookmarks");
     h.run();
     h.get_all_by_label_contains("Rotate logs").next().unwrap();
     row_menu(&mut h, 0, "Move to trash");
@@ -1718,7 +1738,8 @@ fn a_running_command_can_be_stopped_and_closing_keeps_the_note() {
     h.get_by_label(super::editor::RUN).click();
     h.run();
     type_text(&mut h, "echo hi; sleep 30");
-    h.get_by_label("Run").click();
+    // The dialog's Run button, not the one of the top bar.
+    h.get_all_by_label("Run").last().unwrap().click();
     h.step();
     h.step();
     h.get_by_label("Stop").click();
@@ -1757,7 +1778,7 @@ fn template_placeholders_are_filled_in_the_new_note() {
     let tmp = tempfile::tempdir().unwrap();
     template(tmp.path(), "Check.md", "# {{hostname}} on {{date}}\n{{ ansible_var }}\n");
     let mut h = harness(tmp.path());
-    h.get_by_label("Templates").click();
+    pick_view(&mut h, "Templates");
     h.run();
     h.get_by_label("Check").click();
     h.run();
@@ -1775,7 +1796,7 @@ fn template_fills_a_new_note_only() {
     template(tmp.path(), "Problem.md", "# Incident\n");
     let mut h = harness(tmp.path());
     open_note(&mut h, "ALPHA");
-    h.get_by_label("Templates").click();
+    pick_view(&mut h, "Templates");
     h.run();
     h.get_by_label("Problem").click();
     h.run();
@@ -1798,7 +1819,7 @@ fn template_fills_a_new_note_only() {
 fn templates_are_created_edited_and_trashed() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("Templates").click();
+    pick_view(&mut h, "Templates");
     h.run();
     h.get_by_label("New template").click();
     h.run();
@@ -1825,7 +1846,7 @@ fn templates_are_created_edited_and_trashed() {
 fn closing_with_an_unsaved_template_waits() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("Templates").click();
+    pick_view(&mut h, "Templates");
     h.run();
     h.get_by_label("New template").click();
     h.run();
@@ -1840,7 +1861,7 @@ fn closing_with_an_unsaved_template_waits() {
 
 /// Opens an entry of the ☰ menu and fills in its path.
 fn files_dialog(h: &mut Harness<'_, SyspadApp>, entry: &str, path: &Path) {
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label(entry).click();
     h.run();
@@ -1913,6 +1934,10 @@ fn another_notes_folder_is_used_and_remembered() {
     h.get_by_label("Use this folder").click();
     h.run();
     answer(&mut h, "Save");
+    // Another folder starts at Recent; these notes may be older.
+    assert!(matches!(h.state().sidebar.period, crate::query::Period::Recent(_)));
+    h.state_mut().sidebar.period = crate::query::Period::All;
+    h.run();
     // The open note was saved where it belongs, and nothing of the old folder is left.
     assert!(read(&a, "20261203_100000-bbb.md").contains('x'));
     assert_eq!(tabs(&h), (vec!["New note".into()], 0));
@@ -2059,7 +2084,7 @@ fn hidden_notes_leave_the_selection() {
     h.state_mut().sidebar.project = Some("ops".into());
     h.run();
     assert_eq!(selected(&h), [LOGS]);
-    h.get_by_label("Templates").click();
+    pick_view(&mut h, "Templates");
     h.run();
     assert!(selected(&h).is_empty());
 }
@@ -2279,7 +2304,7 @@ fn pick_start(dir: &Path, project: &str, answer: Option<Vec<std::path::PathBuf>>
 }
 
 fn menu_import(h: &mut Harness<'_, SyspadApp>) {
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("Import files…").click();
     h.run();
@@ -2289,7 +2314,7 @@ fn menu_import(h: &mut Harness<'_, SyspadApp>) {
 fn menu_has_import_files() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("Import files…");
 }
@@ -2397,7 +2422,7 @@ fn menu_offers_register() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     fake_file_types(h.state_mut(), false);
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("Register file types");
     assert!(h.query_by_label("Unregister file types").is_none());
@@ -2408,7 +2433,7 @@ fn menu_offers_unregister() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     fake_file_types(h.state_mut(), true);
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("Unregister file types");
     assert!(h.query_by_label("Register file types").is_none());
@@ -2419,7 +2444,7 @@ fn register_item_shows_result() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     let state = fake_file_types(h.state_mut(), false);
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("Register file types").click();
     h.run();
@@ -2437,7 +2462,7 @@ fn menu_has_no_register_off_windows() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     assert!(h.state().file_types.is_none());
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("Import files…");
     assert!(h.query_by_label_contains("file types").is_none());
@@ -2604,6 +2629,7 @@ fn listening(dir: &Path) -> (Harness<'static, SyspadApp>, std::sync::mpsc::Sende
     let mut h = Harness::builder()
         .with_size(eframe::egui::vec2(1000.0, 700.0))
         .build_eframe(move |_| SyspadApp::new(dir).listen_to(rx));
+    h.state_mut().sidebar.period = crate::query::Period::All;
     h.run();
     (h, tx)
 }
@@ -2704,12 +2730,25 @@ fn project_and_period_filters_share_one_row() {
 }
 
 #[test]
+fn period_dropdown_stays_next_to_its_label_at_recent() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let h = harness_recent(tmp.path());
+    let project = h.get_by_role_and_label(Role::ComboBox, "Project:").rect();
+    let period = h.get_by_role_and_label(Role::ComboBox, "Period:").rect();
+    assert!((project.center().y - period.center().y).abs() < 2.0, "{project:?} {period:?}");
+    assert!(period.right() <= h.ctx.content_rect().width() / 3.0, "{period:?}");
+}
+
+#[test]
 fn menu_icon_comes_first_in_the_sidebar() {
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
-    let menu = h.get_by_label("☰").rect();
-    let notes = h.get_by_label("Notes").rect();
+    let menu = h.get_by_label("Menu").rect();
+    let notes = h.get_by_role_and_label(Role::ComboBox, "View").rect();
     assert!(menu.right() <= notes.left(), "{menu:?} {notes:?}");
+    // The dropdown fills the row but stays inside the panel, a third of the window at most.
+    assert!(notes.right() <= h.ctx.content_rect().width() / 3.0, "{notes:?}");
     assert!((menu.center().y - notes.center().y).abs() < 2.0);
 }
 
@@ -2778,11 +2817,11 @@ fn outline_toggle_hides_and_shows_the_panel() {
 
 #[test]
 fn editor_toolbar_fits_one_line() {
-    use super::editor::{COPY, FIND, METADATA, OUTLINE, PASTE, PREVIEW, RUN, SAVE, TEXT};
+    use super::editor::{FIND, METADATA, OUTLINE, PREVIEW, RUN, SAVE, TEXT};
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
     let row = h.get_by_label(SAVE).rect().center().y;
-    for icon in [PREVIEW, COPY, PASTE, FIND, RUN, OUTLINE, TEXT, METADATA] {
+    for icon in [PREVIEW, FIND, RUN, OUTLINE, TEXT, METADATA] {
         let y = h.get_by_label(icon).rect().center().y;
         assert!((y - row).abs() < 2.0, "{icon} at {y}, row at {row}");
     }
@@ -2821,7 +2860,7 @@ fn settle(h: &mut Harness<'_, SyspadApp>, done: impl Fn(&SyspadApp) -> bool) {
 }
 
 fn menu_sync(h: &mut Harness<'_, SyspadApp>) {
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("Sync with git…").click();
     // The sync window shows a spinner while git runs.
@@ -3231,7 +3270,7 @@ fn template_changes_are_committed() {
     let r = repo();
     with_upstream(&r);
     let mut h = sync_harness(&r);
-    h.get_by_label("Templates").click();
+    pick_view(&mut h, "Templates");
     h.run();
     h.get_by_label("New template").click();
     h.run();
@@ -3256,7 +3295,7 @@ fn import_is_committed() {
     let file = r.tmp.path().join("report.txt");
     fs::write(&file, "load average").unwrap();
     fake_picker(h.state_mut(), Some(vec![file]));
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("Import files…").click();
     h.run();
@@ -3505,7 +3544,7 @@ fn keep_local_rename_is_committed_later() {
 // Settings window.
 
 fn open_settings(h: &mut Harness<'_, SyspadApp>) {
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("Settings…").click();
     h.run();
@@ -3516,7 +3555,7 @@ fn settings_window_saves_a_change_at_once() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     open_settings(&mut h);
-    h.get_by_label_contains(".syspad.conf, for this notes folder only.");
+    h.get_by_label("This notes folder");
     h.get_by_label("Show the headings of the note at the right").click();
     h.run();
     assert!(!h.state().settings.outline);
@@ -3608,7 +3647,7 @@ fn f1_opens_the_guide() {
 fn help_from_the_menu_and_f1() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("☰").click();
+    h.get_by_label("Menu").click();
     h.run();
     h.get_by_label("Help…").click();
     h.run();
@@ -3817,7 +3856,7 @@ fn attach(dir: &Path, name: &str, bytes: &[u8]) {
 }
 
 fn attachments_view(h: &mut Harness<'_, SyspadApp>) {
-    h.get_by_label("Attachments").click();
+    pick_view(h, "Attachments");
     h.run();
 }
 
@@ -3870,7 +3909,7 @@ fn attachments_view_empty_states() {
     attachments_view(&mut h);
     h.get_by_label("No attachments");
     attach(tmp.path(), "a.txt", b"x");
-    h.get_by_label("Attachments").click();
+    pick_view(&mut h, "Attachments");
     h.run();
     type_text(&mut h, "zzz");
     h.get_by_label("No attachment matches");
@@ -3993,7 +4032,7 @@ fn image_names(h: &Harness<'_, SyspadApp>) -> Vec<String> {
 }
 
 fn images_view(h: &mut Harness<'_, SyspadApp>) {
-    h.get_by_label("Images").click();
+    pick_view(h, "Images");
     h.run();
 }
 
@@ -4207,23 +4246,33 @@ fn preview_image_link_opens_attachment() {
 }
 
 #[test]
-fn view_tabs_fit_on_one_row() {
+fn view_dropdown_shows_the_current_view() {
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
-    let top = |label: &str| h.get_by_label(label).rect().top();
-    for view in ["Bookmarks", "Templates", "Attachments", "Images"] {
-        assert_eq!(top(view), top("Notes"), "{view}");
+    let view = h.get_by_role_and_label(Role::ComboBox, "View");
+    assert!(view.value().is_some_and(|v| v.contains("Notes")), "{:?}", view.value());
+}
+
+#[test]
+fn view_dropdown_lists_views_with_their_keys() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_role_and_label(Role::ComboBox, "View").click();
+    h.run();
+    for (n, name) in ["Notes", "Bookmarks", "Templates", "Attachments", "Images"].into_iter().enumerate() {
+        h.get_by_label(name);
+        h.get_by_label(&format!("Ctrl+{}", n + 1));
     }
 }
 
 #[test]
-fn view_buttons_show_their_name_on_hover() {
+fn view_dropdown_switches_the_view() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    h.get_by_label("Images").hover();
-    h.run();
-    h.run();
-    assert!(h.query_all_by_label("Images").count() >= 2, "no tooltip");
+    pick_view(&mut h, "Templates");
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Templates);
+    let view = h.get_by_role_and_label(Role::ComboBox, "View");
+    assert!(view.value().is_some_and(|v| v.contains("Templates")), "{:?}", view.value());
 }
 
 #[test]
@@ -4234,7 +4283,7 @@ fn images_view_lists_images_and_copies_their_link() {
     h.get_by_label("No images");
     attach(tmp.path(), "error.png", b"png");
     attach(tmp.path(), "nginx.conf", b"conf");
-    h.get_by_label("Images").click();
+    pick_view(&mut h, "Images");
     h.run();
     assert_eq!(image_names(&h), ["error.png"]);
     assert!(h.query_by_label("nginx.conf").is_none());
@@ -4353,4 +4402,1065 @@ fn attachment_names_line_up_after_the_icons() {
     let left = |label: &str| h.get_by_label(label).rect().left();
     assert_eq!(left("a.txt"), left("a much longer name.txt"));
     assert!(left("a.txt") - h.get_all_by_label("🗑").next().unwrap().rect().right() < 16.0);
+}
+
+#[test]
+fn enter_continues_list_in_editor() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "- a");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    type_text(&mut h, "b");
+    assert_eq!(h.state().session.text, "- a\n- b");
+}
+
+#[test]
+fn enter_on_plain_line_adds_newline() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "a");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    type_text(&mut h, "b");
+    assert_eq!(h.state().session.text, "a\nb");
+}
+
+#[test]
+fn tab_indents_list_item() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "- item");
+    press(&mut h, Modifiers::NONE, Key::Tab);
+    assert_eq!(h.state().session.text, "  - item");
+    press(&mut h, Modifiers::SHIFT, Key::Tab);
+    assert_eq!(h.state().session.text, "- item");
+}
+
+#[test]
+fn tab_indents_selected_lines_and_keeps_them() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "a\nb");
+    press(&mut h, Modifiers::SHIFT, Key::ArrowUp);
+    press(&mut h, Modifiers::NONE, Key::Tab);
+    assert_eq!(h.state().session.text, "  a\n  b");
+    press(&mut h, Modifiers::NONE, Key::Tab);
+    assert_eq!(h.state().session.text, "    a\n    b");
+}
+
+#[test]
+fn ctrl_t_inserts_timeline_line() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "alert");
+    press(&mut h, Modifiers::COMMAND, Key::T);
+    type_text(&mut h, "paged");
+    let text = h.state().session.text.clone();
+    let (first, entry) = text.split_once('\n').unwrap();
+    assert_eq!(first, "alert");
+    let b = entry.as_bytes();
+    assert!(entry.starts_with("- ") && entry.ends_with(" paged") && entry.len() == 13, "{entry}");
+    assert!(b[2].is_ascii_digit() && b[3].is_ascii_digit() && b[4] == b':' && b[5].is_ascii_digit() && b[6].is_ascii_digit());
+}
+
+#[test]
+fn ctrl_t_does_nothing_in_preview() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "alert");
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    press(&mut h, Modifiers::COMMAND, Key::T);
+    assert_eq!(h.state().session.text, "alert");
+}
+
+#[test]
+fn ctrl_shift_v_pastes_code_block() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "ab");
+    press(&mut h, Modifiers::NONE, Key::ArrowLeft);
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::V);
+    // The paste button test covers the paste request itself.
+    assert!(h.state().paste_code);
+    h.event(Event::Paste("\u{1b}[1mx\u{1b}[0m\n".into()));
+    h.run();
+    assert_eq!(h.state().session.text, "a\n```\nx\n```\nb");
+}
+
+#[test]
+fn typing_after_code_paste_request_keeps_plain_paste() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::V);
+    type_text(&mut h, "a");
+    h.event(Event::Paste("x".into()));
+    h.run();
+    assert_eq!(h.state().session.text, "ax");
+}
+
+#[test]
+fn alt_down_moves_line() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "a\nb");
+    press(&mut h, Modifiers::NONE, Key::ArrowUp);
+    press(&mut h, Modifiers::ALT, Key::ArrowDown);
+    assert_eq!(h.state().session.text, "b\na");
+    press(&mut h, Modifiers::ALT, Key::ArrowUp);
+    assert_eq!(h.state().session.text, "a\nb");
+}
+
+#[test]
+fn line_keys_duplicate_and_delete() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "a\nb");
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::D);
+    assert_eq!(h.state().session.text, "a\nb\nb");
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::K);
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::K);
+    assert_eq!(h.state().session.text, "a");
+}
+
+#[test]
+fn lines_menu_sorts_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "web02\nweb01");
+    let at = h.get_by_role(Role::MultilineTextInput).rect().center();
+    right_click(&mut h, at);
+    h.get_by_label("Lines").hover();
+    h.run();
+    click_step(&mut h, "Sort");
+    assert_eq!(h.state().session.text, "web01\nweb02");
+}
+
+fn draft_texts(h: &Harness<'_, SyspadApp>) -> Vec<String> {
+    let dir = h.state().draft.as_ref().unwrap().dir().to_path_buf();
+    crate::drafts::list(&dir).into_iter().map(|(_, d)| d.text).collect()
+}
+
+/// Writes the draft now, whatever the clock of the frames says.
+fn write_draft(h: &mut Harness<'_, SyspadApp>) {
+    h.state_mut().draft_tick(1000.0);
+    h.state_mut().draft_tick(2000.0);
+    assert!(!draft_texts(h).is_empty());
+}
+
+fn with_drafts(notes: &Path, root: &Path) -> Harness<'static, SyspadApp> {
+    let mut h = harness(notes);
+    h.state_mut().use_drafts(root.to_path_buf());
+    h
+}
+
+#[test]
+fn unsaved_text_gets_a_draft_outside_the_notes_folder() {
+    let (notes, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut h = with_drafts(notes.path(), root.path());
+    type_text(&mut h, "disk full");
+    write_draft(&mut h);
+    assert_eq!(draft_texts(&h), ["disk full"]);
+    assert!(names(notes.path()).is_empty());
+}
+
+#[test]
+fn saving_deletes_the_draft() {
+    let (notes, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut h = with_drafts(notes.path(), root.path());
+    type_text(&mut h, "x");
+    write_draft(&mut h);
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert!(draft_texts(&h).is_empty());
+}
+
+#[test]
+fn discarding_deletes_the_draft() {
+    let (notes, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut h = with_drafts(notes.path(), root.path());
+    type_text(&mut h, "x");
+    write_draft(&mut h);
+    press(&mut h, Modifiers::COMMAND, Key::N);
+    h.get_by_label("Discard").click();
+    h.run();
+    assert!(draft_texts(&h).is_empty());
+    assert!(names(notes.path()).is_empty());
+}
+
+/// Leaves a draft in `root` as a crashed run of syspad on `notes` would.
+fn leave_draft(notes: &Path, root: &Path, note: Option<&str>, project: &str, text: &str, minute: u32) {
+    let dir = root.join(crate::drafts::folder_id(notes));
+    fs::create_dir_all(&dir).unwrap();
+    let time = chrono::NaiveDate::from_ymd_opt(2026, 12, 15).unwrap().and_hms_opt(10, minute, 0).unwrap();
+    let draft = crate::drafts::Draft { note: note.map(String::from), project: project.into(), time, text: text.into() };
+    fs::write(dir.join(format!("{minute}-1.draft")), draft.to_text()).unwrap();
+}
+
+fn left_drafts(notes: &Path, root: &Path) -> Vec<String> {
+    crate::drafts::list(&root.join(crate::drafts::folder_id(notes))).into_iter().map(|(_, d)| d.text).collect()
+}
+
+#[test]
+fn start_lists_drafts_left_by_a_crash() {
+    let (notes, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    leave_draft(notes.path(), root.path(), None, "infra", "a", 1);
+    leave_draft(notes.path(), root.path(), Some("20261215_090000-db.md"), "db", "b", 2);
+    let mut h = with_drafts(notes.path(), root.path());
+    h.run();
+    h.get_by_label("Unsaved text found");
+    h.get_by_label_contains("New note · infra · 2026-12-15 10:01");
+    h.get_by_label_contains("20261215_090000-db.md · db · 2026-12-15 10:02");
+}
+
+#[test]
+fn restore_puts_the_draft_in_its_note() {
+    let (notes, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let name = "20261215_090000-infra.md";
+    fs::write(notes.path().join(name), "old").unwrap();
+    leave_draft(notes.path(), root.path(), Some(name), "infra", "old and new", 1);
+    let mut h = with_drafts(notes.path(), root.path());
+    h.run();
+    h.get_by_label("Restore").click();
+    h.run();
+    assert_eq!(h.state().session.text, "old and new");
+    assert!(h.state().session.is_dirty());
+    assert!(left_drafts(notes.path(), root.path()).is_empty());
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert_eq!(fs::read_to_string(notes.path().join(name)).unwrap(), "old and new");
+}
+
+#[test]
+fn restore_of_a_gone_note_makes_a_new_note() {
+    let (notes, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    leave_draft(notes.path(), root.path(), Some("20261215_090000-infra.md"), "infra", "text", 1);
+    let mut h = with_drafts(notes.path(), root.path());
+    h.run();
+    h.get_by_label("Restore").click();
+    h.run();
+    assert_eq!(h.state().session.text, "text");
+    assert!(h.state().session.meta.is_none());
+    assert_eq!(h.state().picker.input, "infra");
+}
+
+#[test]
+fn discard_deletes_a_left_draft() {
+    let (notes, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    leave_draft(notes.path(), root.path(), None, "infra", "a", 1);
+    let mut h = with_drafts(notes.path(), root.path());
+    h.run();
+    h.get_by_label("Discard").click();
+    h.run();
+    assert!(left_drafts(notes.path(), root.path()).is_empty());
+    assert_eq!(h.state().session.text, "");
+    assert!(h.query_by_label("Unsaved text found").is_none());
+}
+
+#[test]
+fn discard_all_and_later() {
+    let (notes, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    leave_draft(notes.path(), root.path(), None, "infra", "a", 1);
+    leave_draft(notes.path(), root.path(), None, "db", "b", 2);
+    let mut h = with_drafts(notes.path(), root.path());
+    h.run();
+    h.get_by_label("Later").click();
+    h.run();
+    assert!(h.query_by_label("Unsaved text found").is_none());
+    assert_eq!(left_drafts(notes.path(), root.path()).len(), 2);
+    let mut h = with_drafts(notes.path(), root.path());
+    h.run();
+    h.get_by_label("Discard all").click();
+    h.run();
+    assert!(left_drafts(notes.path(), root.path()).is_empty());
+}
+
+fn look(dark: bool) -> super::editor::Look {
+    let mut style = eframe::egui::Style { visuals: super::theme::visuals(dark), ..Default::default() };
+    crate::fonts::editor_style(&mut style, 12.0);
+    super::editor::Look::of(&style)
+}
+
+#[test]
+fn highlight_job_keeps_the_text() {
+    let text = "---\nCategory: Note\n---\n# T\nrun `ls` see https://x.org **b** [REDACTED]\n```\ncode\n```\n";
+    let job = super::editor::highlight_job(text, &look(true));
+    assert_eq!(job.text, text);
+    let mut at = 0;
+    for s in &job.sections {
+        assert_eq!(s.byte_range.start.0, at);
+        at = s.byte_range.end.0;
+    }
+    assert_eq!(at, text.len());
+}
+
+#[test]
+fn highlight_colours_follow_the_theme() {
+    let (dark, light) = (look(true), look(false));
+    assert_ne!(dark.code_bg, light.code_bg);
+    assert_ne!(dark.link, light.link);
+    let job = super::editor::highlight_job("# T\nx", &dark);
+    assert_eq!(job.sections[0].format.color, dark.strong);
+    assert_eq!(job.sections[1].format.color, dark.text);
+}
+
+#[test]
+fn typing_in_highlighted_text_keeps_the_cursor() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "# a `b` c");
+    press(&mut h, Modifiers::NONE, Key::ArrowLeft);
+    press(&mut h, Modifiers::NONE, Key::ArrowLeft);
+    press(&mut h, Modifiers::NONE, Key::ArrowLeft);
+    type_text(&mut h, "X");
+    assert_eq!(h.state().session.text, "# a `bX` c");
+}
+
+#[test]
+fn status_bar_shows_the_cursor_position() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "ab\ncd");
+    press(&mut h, Modifiers::NONE, Key::ArrowLeft);
+    h.get_by_label("Ln 2, Col 2");
+}
+
+#[test]
+fn line_numbers_check_box_moves_the_text_and_is_saved() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "a\nb");
+    let left = h.get_by_role(Role::MultilineTextInput).rect().left();
+    h.get_by_label(super::editor::TEXT).click();
+    h.run();
+    h.get_by_label("Line numbers").click();
+    h.run();
+    assert!(h.state().settings.line_numbers);
+    let saved = fs::read_to_string(crate::settings::path(tmp.path())).unwrap();
+    assert!(saved.contains("line_numbers = true"));
+    assert!(h.get_by_role(Role::MultilineTextInput).rect().left() > left);
+}
+
+fn numbered_note(h: &mut Harness<'_, SyspadApp>, lines: usize) {
+    let text: Vec<String> = (1..=lines).map(|n| format!("line {n}")).collect();
+    type_text(h, &text.join("\n"));
+}
+
+#[test]
+fn ctrl_j_goes_to_a_line() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    numbered_note(&mut h, 500);
+    press(&mut h, Modifiers::COMMAND, Key::J);
+    type_text(&mut h, "412");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(h.query_by_label("Go to line").is_none());
+    h.get_by_label("Ln 412, Col 1");
+    assert_eq!(h.state().session.text.lines().count(), 500);
+}
+
+#[test]
+fn bad_line_keeps_the_box_open() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    numbered_note(&mut h, 10);
+    press(&mut h, Modifiers::COMMAND, Key::J);
+    type_text(&mut h, "11");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.get_by_label("Go to line");
+    h.get_by_label("Line 1 to 10");
+}
+
+#[test]
+fn esc_closes_go_to_line_without_moving() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    numbered_note(&mut h, 10);
+    press(&mut h, Modifiers::COMMAND, Key::J);
+    type_text(&mut h, "3");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.query_by_label("Go to line").is_none());
+    h.get_by_label("Ln 10, Col 8");
+}
+
+#[test]
+fn ctrl_j_in_preview_goes_back_to_the_editor() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    numbered_note(&mut h, 5);
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    press(&mut h, Modifiers::COMMAND, Key::J);
+    assert!(!h.state().preview);
+    type_text(&mut h, "2:3");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.get_by_label("Ln 2, Col 3");
+}
+
+fn palette(h: &mut Harness<'_, SyspadApp>, query: &str) {
+    press(h, Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    type_text(h, query);
+}
+
+#[test]
+fn palette_lists_actions_with_their_keys() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    palette(&mut h, "");
+    h.get_by_label("Command palette");
+    h.get_by_label("Redact secrets");
+    h.get_by_label("Ctrl+S");
+}
+
+#[test]
+fn ctrl_p_still_toggles_the_preview() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    assert!(h.state().preview);
+    assert!(h.query_by_label("Command palette").is_none());
+}
+
+#[test]
+fn palette_runs_the_best_match() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "user=bob password=hunter2");
+    palette(&mut h, "rdsc");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(h.state().session.text.contains("[REDACTED]"));
+    assert!(h.query_by_label("Command palette").is_none());
+}
+
+#[test]
+fn palette_save_saves() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "df -h");
+    palette(&mut h, "save");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(names(tmp.path()).iter().filter(|n| n.ends_with(".md")).count(), 1);
+}
+
+#[test]
+fn palette_esc_does_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "a");
+    palette(&mut h, "save");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.query_by_label("Command palette").is_none());
+    assert_eq!(h.state().session.text, "a");
+    assert!(names(tmp.path()).iter().all(|n| !n.ends_with(".md")));
+}
+
+#[test]
+fn palette_says_when_nothing_matches() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    palette(&mut h, "zzzz");
+    h.get_by_label("No matching action");
+}
+
+#[test]
+fn palette_keeps_actions_that_cannot_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    palette(&mut h, "paste as code");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.get_by_label("Command palette");
+    assert!(!h.state().paste_code);
+}
+
+#[test]
+fn palette_has_every_editor_menu_item() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "a");
+    let buttons = |h: &Harness<'_, SyspadApp>| -> Vec<String> {
+        use egui_kittest::kittest::NodeT;
+        h.get_all_by_role(Role::Button).filter_map(|n| n.accesskit_node().label()).collect()
+    };
+    let before = buttons(&h);
+    let at = h.get_by_role(Role::MultilineTextInput).rect().center();
+    right_click(&mut h, at);
+    h.get_by_label("Lines").hover();
+    h.run();
+    let names: Vec<&str> = super::palette::Command::ALL.iter().map(|c| c.name()).collect();
+    let menu: Vec<String> = buttons(&h).into_iter().filter(|l| !before.contains(l) && l != "Lines").collect();
+    // Copy, Paste and the rest of the editor menu, and the eight Lines commands.
+    assert!(menu.len() >= 15, "{menu:?}");
+    for label in menu {
+        // A button with a shortcut has it in its label.
+        let label = label.split(" Ctrl+").next().unwrap_or(&label).split(" Alt+").next().unwrap_or(&label).to_string();
+        let lines = format!("Lines: {label}");
+        assert!(names.contains(&label.as_str()) || names.contains(&lines.as_str()), "{label} is not in the palette");
+    }
+}
+
+/// Two notes; "Disk full" changed last.
+fn two_changed_notes(dir: &Path) {
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let backup = dir.join("20261201_090000-db.md");
+    fs::write(&backup, "# Backup plan\n").unwrap();
+    fs::File::options().write(true).open(&backup).unwrap().set_modified(old).unwrap();
+    fs::write(dir.join("20261130_090000-infra.md"), "# Disk full\n").unwrap();
+}
+
+#[test]
+fn quick_open_finds_notes_by_title() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_changed_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::O);
+    h.get_by_label("Quick open");
+    type_text(&mut h, "disk");
+    // Titles show as the sidebar shows them.
+    h.get_by_label("# Disk full · infra");
+    assert!(h.query_by_label("# Backup plan · db").is_none());
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.text, "# Disk full\n");
+    assert!(h.query_by_label("Quick open").is_none());
+}
+
+#[test]
+fn quick_open_lists_the_last_changed_note_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_changed_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::O);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.text, "# Disk full\n");
+}
+
+#[test]
+fn quick_open_goes_to_the_open_tab() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_changed_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::O);
+    type_text(&mut h, "disk");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    press(&mut h, Modifiers::COMMAND, Key::O);
+    type_text(&mut h, "backup");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().tabs.len(), 2);
+    press(&mut h, Modifiers::COMMAND, Key::O);
+    type_text(&mut h, "disk");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().tabs.len(), 2);
+    assert_eq!(h.state().active, 0);
+}
+
+#[test]
+fn quick_open_says_when_nothing_matches() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_changed_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::O);
+    type_text(&mut h, "zzzz");
+    h.get_by_label("No matching note");
+}
+
+#[test]
+fn ctrl_number_switches_the_view() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::Num3);
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Templates);
+    press(&mut h, Modifiers::COMMAND, Key::Num5);
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Images);
+    press(&mut h, Modifiers::COMMAND, Key::Num1);
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Notes);
+}
+
+#[test]
+fn ctrl_number_waits_while_a_dialog_is_open() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().show_about = true;
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::Num2);
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Notes);
+}
+
+#[test]
+fn palette_switches_the_view() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    type_text(&mut h, "view book");
+    h.get_by_label("Ctrl+2");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Bookmarks);
+}
+
+/// Two notes in the Recent period of 2026-12-15, three older ones; only one old note holds "nginx".
+fn recent_and_older(dir: &Path) {
+    fs::write(dir.join("20261201_090000-infra.md"), "Disk full").unwrap();
+    fs::write(dir.join("20261104_090000-infra.md"), "Kernel update").unwrap();
+    fs::write(dir.join("20261031_090000-web.md"), "Reload nginx").unwrap();
+    fs::write(dir.join("20260915_090000-db.md"), "Backup plan").unwrap();
+    fs::write(dir.join("20250101_090000-db.md"), "Old year").unwrap();
+}
+
+#[test]
+fn recent_is_the_default_period() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let mut h = Harness::builder().with_size(eframe::egui::vec2(1000.0, 700.0)).build_eframe(move |_| SyspadApp::new(dir));
+    h.run();
+    let today = chrono::Local::now().date_naive();
+    assert_eq!(h.state().sidebar.period, crate::query::Period::recent(today));
+    let period = h.get_by_role_and_label(Role::ComboBox, "Period:");
+    assert!(period.value().is_some_and(|v| v == "Recent"), "{:?}", period.value());
+    assert!(h.query_by_label("<").is_none());
+}
+
+#[test]
+fn recent_hides_older_notes_behind_show_all() {
+    let tmp = tempfile::tempdir().unwrap();
+    recent_and_older(tmp.path());
+    let mut h = harness_recent(tmp.path());
+    h.get_by_label("2 notes");
+    h.get_by_label_contains("3 older notes");
+    assert!(h.query_by_label_contains("Backup plan").is_none());
+    h.get_by_label("Show all").click();
+    h.run();
+    assert_eq!(h.state().sidebar.period, crate::query::Period::All);
+    h.get_by_label("5 notes");
+    assert!(h.query_by_label_contains("older note").is_none());
+}
+
+#[test]
+fn recent_counts_one_older_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_090000-infra.md"), "Disk full").unwrap();
+    fs::write(tmp.path().join("20261031_090000-web.md"), "Reload nginx").unwrap();
+    let h = harness_recent(tmp.path());
+    h.get_by_label_contains("1 older note ");
+}
+
+#[test]
+fn recent_with_nothing_hidden_has_no_older_row() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_090000-infra.md"), "Disk full").unwrap();
+    let h = harness_recent(tmp.path());
+    h.get_by_label("1 note");
+    assert!(h.query_by_label_contains("older note").is_none());
+}
+
+#[test]
+fn recent_counts_only_notes_the_other_filters_show() {
+    let tmp = tempfile::tempdir().unwrap();
+    recent_and_older(tmp.path());
+    let mut h = harness_recent(tmp.path());
+    h.state_mut().sidebar.project = Some("db".into());
+    h.run();
+    h.get_by_label_contains("2 older notes");
+}
+
+#[test]
+fn search_looks_past_the_recent_period() {
+    let tmp = tempfile::tempdir().unwrap();
+    recent_and_older(tmp.path());
+    let mut h = harness_recent(tmp.path());
+    h.state_mut().sidebar.query = "nginx".into();
+    h.run();
+    h.get_by_label_contains("Reload nginx");
+    assert!(h.query_by_label_contains("older note").is_none());
+}
+
+#[test]
+fn search_keeps_a_month_period() {
+    let tmp = tempfile::tempdir().unwrap();
+    recent_and_older(tmp.path());
+    let mut h = harness(tmp.path());
+    h.state_mut().sidebar.period = crate::query::Period::Month(2026, 12);
+    h.state_mut().sidebar.query = "nginx".into();
+    h.run();
+    assert!(h.query_by_label_contains("Reload nginx").is_none());
+}
+
+#[test]
+fn older_row_stays_in_sight_under_a_long_list() {
+    let tmp = tempfile::tempdir().unwrap();
+    for n in 0..60 {
+        fs::write(tmp.path().join(format!("202612{:02}_{:02}0000-infra.md", n % 28 + 1, n % 24)), format!("Note {n}")).unwrap();
+    }
+    fs::write(tmp.path().join("20261031_090000-web.md"), "Reload nginx").unwrap();
+    let h = harness_recent(tmp.path());
+    let show_all = h.get_by_label("Show all").rect();
+    assert!(show_all.bottom() <= h.ctx.content_rect().bottom(), "{show_all:?}");
+}
+
+#[test]
+fn top_bar_buttons_show_icon_and_word_in_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    use super::editor::{FIND, METADATA, OUTLINE, PREVIEW, RUN, SAVE};
+    let at = |name: &str| h.get_by_label(name).rect();
+    let (save, preview, find, run) = (at(SAVE), at(PREVIEW), at(FIND), at(RUN));
+    assert!(save.right() < preview.left() && preview.right() < find.left() && find.right() < run.left());
+    let (metadata, outline, text) = (at(METADATA), at(OUTLINE), at(super::editor::TEXT));
+    assert!(run.right() < metadata.left() && metadata.right() < outline.left() && outline.right() < text.left());
+    // A word next to the icon makes a button clearly wider than high.
+    for (name, rect) in [(SAVE, save), (PREVIEW, preview), (FIND, find), (RUN, run), (METADATA, metadata), (OUTLINE, outline)] {
+        assert!(rect.width() > 2.0 * rect.height(), "{name} {rect:?}");
+        assert!((rect.center().y - save.center().y).abs() < 2.0, "{name} not on the row");
+    }
+}
+
+#[test]
+fn preview_button_shows_its_state() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    use egui_kittest::kittest::NodeT;
+    use eframe::egui::accesskit::Toggled;
+    let toggled = |h: &Harness<'_, SyspadApp>| h.get_by_label(super::editor::PREVIEW).accesskit_node().toggled();
+    assert_eq!(toggled(&h), Some(Toggled::False));
+    h.get_by_label(super::editor::PREVIEW).click();
+    h.run();
+    assert!(h.state().preview);
+    assert_eq!(toggled(&h), Some(Toggled::True));
+}
+
+#[test]
+fn top_bar_has_no_copy_paste_or_project_label() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    assert!(h.query_by_label("Copy").is_none());
+    assert!(h.query_by_label("Paste").is_none());
+    // The Project filter of the left panel keeps its label; the top bar has none.
+    assert_eq!(h.query_all_by_label("Project:").count(), 1);
+}
+
+
+
+#[test]
+fn task_count_is_in_the_status_bar_and_the_top_bar_keeps_its_row() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "- [x] one\n- [ ] two\n");
+    let count = h.get_by_label("1/2 done").rect();
+    let status = h.get_by_label_contains("Ln ").rect();
+    assert!((count.center().y - status.center().y).abs() < 2.0, "{count:?} {status:?}");
+    let (save, run) = (h.get_by_label(super::editor::SAVE).rect(), h.get_by_label(super::editor::RUN).rect());
+    assert!((run.center().y - save.center().y).abs() < 2.0, "Run wrapped: {run:?}");
+}
+
+#[test]
+fn narrow_window_hides_the_top_bar_words() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    use super::editor::{FIND, METADATA, OUTLINE, PREVIEW, RUN, SAVE};
+    let names = [SAVE, PREVIEW, FIND, RUN, METADATA, OUTLINE];
+    // Too narrow for the words, wide enough for the icons.
+    h.set_size(eframe::egui::vec2(800.0, 700.0));
+    h.run();
+    let save = h.get_by_label(SAVE).rect();
+    for name in names {
+        let rect = h.get_by_label(name).rect();
+        assert!((rect.center().y - save.center().y).abs() < 2.0, "{name} wrapped: {rect:?}");
+        // Only the icon is left.
+        assert!(rect.width() < 1.5 * rect.height(), "{name} still has its word: {rect:?}");
+    }
+    h.set_size(eframe::egui::vec2(1000.0, 700.0));
+    h.run();
+    for name in names {
+        let rect = h.get_by_label(name).rect();
+        assert!(rect.width() > 2.0 * rect.height(), "{name} has no word again: {rect:?}");
+    }
+}
+
+#[test]
+fn both_themes_use_syspad_colours() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let panel = |h: &Harness<'_, SyspadApp>| h.ctx.global_style().visuals.panel_fill;
+    h.ctx.set_theme(eframe::egui::Theme::Light);
+    h.run();
+    assert_eq!(panel(&h), eframe::egui::Color32::from_rgb(0xf3, 0xf3, 0xf3));
+    h.ctx.set_theme(eframe::egui::Theme::Dark);
+    h.run();
+    assert_eq!(panel(&h), eframe::egui::Color32::from_rgb(0x20, 0x21, 0x24));
+}
+
+#[test]
+fn settings_window_turns_line_numbers_on() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    open_settings(&mut h);
+    h.get_by_label("Number the lines at the left of the editor").click();
+    h.run();
+    assert!(h.state().settings.line_numbers);
+    assert!(conf(tmp.path()).contains("line_numbers = true"));
+}
+
+/// syspad with the folder choice and the look in `bin/syspad.conf`, as the real program.
+fn harness_machine(tmp: &Path) -> (Harness<'static, SyspadApp>, crate::folder::FolderConfig) {
+    let folders = crate::folder::FolderConfig::portable(tmp.join("bin"), None);
+    let (notes, f) = (tmp.join("notes"), folders.clone());
+    fs::create_dir_all(&notes).unwrap();
+    let mut h = Harness::builder().with_size(eframe::egui::vec2(1000.0, 700.0)).build_eframe(move |_| SyspadApp::with_folders(notes, f));
+    h.run();
+    (h, folders)
+}
+
+#[test]
+fn look_is_kept_for_this_computer() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, folders) = harness_machine(tmp.path());
+    open_settings(&mut h);
+    h.get_by_label("This computer");
+    h.get_by_label("This notes folder");
+    h.get_by_label_contains("bin/syspad.conf");
+    h.get_by_label("Dark").click();
+    h.get_by_label("Number the lines at the left of the editor").click();
+    h.run();
+    let machine = folders.text().unwrap();
+    assert!(machine.contains("theme = dark\n") && machine.contains("line_numbers = true\n"));
+    let folder = conf(&tmp.path().join("notes"));
+    assert!(!folder.contains("theme") && !folder.contains("line_numbers"));
+    assert!(folder.contains("git_sync_interval = 5"));
+}
+
+#[test]
+fn look_of_the_folder_moves_to_this_computer_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notes = tmp.path().join("notes");
+    fs::create_dir_all(&notes).unwrap();
+    fs::write(crate::settings::path(&notes), "theme = dark\nfont_size = 17\ngit_sync_interval = 15\n").unwrap();
+    fs::create_dir_all(tmp.path().join("bin")).unwrap();
+    fs::write(tmp.path().join("bin/syspad.conf"), format!("notes = {}\n", notes.display())).unwrap();
+    let (h, folders) = harness_machine(tmp.path());
+    let s = &h.state().settings;
+    assert_eq!((s.theme, s.font_size, s.git_sync_interval), (crate::settings::Theme::Dark, 17.0, 15));
+    let machine = folders.text().unwrap();
+    assert!(machine.contains("theme = dark\n") && machine.contains("font_size = 17\n"));
+    assert_eq!(folders.load(), Some(notes.clone()));
+    let folder = conf(&notes);
+    assert!(!folder.contains("theme") && !folder.contains("font_size"));
+    assert!(folder.contains("git_sync_interval = 15"));
+    // From now on the machine wins over an old line in a folder.
+    fs::write(crate::settings::path(&notes), "theme = light\n").unwrap();
+    drop(h);
+    let (h, _) = harness_machine(tmp.path());
+    assert_eq!(h.state().settings.theme, crate::settings::Theme::Dark);
+}
+
+#[test]
+fn another_folder_keeps_the_look_and_brings_its_sync_timing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, folders) = harness_machine(tmp.path());
+    h.state_mut().change_font_size(4.0);
+    let other = tmp.path().join("other");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(crate::settings::path(&other), "font_size = 30\ngit_sync_interval = 15\n").unwrap();
+    h.state_mut().use_folder(other.clone());
+    h.run();
+    let s = &h.state().settings;
+    assert_eq!((s.font_size, s.git_sync_interval), (crate::settings::DEFAULT_SIZE + 4.0, 15));
+    assert_eq!(folders.load(), Some(other));
+    assert!(folders.text().unwrap().contains(&format!("font_size = {}\n", crate::settings::DEFAULT_SIZE + 4.0)));
+}
+
+#[test]
+fn the_folder_in_use_starts_the_repository_list() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, folders) = harness_machine(tmp.path());
+    let notes = tmp.path().join("notes");
+    assert_eq!(folders.repos(), vec![crate::repos::Repo { name: "notes".into(), dir: notes.clone(), url: None }]);
+    assert!(folders.text().unwrap().contains(&format!("repository = notes | {}\n", notes.display())));
+    // Another folder is added once, with a name of its own.
+    let other = tmp.path().join("more/notes");
+    fs::create_dir_all(&other).unwrap();
+    h.state_mut().use_folder(other.clone());
+    h.state_mut().use_folder(notes.clone());
+    h.state_mut().use_folder(other.clone());
+    let names: Vec<String> = folders.repos().into_iter().map(|r| r.name).collect();
+    assert_eq!(names, ["notes", "notes 2"]);
+    assert_eq!(h.state().repos.len(), 2);
+    assert_eq!(folders.load(), Some(other));
+}
+
+#[test]
+fn a_git_folder_keeps_its_upstream_but_not_a_password() {
+    let r = repo();
+    let server = with_upstream(&r);
+    let (mut h, folders) = harness_machine(&r.tmp.path().join("machine"));
+    h.state_mut().git_options = r.options();
+    h.state_mut().use_folder(r.notes.clone());
+    let added = folders.repos().pop().unwrap();
+    assert_eq!(added.url.as_deref(), server.to_str());
+    assert!(folders.text().unwrap().contains(&format!(" | {}\n", server.display())));
+    // A token in the address stays out of syspad.conf.
+    let infra = r.init("infra");
+    let git = r.git_in(&infra);
+    git.run(&["remote", "add", "origin", "https://user:secret@example.com/infra.git"]).unwrap();
+    git.run(&["commit", "-q", "--allow-empty", "-m", "first"]).unwrap();
+    git.run(&["config", "branch.main.remote", "origin"]).unwrap();
+    git.run(&["config", "branch.main.merge", "refs/heads/main"]).unwrap();
+    h.state_mut().use_folder(infra.clone());
+    let added = folders.repos().pop().unwrap();
+    assert_eq!((added.dir, added.url), (infra, None));
+    assert!(!folders.text().unwrap().contains("secret"));
+    assert_eq!(h.state().status.as_deref(), Some("The remote address of infra holds a user name or password, so it is not kept"));
+}
+
+/// syspad on `notes` with `Work` and a missing `Gone` in the list. Returns the Work folder.
+fn harness_repos(tmp: &Path) -> (Harness<'static, SyspadApp>, crate::folder::FolderConfig, std::path::PathBuf) {
+    let (notes, work) = (tmp.join("notes"), tmp.join("work"));
+    fs::create_dir_all(&work).unwrap();
+    fs::write(work.join("20261203_110000-ccc.md"), "CHARLIE").unwrap();
+    fs::create_dir_all(tmp.join("bin")).unwrap();
+    let list = format!(
+        "notes = {}\nrepository = notes | {}\nrepository = Work | {}\nrepository = Gone | {}\n",
+        notes.display(),
+        notes.display(),
+        work.display(),
+        tmp.join("gone").display()
+    );
+    fs::write(tmp.join("bin/syspad.conf"), list).unwrap();
+    let (mut h, folders) = harness_machine(tmp);
+    h.state_mut().sidebar.period = crate::query::Period::All;
+    h.run();
+    (h, folders, work)
+}
+
+fn open_repos(h: &mut Harness<'_, SyspadApp>) {
+    h.get_by_role_and_label(Role::ComboBox, "Repository").click();
+    h.run();
+}
+
+#[test]
+fn repository_dropdown_switches_after_asking_about_unsaved_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, folders, work) = harness_repos(tmp.path());
+    type_text(&mut h, "df -h");
+    open_repos(&mut h);
+    h.get_by_label("not found");
+    h.get_by_label("Add folder…");
+    h.get_by_label("Work").click();
+    h.run();
+    answer(&mut h, "Save");
+    assert_eq!(h.state().store.dir(), work.as_path());
+    assert_eq!(folders.load(), Some(work));
+    let saved: Vec<String> = names(&tmp.path().join("notes")).into_iter().filter(|n| n.ends_with(".md")).collect();
+    assert_eq!(saved.len(), 1);
+    assert!(read(&tmp.path().join("notes"), &saved[0]).contains("df -h"));
+    assert_eq!(h.state().notes.len(), 1);
+}
+
+#[test]
+fn a_missing_repository_cant_be_picked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, _, _) = harness_repos(tmp.path());
+    open_repos(&mut h);
+    h.get_by_label("Gone").click();
+    h.run();
+    assert_eq!(h.state().store.dir(), tmp.path().join("notes"));
+}
+
+#[test]
+fn ctrl_shift_o_opens_the_repository_dropdown() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, _, _) = harness_repos(tmp.path());
+    assert!(h.query_by_label("Work").is_none());
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::O);
+    h.run();
+    h.get_by_label("Work");
+    // Not quick open.
+    assert!(h.query_by_label("Quick open").is_none());
+}
+
+#[test]
+fn palette_switches_repository() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, _, work) = harness_repos(tmp.path());
+    palette(&mut h, "repository");
+    h.get_by_label("Repository: Gone");
+    h.get_by_label("Repository: notes");
+    type_text(&mut h, " work");
+    assert!(h.query_by_label("Repository: Gone").is_none());
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.run();
+    assert_eq!(h.state().store.dir(), work.as_path());
+}
+
+#[test]
+fn add_folder_opens_the_folder_dialog() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, _, _) = harness_repos(tmp.path());
+    open_repos(&mut h);
+    h.get_by_label("Add folder…").click();
+    h.run();
+    h.get_by_label("Use this folder");
+}
+
+#[test]
+fn no_repository_dropdown_without_syspad_conf() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    assert!(h.query_by_role_and_label(Role::ComboBox, "Repository").is_none());
+}
+
+
+fn manage_repos(h: &mut Harness<'_, SyspadApp>) {
+    open_repos(h);
+    h.get_by_label("Manage repositories…").click();
+    h.run();
+    h.get_by_label("Repositories");
+}
+
+/// Puts a new name in the name field of a folder.
+fn rename_repo(h: &mut Harness<'_, SyspadApp>, dir: &Path, name: &str) {
+    h.get_by_label(&format!("Name of {}", dir.display())).click();
+    h.run();
+    press(h, Modifiers::COMMAND, Key::A);
+    type_text(h, name);
+}
+
+fn repo_names(folders: &crate::folder::FolderConfig) -> Vec<String> {
+    folders.repos().into_iter().map(|r| r.name).collect()
+}
+
+#[test]
+fn manage_window_renames_moves_and_removes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, folders, work) = harness_repos(tmp.path());
+    manage_repos(&mut h);
+    rename_repo(&mut h, &work, "Infra docs");
+    assert_eq!(repo_names(&folders), ["notes", "Infra docs", "Gone"]);
+    h.get_all_by_label("Move down").next().unwrap().click();
+    h.run();
+    assert_eq!(repo_names(&folders), ["Infra docs", "notes", "Gone"]);
+    h.get_all_by_label("Move up").nth(2).unwrap().click();
+    h.run();
+    assert_eq!(repo_names(&folders), ["Infra docs", "Gone", "notes"]);
+    h.get_all_by_label("Remove").next().unwrap().click();
+    h.run();
+    assert_eq!(repo_names(&folders), ["Gone", "notes"]);
+    // Its files stay.
+    assert!(work.join("20261203_110000-ccc.md").exists());
+    // The folder in use stays in the list.
+    h.get_all_by_label("Remove").nth(1).unwrap().click();
+    h.run();
+    assert_eq!(repo_names(&folders), ["Gone", "notes"]);
+    h.get_by_label("Close").click();
+    h.run();
+    assert!(h.query_by_label("Repositories").is_none());
+    assert_eq!(h.state().store.dir(), tmp.path().join("notes"));
+}
+
+#[test]
+fn a_name_that_cant_be_kept_is_not_saved() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, folders, work) = harness_repos(tmp.path());
+    manage_repos(&mut h);
+    rename_repo(&mut h, &work, "a|b");
+    h.get_by_label("A name can't be empty or hold |");
+    assert_eq!(repo_names(&folders), ["notes", "Work", "Gone"]);
+    rename_repo(&mut h, &work, " ");
+    h.get_by_label("A name can't be empty or hold |");
+    h.get_by_label("Close").click();
+    h.run();
+    assert_eq!(h.state().repos[1].name, "Work");
+    assert_eq!(repo_names(&folders), ["notes", "Work", "Gone"]);
 }

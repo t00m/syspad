@@ -63,9 +63,17 @@ pub fn editor_family(mono: bool) -> egui::FontFamily {
     egui::FontFamily::Name(if mono { EDITOR_MONO } else { EDITOR_PROP }.into())
 }
 
+/// Name of the Phosphor icon font in the font definitions.
+pub const ICONS: &str = "phosphor";
+
 /// egui's fonts plus the editor families, with the user's font first in those.
 pub fn definitions(user: Option<(Vec<u8>, u32)>) -> egui::FontDefinitions {
     let mut defs = egui::FontDefinitions::default();
+    // Icons: second in both families, so they never shadow the text font. The editor families copy them below.
+    egui_phosphor::add_to_fonts(&mut defs, egui_phosphor::Variant::Regular);
+    if let Some(mono) = defs.families.get_mut(&egui::FontFamily::Monospace) {
+        mono.insert(mono.len().min(1), ICONS.into());
+    }
     for (mono, base) in [(false, egui::FontFamily::Proportional), (true, egui::FontFamily::Monospace)] {
         // The built-in fonts stay behind the user's font for icons and missing glyphs.
         let fonts = defs.families.get(&base).cloned().unwrap_or_default();
@@ -98,6 +106,16 @@ mod tests {
 
     fn hack() -> Vec<u8> {
         egui::FontDefinitions::default().font_data["Hack"].font.as_ref().as_ref().to_vec()
+    }
+
+    #[test]
+    fn icons_are_in_every_family() {
+        for user in [None, Some((hack(), 0))] {
+            let defs = definitions(user);
+            for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace, editor_family(false), editor_family(true)] {
+                assert!(defs.families[&family].iter().any(|f| f == ICONS), "{family:?}");
+            }
+        }
     }
 
     #[test]

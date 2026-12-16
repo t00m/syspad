@@ -1,4 +1,4 @@
-//! Which notes folder to use, remembered between sessions.
+//! Which notes folder to use and the look of the window, remembered between sessions.
 
 use std::fs;
 use std::io;
@@ -47,9 +47,24 @@ impl FolderConfig {
         self.base.join("notes")
     }
 
+    /// Drafts of unsaved text, next to the default `notes` folder.
+    pub fn drafts_dir(&self) -> PathBuf {
+        self.base.join("drafts")
+    }
+
+    /// The text of the file read: the first place that has one.
+    pub fn text(&self) -> Option<String> {
+        self.files.iter().find_map(|f| fs::read_to_string(f).ok())
+    }
+
+    /// The file that holds the choices: the one read, or the first place for a new one.
+    pub fn file(&self) -> Option<PathBuf> {
+        self.files.iter().find(|f| f.exists()).or(self.files.first()).cloned()
+    }
+
     /// The remembered folder, or None for the default one.
     pub fn load(&self) -> Option<PathBuf> {
-        let text = self.files.iter().find_map(|f| fs::read_to_string(f).ok())?;
+        let text = self.text()?;
         let value = text.lines().find_map(|l| l.split_once('=').filter(|(k, _)| k.trim() == "notes"))?.1.trim();
         (!value.is_empty()).then(|| self.base.join(value))
     }
@@ -57,7 +72,26 @@ impl FolderConfig {
     /// Remembers a folder, or the default one. Returns the file that holds the choice.
     pub fn save(&self, dir: &Path) -> io::Result<PathBuf> {
         let value = if dir == self.default_dir() { "" } else { text_of(dir)? };
-        let text = format!("notes = {value}\n");
+        self.write_keys(|k| k == "notes", &format!("notes = {value}\n"))
+    }
+
+    /// The list of notes repositories.
+    pub fn repos(&self) -> Vec<crate::repos::Repo> {
+        crate::repos::parse(&self.text().unwrap_or_default(), &self.base)
+    }
+
+    /// Saves the list of notes repositories, keeping the other lines.
+    pub fn save_repos(&self, repos: &[crate::repos::Repo]) -> io::Result<PathBuf> {
+        let lines = crate::repos::lines(repos)?;
+        self.write_keys(|k| k == crate::repos::KEY, &lines)
+    }
+
+    /// Replaces the `key = value` lines whose key is dropped by `lines`, and keeps the others.
+    /// Returns the file written.
+    pub fn write_keys(&self, drop: impl Fn(&str) -> bool, lines: &str) -> io::Result<PathBuf> {
+        let old = self.text().unwrap_or_default();
+        let kept = old.lines().filter(|l| !l.split_once('=').is_some_and(|(k, _)| drop(k.trim())));
+        let text: String = kept.map(|l| format!("{l}\n")).chain([lines.to_string()]).collect();
         let mut result = Err(io::Error::other("there is no place to keep the choice"));
         for file in &self.files {
             let folder = file.parent().map_or(Ok(()), fs::create_dir_all);
@@ -143,6 +177,24 @@ mod tests {
         assert_eq!(c.load(), Some(dir));
         c.save(&c.default_dir()).unwrap();
         assert_eq!(c.load(), None);
+    }
+
+    #[test]
+    fn a_new_folder_keeps_the_other_lines() {
+        let tmp = tempfile::tempdir().unwrap();
+        let c = config(tmp.path());
+        assert_eq!(c.text(), None);
+        assert_eq!(c.file(), Some(tmp.path().join("bin/syspad.conf")));
+        c.write_keys(|_| false, "theme = dark\nnotes = /old\n").unwrap();
+        c.save(Path::new("/srv/notes")).unwrap();
+        let text = c.text().unwrap();
+        assert!(text.contains("theme = dark\n"));
+        assert!(!text.contains("/old"));
+        assert_eq!(c.load(), Some("/srv/notes".into()));
+        c.write_keys(|k| k == "theme", "theme = light\n").unwrap();
+        let text = c.text().unwrap();
+        assert_eq!(text.matches("theme").count(), 1);
+        assert!(text.contains("theme = light\n") && text.contains("notes = /srv/notes\n"));
     }
 
     #[test]

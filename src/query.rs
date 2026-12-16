@@ -78,6 +78,8 @@ pub fn notes_on_day<'a>(notes: &'a [NoteMeta], day: NaiveDate, project: Option<&
 /// A time range for listing a project's notes. Weeks are ISO weeks, Monday first.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Period {
+    /// Notes dated on or after this day: the first of last month, when it was made.
+    Recent(NaiveDate),
     All,
     Year(i32),
     Month(i32, u32),
@@ -86,6 +88,13 @@ pub enum Period {
 }
 
 impl Period {
+    /// This month and last month, counted from `today`.
+    pub fn recent(today: NaiveDate) -> Self {
+        let first = today.with_day(1).unwrap_or(today);
+        let last_month = first.pred_opt().and_then(|d| d.with_day(1)).unwrap_or(first);
+        Period::Recent(last_month)
+    }
+
     pub fn year_of(day: NaiveDate) -> Self {
         Period::Year(day.year())
     }
@@ -101,7 +110,7 @@ impl Period {
     /// First day of the period, or None for All.
     pub fn anchor(&self) -> Option<NaiveDate> {
         match *self {
-            Period::All => None,
+            Period::All | Period::Recent(_) => None,
             Period::Year(y) => NaiveDate::from_ymd_opt(y, 1, 1),
             Period::Month(y, m) => NaiveDate::from_ymd_opt(y, m, 1),
             Period::Week(..) => self.week_start(),
@@ -132,6 +141,7 @@ impl Period {
         let day = ts.date();
         match *self {
             Period::All => true,
+            Period::Recent(since) => day >= since,
             Period::Year(y) => day.year() == y,
             Period::Month(y, m) => day.year() == y && day.month() == m,
             Period::Week(..) => Period::week_of(day) == *self,
@@ -149,7 +159,7 @@ impl Period {
 
     fn step(self, dir: i32) -> Self {
         match self {
-            Period::All => Period::All,
+            Period::All | Period::Recent(_) => self,
             Period::Year(y) => Period::Year(y + dir),
             Period::Month(y, m) => {
                 let total = y * 12 + m as i32 - 1 + dir;
@@ -173,6 +183,7 @@ impl Period {
     pub fn label(&self) -> String {
         match *self {
             Period::All => "All".to_string(),
+            Period::Recent(_) => "Recent".to_string(),
             Period::Year(y) => y.to_string(),
             Period::Month(y, m) => NaiveDate::from_ymd_opt(y, m, 1)
                 .map_or_else(|| format!("{m}/{y}"), |d| d.format("%B %Y").to_string()),
@@ -262,6 +273,30 @@ mod tests {
         let hours = |v: Vec<&NoteMeta>| v.iter().map(|n| n.timestamp.format("%H").to_string()).collect::<Vec<_>>();
         assert_eq!(hours(notes_on_day(&notes, day, None)), ["09", "10", "15"]);
         assert_eq!(hours(notes_on_day(&notes, day, Some("infra"))), ["09", "15"]);
+    }
+
+    #[test]
+    fn recent_starts_on_the_first_of_last_month() {
+        let at = |day: NaiveDate| day.and_hms_opt(9, 0, 0).unwrap();
+        let p = Period::recent(d(2026, 12, 15));
+        assert_eq!(p, Period::Recent(d(2026, 11, 1)));
+        assert!(p.contains(at(d(2026, 11, 1))));
+        assert!(p.contains(at(d(2026, 12, 15))));
+        assert!(!p.contains(at(d(2026, 10, 31))));
+        // A note dated after today is recent too.
+        assert!(p.contains(at(d(2027, 2, 1))));
+        assert_eq!(Period::recent(d(2027, 1, 2)), Period::Recent(d(2026, 12, 1)));
+        assert_eq!(Period::recent(d(2026, 3, 31)), Period::Recent(d(2026, 2, 1)));
+    }
+
+    #[test]
+    fn recent_acts_like_all_for_steps_and_calendar() {
+        let p = Period::recent(d(2026, 12, 15));
+        assert_eq!(p.label(), "Recent");
+        assert_eq!(p.prev(), p);
+        assert_eq!(p.next(), p);
+        assert_eq!(p.anchor(), None);
+        assert_eq!(p.reference_day(), None);
     }
 
     fn d(y: i32, m: u32, day: u32) -> NaiveDate {

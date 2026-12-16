@@ -24,6 +24,8 @@ pub(super) enum Tab {
 
 pub(super) struct SidebarState {
     pub tab: Tab,
+    /// Ctrl+Shift+O asks for the repository dropdown to open on the next frame.
+    pub open_repos: bool,
     pub query: String,
     pub project: Option<String>,
     pub period: Period,
@@ -53,9 +55,10 @@ impl Default for SidebarState {
     fn default() -> Self {
         Self {
             tab: Tab::Notes,
+            open_repos: false,
             query: String::new(),
             project: None,
-            period: Period::All,
+            period: Period::recent(Local::now().date_naive()),
             meta_key: None,
             meta_value: None,
             focus_search: false,
@@ -118,16 +121,19 @@ pub(super) enum RowAction {
 
 const TIME_FORMAT: &str = "%Y-%m-%d %H:%M";
 /// Width of the project filter, so both filters fit one row of the default panel.
-const PROJECT_WIDTH: f32 = 90.0;
+const PROJECT_WIDTH: f32 = 76.0;
 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
-    // Wraps so a narrow panel never grows past its maximum width.
-    ui.horizontal_wrapped(|ui| {
-        // Tight enough for the menu and the five view buttons to fit in one row at the default width.
+    if app.folders.is_some() {
+        repo_picker(app, ui);
+    }
+    // The menu, then the view dropdown in the rest of the row.
+    ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         ui.spacing_mut().button_padding.x = 4.0;
-        ui.menu_button("☰", |ui| {
+        let menu = egui::containers::menu::MenuButton::new(icon_text(ui, egui_phosphor::regular::LIST, ""));
+        let (menu, _) = menu.ui(ui, |ui| {
             for (label, kind) in
                 [("Back up…", files::Kind::Backup), ("Restore…", files::Kind::Restore), ("Notes folder…", files::Kind::Folder)]
             {
@@ -143,7 +149,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             super::import::file_types_item(app, ui);
             super::sync::menu_item(app, ui);
             ui.separator();
-            if ui.button("Settings…").on_hover_text("Text, outline and git sync options of this notes folder").clicked() {
+            if ui.button("Settings…").on_hover_text("The look of syspad on this computer, and git sync of this notes folder").clicked() {
                 app.show_settings = true;
                 ui.close();
             }
@@ -156,24 +162,11 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 app.show_about = true;
                 ui.close();
             }
-        })
-        .response
-        .on_hover_text("Backup, restore, notes folder, import, git sync, settings and help");
-        for (tab, glyph, name) in VIEWS {
-            if view_button(ui, &mut app.sidebar.tab, tab, glyph, name).clicked() {
-                match tab {
-                    Tab::Templates => app.reload_templates(),
-                    Tab::Attachments => {
-                        app.reload_attachments();
-                        app.sidebar.attach_focus = true;
-                    }
-                    Tab::Images => {
-                        app.reload_attachments();
-                        app.sidebar.image_focus = true;
-                    }
-                    Tab::Notes | Tab::Bookmarks => {}
-                }
-            }
+        });
+        menu.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Menu"));
+        menu.on_hover_text("Backup, restore, notes folder, import, git sync, settings and help");
+        if let Some(tab) = view_picker(ui, app.sidebar.tab) {
+            show_view(app, tab);
         }
     });
     ui.separator();
@@ -292,10 +285,37 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     }
     ui.separator();
     let property = s.meta_key.as_deref().zip(s.meta_value.as_deref());
-    let found = s.cache.rows(&app.index, app.index_gen, &s.query, s.project.as_deref(), s.period, property);
-    note_count(ui, found.len());
-    let rows: Vec<_> = found.iter().map(|(m, line)| (m, line.as_str())).collect();
-    note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open)
+    // Recent never limits a search. Without one, the notes it hides are counted, from the same search.
+    let recent = matches!(s.period, Period::Recent(_));
+    let asked = if recent { Period::All } else { s.period };
+    let found = s.cache.rows(&app.index, app.index_gen, &s.query, s.project.as_deref(), asked, property);
+    let limit = recent && s.query.trim().is_empty();
+    let rows: Vec<_> =
+        found.iter().filter(|(m, _)| !limit || s.period.contains(m.timestamp)).map(|(m, line)| (m, line.as_str())).collect();
+    let hidden = found.len() - rows.len();
+    note_count(ui, rows.len());
+    if hidden == 0 {
+        return note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open);
+    }
+    // The list scrolls in what is left above the older row, so the row stays in sight.
+    let spacing = ui.spacing();
+    let reserve = spacing.interact_size.y + 3.0 * spacing.item_spacing.y + 1.0;
+    let size = egui::vec2(ui.available_width(), (ui.available_height() - reserve).max(0.0));
+    let action = ui.allocate_ui(size, |ui| note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open)).inner;
+    if older_row(ui, hidden) {
+        s.period = Period::All;
+    }
+    action
+}
+
+/// Last row of a Recent list: how many notes it hides, and a link to show them. True on a click.
+fn older_row(ui: &mut egui::Ui, hidden: usize) -> bool {
+    ui.separator();
+    ui.horizontal(|ui| {
+        ui.weak(if hidden == 1 { "1 older note ·".to_string() } else { format!("{hidden} older notes ·") });
+        ui.link("Show all").clicked()
+    })
+    .inner
 }
 
 /// Notes whose metadata gives a value to a property: the property, then one of its values.
@@ -349,6 +369,7 @@ fn bookmarks(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
 
 fn period_kind(p: Period) -> &'static str {
     match p {
+        Period::Recent(_) => "Recent",
         Period::All => "All",
         Period::Year(..) => "Year",
         Period::Month(..) => "Month",
@@ -361,7 +382,7 @@ fn period_kind(p: Period) -> &'static str {
 fn period_kind_picker(ui: &mut egui::Ui, period: &mut Period) -> egui::Response {
     let day = period.reference_day().unwrap_or_else(|| Local::now().date_naive());
     let kind = period_kind(*period);
-    let choices = [Period::All, Period::year_of(day), Period::month_of(day), Period::week_of(day), Period::day_of(day)];
+    let choices = [Period::recent(Local::now().date_naive()), Period::All, Period::year_of(day), Period::month_of(day), Period::week_of(day), Period::day_of(day)];
     egui::ComboBox::from_id_salt("period")
         .width(60.0)
         .selected_text(kind)
@@ -378,7 +399,7 @@ fn period_kind_picker(ui: &mut egui::Ui, period: &mut Period) -> egui::Response 
 
 /// Arrows to step to the previous or next period, then its name.
 fn period_stepper(ui: &mut egui::Ui, period: &mut Period) {
-    if *period == Period::All {
+    if matches!(period, Period::All | Period::Recent(_)) {
         return;
     }
     // Arrows first, so a long label wraps instead of widening the panel.
@@ -466,24 +487,154 @@ fn row_text(ui: &egui::Ui, meta: &NoteMeta, text: &str, marked: bool, selected: 
     job
 }
 
-/// A small frameless icon button, to leave room for the row text.
-/// The views of the left panel: icon on the button, name in the tooltip.
-const VIEWS: [(Tab, &str, &str); 5] = [
-    (Tab::Notes, "📝", "Notes"),
-    (Tab::Bookmarks, "🔖", "Bookmarks"),
-    (Tab::Templates, "🗐", "Templates"),
-    (Tab::Attachments, "📎", "Attachments"),
-    (Tab::Images, "🖼", "Images"),
-];
+/// The views of the left panel: icon, name and key.
+pub(super) const VIEWS: [(Tab, &str, &str, egui::Key); 5] = {
+    use egui_phosphor::regular as ph;
+    [
+        (Tab::Notes, ph::NOTE, "Notes", egui::Key::Num1),
+        (Tab::Bookmarks, ph::BOOKMARK_SIMPLE, "Bookmarks", egui::Key::Num2),
+        (Tab::Templates, ph::STACK, "Templates", egui::Key::Num3),
+        (Tab::Attachments, ph::PAPERCLIP, "Attachments", egui::Key::Num4),
+        (Tab::Images, ph::IMAGE, "Images", egui::Key::Num5),
+    ]
+};
 
-/// A view button. Screen readers and tests know it by its name, not its icon.
-fn view_button(ui: &mut egui::Ui, current: &mut Tab, tab: Tab, glyph: &str, name: &str) -> egui::Response {
-    let resp = ui.selectable_value(current, tab, glyph).on_hover_text(name);
-    let selected = *current == tab;
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, name));
-    resp
+/// Icons are this much larger than the text next to them.
+pub(super) const ICON_SCALE: f32 = 1.3;
+
+/// An icon at `ICON_SCALE` times the body size, then a word at the body size.
+pub(super) fn icon_text(ui: &egui::Ui, icon: &str, word: &str) -> egui::text::LayoutJob {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    // Filled in by the widget, so a selected button or a hovered row gets its own text colour.
+    let color = egui::Color32::PLACEHOLDER;
+    let big = egui::FontId::new(font.size * ICON_SCALE, font.family.clone());
+    let mut job = egui::text::LayoutJob::default();
+    job.append(icon, 0.0, egui::TextFormat { valign: egui::Align::Center, ..egui::TextFormat::simple(big, color) });
+    if !word.is_empty() {
+        job.append(word, 4.0, egui::TextFormat { valign: egui::Align::Center, ..egui::TextFormat::simple(font, color) });
+    }
+    job
 }
 
+/// What the repository dropdown asked for.
+enum RepoPick {
+    Switch(usize),
+    Add,
+    Manage,
+}
+
+/// The repository dropdown: the folders of `syspad.conf`, and a way to add one.
+fn repo_picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
+    let current = crate::repos::position(&app.repos, app.store.dir());
+    let name = current.map_or_else(|| crate::repos::name_of(app.store.dir()), |i| app.repos[i].name.clone());
+    // The popup id of a ComboBox is its own id with "popup"; its own id comes from `IdSalt::new(salt)`.
+    if std::mem::take(&mut app.sidebar.open_repos) {
+        egui::Popup::open_id(&ctx, ui.make_persistent_id(egui::IdSalt::new("repository")).with("popup"));
+    }
+    let home = std::env::home_dir();
+    let mut picked = None;
+    let combo = egui::ComboBox::from_id_salt("repository")
+        .width(ui.available_width())
+        .selected_text(icon_text(ui, egui_phosphor::regular::FOLDER, &name))
+        .show_ui(ui, |ui| {
+            for (i, r) in app.repos.iter().enumerate() {
+                let found = r.dir.is_dir();
+                let side = if found { crate::repos::branch(&r.dir) } else { Some("not found".to_string()) };
+                ui.horizontal(|ui| {
+                    let path = crate::repos::short_path(&r.dir, home.as_deref(), 34);
+                    let row = ui.add_enabled(found, egui::Button::selectable(Some(i) == current, repo_row(ui, &r.name, &path, Some(i) == current)));
+                    row.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, found, Some(i) == current, &r.name));
+                    if row.clicked() {
+                        picked = Some(RepoPick::Switch(i));
+                    }
+                    row.on_hover_text(r.dir.display().to_string()).on_disabled_hover_text(r.dir.display().to_string());
+                    if let Some(side) = side {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.weak(side));
+                    }
+                });
+            }
+            ui.separator();
+            if ui.button("Add folder…").on_hover_text("Choose a notes folder and add it to the list").clicked() {
+                picked = Some(RepoPick::Add);
+            }
+            if ui.button("Manage repositories…").on_hover_text("Rename, order or remove repositories").clicked() {
+                picked = Some(RepoPick::Manage);
+            }
+        });
+    combo.response.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Repository");
+        info.current_text_value = Some(name.clone());
+        info
+    });
+    combo.response.on_hover_text("Notes repository (Ctrl+Shift+O)");
+    match picked {
+        Some(RepoPick::Switch(i)) => app.switch_repo(i, &ctx),
+        Some(RepoPick::Add) => app.open_files(files::Kind::Folder),
+        Some(RepoPick::Manage) => super::repos::open(app),
+        None => {}
+    }
+}
+
+/// A row of the repository dropdown: the name, and the folder under it in small faded text. On the
+/// selected row the folder takes the row's text colour, which reads on the accent.
+fn repo_row(ui: &egui::Ui, name: &str, path: &str, selected: bool) -> egui::text::LayoutJob {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let small = egui::TextStyle::Small.resolve(ui.style());
+    let mut job = egui::text::LayoutJob::default();
+    job.append(name, 0.0, egui::TextFormat::simple(font, egui::Color32::PLACEHOLDER));
+    let faded = if selected { egui::Color32::PLACEHOLDER } else { ui.visuals().weak_text_color() };
+    job.append(&format!("\n{path}"), 0.0, egui::TextFormat::simple(small, faded));
+    job
+}
+
+/// The view dropdown. Returns the view picked this frame.
+fn view_picker(ui: &mut egui::Ui, current: Tab) -> Option<Tab> {
+    let (_, icon, name, _) = VIEWS.iter().find(|v| v.0 == current).copied().unwrap_or(VIEWS[0]);
+    let mut picked = None;
+    let combo = egui::ComboBox::from_id_salt("view")
+        .width(ui.available_width())
+        .selected_text(icon_text(ui, icon, name))
+        .show_ui(ui, |ui| {
+            for (n, (tab, icon, name, _)) in VIEWS.into_iter().enumerate() {
+                ui.horizontal(|ui| {
+                    let row = ui.add(egui::Button::selectable(tab == current, icon_text(ui, icon, name)));
+                    row.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, tab == current, name));
+                    if row.clicked() {
+                        picked = Some(tab);
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.weak(format!("Ctrl+{}", n + 1));
+                    });
+                });
+            }
+        });
+    combo.response.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "View");
+        info.current_text_value = Some(name.to_string());
+        info
+    });
+    picked
+}
+
+/// Shows a view, as a pick in the dropdown, its key or the palette does.
+pub(super) fn show_view(app: &mut SyspadApp, tab: Tab) {
+    app.sidebar.tab = tab;
+    match tab {
+        Tab::Templates => app.reload_templates(),
+        Tab::Attachments => {
+            app.reload_attachments();
+            app.sidebar.attach_focus = true;
+        }
+        Tab::Images => {
+            app.reload_attachments();
+            app.sidebar.image_focus = true;
+        }
+        Tab::Notes | Tab::Bookmarks => {}
+    }
+}
+
+/// A small frameless icon button, to leave room for the row text.
 pub(super) fn icon(ui: &mut egui::Ui, glyph: &str) -> egui::Response {
     ui.add(egui::Button::new(glyph).small().frame(false))
 }

@@ -2,13 +2,17 @@
 
 mod command;
 mod dialog;
+mod drafts;
 mod editor;
 mod files;
 mod find;
 mod help;
 mod import;
 mod metadata;
+mod palette;
+mod theme;
 mod preview;
+mod repos;
 mod settings;
 mod sidebar;
 mod sync;
@@ -44,6 +48,8 @@ pub struct SyspadApp {
     status: Option<String>,
     preview: bool,
     focus_editor: bool,
+    /// The next paste goes in as a code block.
+    paste_code: bool,
     focus_picker: bool,
     allow_close: bool,
     sidebar: sidebar::SidebarState,
@@ -113,6 +119,10 @@ pub struct SyspadApp {
     files: Option<files::FilesDialog>,
     /// Where the notes folder is remembered. None keeps the choice for this session only.
     folders: Option<FolderConfig>,
+    /// The notes repositories of `syspad.conf`. Empty without one.
+    repos: Vec<crate::repos::Repo>,
+    /// The open window that manages the repository list.
+    repo_manager: Option<repos::Manager>,
     /// Lines of the open `Import` dialog.
     import_reports: Vec<String>,
     /// Open file picker for an import: the project of the notes and its answer.
@@ -136,6 +146,15 @@ pub struct SyspadApp {
     /// How git is started; tests isolate it from the user's git config.
     git_options: crate::git::Options,
     sync: sync::SyncState,
+    /// Where drafts go, and the draft of this run. None writes no drafts.
+    drafts_root: Option<PathBuf>,
+    draft: Option<crate::drafts::Writer>,
+    /// Drafts of earlier runs to offer back.
+    found_drafts: Vec<(PathBuf, crate::drafts::Draft)>,
+    /// The open "Go to line" box.
+    go_to_line: Option<editor::GoToLine>,
+    /// The open command palette.
+    palette: Option<palette::Palette>,
 }
 
 /// Picker for a project. `unknown` shows as empty, so a name can be typed right away.
@@ -158,6 +177,7 @@ impl SyspadApp {
             status: None,
             preview: false,
             focus_editor: true,
+            paste_code: false,
             focus_picker: false,
             allow_close: false,
             sidebar: sidebar::SidebarState::default(),
@@ -202,6 +222,8 @@ impl SyspadApp {
             template_delete: None,
             files: None,
             folders: None,
+            repos: Vec::new(),
+            repo_manager: None,
             import_reports: Vec::new(),
             import_pick: None,
             pick_on_start: None,
@@ -216,6 +238,11 @@ impl SyspadApp {
             last_command: String::new(),
             git_options: crate::git::Options::default(),
             sync: sync::SyncState::default(),
+            drafts_root: None,
+            draft: None,
+            found_drafts: Vec::new(),
+            go_to_line: None,
+            palette: None,
         };
         app.rescan();
         app
@@ -235,8 +262,62 @@ impl SyspadApp {
             // A typo or a drive that is not plugged in.
             app.status = Some(format!("{} does not exist yet. The first save creates it", app.store.dir().display()));
         }
+        app.use_drafts(folders.drafts_dir());
+        app.repos = folders.repos();
         app.folders = Some(folders);
+        app.load_look();
+        app.remember_repo();
         app
+    }
+
+    /// Whether a repository of the list can be switched to: it exists and is not in use.
+    fn can_switch_to(&self, i: usize) -> bool {
+        self.repos.get(i).is_some_and(|r| r.dir.is_dir() && !crate::repos::same_dir(&r.dir, self.store.dir()))
+    }
+
+    /// Switches to a repository of the list, after asking about unsaved text.
+    fn switch_repo(&mut self, i: usize, ctx: &egui::Context) {
+        if self.can_switch_to(i) {
+            self.request(Action::UseFolder(self.repos[i].dir.clone()), ctx);
+        }
+    }
+
+    /// Adds the folder in use to the repository list, with the address of its git upstream.
+    fn remember_repo(&mut self) {
+        let Some(folders) = &self.folders else { return };
+        let dir = self.store.dir().to_path_buf();
+        if self.repos.iter().any(|r| crate::repos::same_dir(&r.dir, &dir)) {
+            return;
+        }
+        let name = crate::repos::unique_name(&self.repos, &crate::repos::name_of(&dir));
+        let git = crate::git::Git::new(dir.clone(), self.git_options.clone(), std::time::Duration::from_secs(5));
+        let mut url = git.inspect().ok().and_then(|r| r.upstream).map(|u| u.url);
+        if url.as_deref().is_some_and(crate::repos::secret_in) {
+            url = None;
+            self.status = Some(format!("The remote address of {name} holds a user name or password, so it is not kept"));
+        }
+        self.repos.push(crate::repos::Repo { name, dir, url });
+        if let Err(e) = folders.save_repos(&self.repos) {
+            let file = folders.file().unwrap_or_default();
+            self.status = Some(format!("Can't save the repository list to {}: {e}", file.display()));
+        }
+    }
+
+    /// Takes the look from this computer's `syspad.conf`. The first time, the look of the notes
+    /// folder moves there, so nothing changes on screen.
+    fn load_look(&mut self) {
+        let Some(folders) = &self.folders else { return };
+        match folders.text().filter(|t| crate::settings::has_look(t)) {
+            Some(text) => self.settings = self.settings.with_look_of(&Settings::parse(&text)),
+            None => {
+                self.save_look();
+                // The folder file keeps only its own lines from now on.
+                let file = crate::settings::path(self.store.dir());
+                if file.exists() {
+                    self.save_settings();
+                }
+            }
+        }
     }
 
     /// Closes all tabs, shows another notes folder and remembers it.
@@ -257,13 +338,23 @@ impl SyspadApp {
         self.bookmarks = Bookmarks::load(&dir);
         self.folder_missing = !dir.exists();
         self.store = NoteStore::new(dir);
+        // Tabs are closed, so the old draft is gone; drafts of the new folder go to their own place.
+        if let Some(root) = self.drafts_root.clone() {
+            self.use_drafts(root);
+        }
         self.reset_sync();
         self.sidebar = sidebar::SidebarState { tab: self.sidebar.tab, ..Default::default() };
         // A folder without settings takes over the current ones, but not sync: it needs the user's yes.
         let file = crate::settings::path(self.store.dir());
         if file.exists() {
-            self.settings = Settings::load(&file);
-            self.style_ready = false;
+            let loaded = Settings::load(&file);
+            if self.folders.is_some() {
+                // The look belongs to this computer.
+                self.settings = loaded.with_look_of(&self.settings);
+            } else {
+                self.settings = loaded;
+                self.style_ready = false;
+            }
         } else {
             self.settings.git_sync = false;
             if self.settings != Settings::default() {
@@ -272,6 +363,7 @@ impl SyspadApp {
         }
         self.add_default_templates();
         self.rescan();
+        self.remember_repo();
     }
 
     fn rescan(&mut self) {
@@ -354,9 +446,26 @@ impl SyspadApp {
         self.system_fonts.as_ref().map_or(&[], |(_, names)| names.as_slice())
     }
 
+    /// Saves the look in this computer's `syspad.conf` and the rest in the notes folder. Without
+    /// a `syspad.conf` all of them stay in the notes folder.
     fn save_settings(&mut self) {
         let file = crate::settings::path(self.store.dir());
-        if let Err(e) = self.settings.save(&file) {
+        let saved = if self.folders.is_some() {
+            self.save_look();
+            self.settings.save_folder(&file)
+        } else {
+            self.settings.save(&file)
+        };
+        if let Err(e) = saved {
+            self.status = Some(format!("Can't save settings to {}: {e}", file.display()));
+        }
+    }
+
+    fn save_look(&mut self) {
+        let Some(folders) = &self.folders else { return };
+        let keys = crate::settings::LOOK_KEYS;
+        if let Err(e) = folders.write_keys(|k| keys.contains(&k), &self.settings.look_text()) {
+            let file = folders.file().unwrap_or_default();
             self.status = Some(format!("Can't save settings to {}: {e}", file.display()));
         }
     }
@@ -396,6 +505,8 @@ impl SyspadApp {
         if std::mem::replace(&mut self.style_ready, true) {
             return;
         }
+        ctx.set_visuals_of(egui::Theme::Dark, theme::visuals(true));
+        ctx.set_visuals_of(egui::Theme::Light, theme::visuals(false));
         ctx.set_theme(theme_preference(self.settings.theme));
         let mut data = None;
         if let Some(family) = self.settings.font_family.clone() {
@@ -624,6 +735,22 @@ impl SyspadApp {
         if close {
             self.request(Action::CloseTab(self.tabs[self.active].id), ctx);
         }
+        // Before Ctrl+P, which also matches Ctrl+Shift+P.
+        if ctx.input_mut(|i| i.consume_key(cmd | egui::Modifiers::SHIFT, egui::Key::P)) {
+            palette::open(self);
+        }
+        // Before Ctrl+O, which also matches Ctrl+Shift+O.
+        if self.folders.is_some() && ctx.input_mut(|i| i.consume_key(cmd | egui::Modifiers::SHIFT, egui::Key::O)) {
+            self.sidebar.open_repos = true;
+        }
+        if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::O)) {
+            palette::open_notes(self);
+        }
+        for (tab, _, _, key) in sidebar::VIEWS {
+            if ctx.input_mut(|i| i.consume_key(cmd, key)) {
+                sidebar::show_view(self, tab);
+            }
+        }
         let (save, new, preview, picker, rescan, find) = ctx.input_mut(|i| {
             (
                 i.consume_key(cmd, egui::Key::S),
@@ -636,6 +763,15 @@ impl SyspadApp {
         });
         if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::R)) {
             self.open_command();
+        }
+        if !self.preview && ctx.input_mut(|i| i.consume_key(cmd | egui::Modifiers::SHIFT, egui::Key::V)) {
+            editor::paste_as_code(self, ctx);
+        }
+        if !self.preview && ctx.input_mut(|i| i.consume_key(cmd, egui::Key::T)) {
+            editor::insert_timeline(self, ctx);
+        }
+        if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::J)) {
+            editor::open_go_to_line(self);
         }
         if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::M)) {
             metadata::toggle(self);
@@ -718,7 +854,10 @@ impl eframe::App for SyspadApp {
             || self.file_types_result.is_some()
             || self.command.is_some()
             || self.sync.window.open
-            || !self.sync.secrets.is_empty();
+            || !self.sync.secrets.is_empty()
+            || !self.found_drafts.is_empty()
+            || self.palette.is_some()
+            || self.repo_manager.is_some();
         if !asking && !dialog {
             self.shortcuts(&ctx);
         }
@@ -730,6 +869,16 @@ impl eframe::App for SyspadApp {
                         ui.separator();
                     }
                     ui.label(part);
+                }
+                if !self.preview {
+                    let (line, column) = crate::edit::position(&self.session.text, editor::caret(self, &ctx));
+                    ui.separator();
+                    ui.label(format!("Ln {line}, Col {column}"));
+                }
+                let (done, total) = crate::markdown::task_count(&self.session.text);
+                if total > 0 {
+                    ui.separator();
+                    ui.label(format!("{done}/{total} done")).on_hover_text("Ticked boxes of the task list");
                 }
                 if let Some(status) = &self.status {
                     ui.separator();
@@ -752,6 +901,7 @@ impl eframe::App for SyspadApp {
         dialog::show_about(self, &ctx);
         help::show(self, &ctx);
         settings::show(self, &ctx);
+        repos::show(self, &ctx);
         files::show(self, &ctx);
         templates::show(self, &ctx);
         attachments::show(self, &ctx);
@@ -760,6 +910,9 @@ impl eframe::App for SyspadApp {
         command::show(self, &ctx);
         sync::show(self, &ctx);
         sync::show_secret(self, &ctx);
+        drafts::show(self, &ctx);
+        editor::show_go_to_line(self, &ctx);
+        palette::show(self, &ctx);
         self.poll_import(&ctx);
         self.take_dropped(&ctx);
         self.open_linked(&ctx);
@@ -768,6 +921,7 @@ impl eframe::App for SyspadApp {
         self.poll_sync(&ctx);
         self.poll_messages(&ctx);
         self.watch_folder(&ctx);
+        self.draft_tick(ctx.input(|i| i.time));
     }
 }
 
