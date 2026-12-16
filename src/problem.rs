@@ -142,6 +142,8 @@ const REJECTED: &[&str] = &["[rejected]", "[remote rejected]", "non-fast-forward
 const PROTECTED: &[&str] = &["protected branch", "pre-receive hook declined", "not allowed to push"];
 const IDENTITY: &[&str] = &["please tell me who you are", "author identity unknown", "unable to auto-detect email address", "empty ident name"];
 const LOCK: &[&str] = &["index.lock", ".lock': file exists"];
+/// What git prints when it can't write a file during an abort.
+const UNWRITABLE: &[&str] = &["unable to unlink", "permission denied", "invalid argument", "device or resource busy"];
 
 /// Builds the report for a git error, the commands that failed and the state of the repository.
 pub fn classify(error: &GitError, runs: &[Ran], state: &State, windows: bool) -> Report {
@@ -171,6 +173,26 @@ pub fn classify(error: &GitError, runs: &[Ran], state: &State, windows: bool) ->
         r.steps.push("See where you are with git log --oneline -5.".into());
         r.steps.push("If you made commits here that you want to keep, name them first: git branch keep-these".into());
         r.steps.push("Go back to your branch: git switch main (or the name of your branch).".into());
+        r.steps.push("Click Retry sync.".into());
+    } else if let Some(abort) = runs.iter().find(|r| matches!(r.name(), "rebase" | "merge") && r.args.iter().any(|a| a == "--abort")) {
+        abort_failed(&mut r, abort, windows);
+    } else if let GitError::Stopped(files) = error {
+        r.kind = Kind::ConflictFile;
+        r.title = format!("Conflict in {}", files.join(", "));
+        r.why = "The server and this computer both changed these files, and syspad only joins the two versions of a note by itself. It undid the pull, so nothing is half done; your commits are safe.".into();
+        r.steps.push("In a terminal in the notes folder, pull with a merge: git pull --no-rebase".into());
+        for f in files {
+            r.steps.push(format!("For {f}: keep the server's version with git checkout --theirs -- {f}, or yours with git checkout --ours -- {f}. Then run git add -- {f}"));
+        }
+        r.steps.push("To keep both versions, copy yours outside the notes folder before you pick the server's.".into());
+        r.steps.push("Finish with git commit --no-edit, then click Retry sync.".into());
+        r.files = files.clone();
+    } else if let GitError::NoUpstream(branch) = error {
+        r.kind = Kind::NoUpstream;
+        r.title = error.to_string();
+        r.why = format!("The branch {branch} does not follow a branch on the server, so syspad does not know where to push.");
+        r.steps.push("Connect the folder in ☰ > Sync with git…".into());
+        r.steps.push(format!("Or in a terminal in the notes folder, run once: git push -u origin {branch}"));
         r.steps.push("Click Retry sync.".into());
     } else if let GitError::TimedOut(cmd) = error {
         r.kind = Kind::Timeout;
@@ -293,6 +315,38 @@ fn leftover(r: &mut Report, busy: &str) {
         r.steps.push("If git stash list then shows an autostash entry, bring your changes back with git stash pop.".into());
     }
     r.steps.push("Click Retry sync.".into());
+}
+
+/// The report when syspad's abort after a failed pull failed too.
+fn abort_failed(r: &mut Report, abort: &Ran, windows: bool) {
+    let busy = r.state.busy.unwrap_or(if abort.name() == "merge" { "merge" } else { "rebase" });
+    let files: Vec<String> = abort
+        .stderr
+        .lines()
+        .filter(|l| UNWRITABLE.iter().any(|p| l.to_lowercase().contains(p)))
+        .filter_map(|l| l.split('\'').nth(1))
+        .map(str::to_string)
+        .collect();
+    let named = if files.is_empty() { "some files".to_string() } else { files.join(", ") };
+    r.kind = Kind::AbortFailed;
+    r.title = format!("git could not undo the failed {busy}");
+    r.why = format!(
+        "The pull failed, and the git {busy} --abort that syspad runs after it failed too: git could not write {named}. The {busy} is still unfinished, so sync stays blocked."
+    );
+    if windows {
+        for f in &files {
+            r.steps.push(format!("Close the program that has {f} open, such as Excel for a .xlsx file. Windows does not let git change an open file."));
+        }
+    } else {
+        r.steps.push(format!("Check that no program holds {named} open and that you may write it."));
+    }
+    if r.state.on_branch {
+        r.steps.push(format!("In a terminal in the notes folder, run: git {busy} --quit. It keeps your files, your commits and any autostash."));
+    } else {
+        r.steps.push(format!("In a terminal in the notes folder, run: git {busy} --abort. It puts your branch back as before the sync; git stash list then shows any autostash."));
+    }
+    r.steps.push("Click Sync now.".into());
+    r.files = files;
 }
 
 /// First step when tracked files have changes: save a copy of each.
@@ -584,6 +638,21 @@ mod tests {
         assert!(text.len() as u64 <= LOG_CAP, "{}", text.len());
         assert!(text.starts_with(REPORT_HEADER), "cut inside a report");
         assert!(text.ends_with("last one\n"));
+    }
+
+    #[test]
+    fn failed_abort_windows_step() {
+        let pull = ran("pull -q --rebase --autostash origin main", 1, "error: could not apply 1234abc... local");
+        let abort = ran("rebase --abort", 128, "error: unable to unlink old 'resources/attachments/a.xlsx': Permission denied");
+        let mut st = state();
+        st.busy = Some("rebase");
+        let error = GitError::Failed("error: unable to unlink old 'resources/attachments/a.xlsx': Permission denied".into());
+        let w = classify(&error, &[pull.clone(), abort.clone()], &st, true);
+        assert_eq!(w.kind, Kind::AbortFailed);
+        assert!(all_text(&w).contains("Close the program that has resources/attachments/a.xlsx open"), "{}", all_text(&w));
+        assert!(w.steps.last().unwrap().contains("Sync now"), "{}", all_text(&w));
+        let l = classify(&error, &[pull, abort], &st, false);
+        assert!(!all_text(&l).contains("Close the program"), "{}", all_text(&l));
     }
 
     #[test]

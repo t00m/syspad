@@ -49,8 +49,8 @@ pub enum GitError {
     NoUpstream(String),
     /// The repository is in a merge, rebase or cherry-pick.
     Busy(&'static str),
-    /// A conflict in a file that is not a note.
-    Stopped(String),
+    /// Conflicts in files that are not notes.
+    Stopped(Vec<String>),
     /// HEAD points to a commit, not to a branch.
     Detached,
     /// The git command (pull, push, ...) ran longer than the timeout.
@@ -72,7 +72,7 @@ impl fmt::Display for GitError {
             ),
             GitError::NoUpstream(branch) => write!(f, "No upstream for branch {branch}: run git push -u once"),
             GitError::Busy(state) => write!(f, "Repository needs attention: {state}"),
-            GitError::Stopped(file) => write!(f, "Sync stopped: resolve the conflict in {file} with git"),
+            GitError::Stopped(files) => write!(f, "Sync stopped: resolve the conflict in {} with git", files.join(", ")),
             GitError::Detached => write!(f, "No branch is checked out: HEAD is detached"),
             GitError::TimedOut(cmd) => write!(f, "git {cmd} timed out"),
             GitError::Failed(line) => write!(f, "{line}"),
@@ -528,9 +528,10 @@ impl Git {
             abort()?;
             return Err(GitError::Failed(first_line(&out, &merge)));
         }
-        if let Some(file) = unmerged.iter().find(|f| !is_note(f)) {
+        let others: Vec<String> = unmerged.iter().filter(|f| !is_note(f)).cloned().collect();
+        if !others.is_empty() {
             abort()?;
-            return Err(GitError::Stopped(file.clone()));
+            return Err(GitError::Stopped(others));
         }
         let store = crate::store::NoteStore::new(self.dir.clone());
         let mut kept = Vec::new();
@@ -1066,6 +1067,9 @@ pub(crate) mod tests {
         commit_all(&git, "local");
         let err = git.sync(now()).unwrap_err();
         assert_eq!(err.to_string(), "No upstream for branch main: run git push -u once");
+        let report = git.report(&err);
+        assert_eq!(report.kind, crate::problem::Kind::NoUpstream);
+        assert_eq!(report.title, "No upstream for branch main: run git push -u once");
         assert!(!r.git_in(&server).output(&["rev-parse", "-q", "--verify", "main"]).unwrap().ok());
     }
 
@@ -1674,5 +1678,58 @@ pub(crate) mod tests {
         assert_eq!(report.kind, crate::problem::Kind::DetachedHead);
         assert_eq!(report.title, "No branch is checked out");
         assert!(steps(&report).contains("git switch"), "{}", steps(&report));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_abort_names_the_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let r = repo();
+        with_upstream(&r);
+        // A git whose pull stops half-way and whose abort can't write a file, as with Excel on Windows.
+        let fake = r.tmp.path().join("locked-git");
+        let script = "#!/bin/sh\n\
+case \"$1 $2\" in\n\
+'pull -q') mkdir -p .git/rebase-merge; echo 'error: could not apply 1234abc... local' >&2; exit 1;;\n\
+'rebase --abort') echo \"error: unable to unlink old 'resources/attachments/a.xlsx': Permission denied\" >&2; echo 'fatal: Could not reset index file to revision' >&2; exit 128;;\n\
+esac\n\
+exec git \"$@\"\n";
+        std::fs::write(&fake, script).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut options = r.options();
+        options.program = fake.into();
+        let git = Git::new(r.notes.clone(), options, Duration::from_secs(30));
+        let err = git.sync(now()).unwrap_err();
+        let report = git.report(&err);
+        assert_eq!(report.kind, crate::problem::Kind::AbortFailed);
+        let commands: Vec<String> = report.runs.iter().map(|ran| ran.args[..2].join(" ")).collect();
+        assert!(commands.contains(&"pull -q".to_string()) && commands.contains(&"rebase --abort".to_string()), "{commands:?}");
+        assert_eq!(report.files, vec!["resources/attachments/a.xlsx".to_string()]);
+    }
+
+    #[test]
+    fn conflict_outside_notes_explains() {
+        let r = repo();
+        let server = with_upstream(&r);
+        let other = clone(&r, &server, "other");
+        let files = [".gitignore", "resources/attachments/t.xlsx"];
+        for f in files {
+            std::fs::create_dir_all(other.join(f).parent().unwrap()).unwrap();
+            std::fs::write(other.join(f), "remote\n").unwrap();
+        }
+        commit_all(&r.git_in(&other), "remote change");
+        r.git_in(&other).run(&["push", "-q"]).unwrap();
+        for f in files {
+            std::fs::create_dir_all(r.notes.join(f).parent().unwrap()).unwrap();
+            std::fs::write(r.notes.join(f), "local\n").unwrap();
+        }
+        commit_all(&r.git(), "local change");
+        let git = r.git();
+        let report = git.report(&git.sync(now()).unwrap_err());
+        assert_eq!(report.kind, crate::problem::Kind::ConflictFile);
+        assert_eq!(report.files, files.map(String::from).to_vec());
+        let text = steps(&report);
+        assert!(text.contains("git checkout --theirs -- resources/attachments/t.xlsx") && text.contains("git checkout --ours -- resources/attachments/t.xlsx"), "{text}");
+        assert_eq!(git.busy(), Ok(None));
     }
 }
