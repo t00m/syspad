@@ -5,6 +5,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 pub const FILE_NAME: &str = "syspad.conf";
+/// The log of sync problems, next to `syspad.conf`.
+pub const LOG_NAME: &str = "sync.log";
 
 /// A portable program keeps everything next to it. An installed one uses the user's own folders.
 #[derive(Clone, Debug)]
@@ -60,6 +62,11 @@ impl FolderConfig {
     /// The file that holds the choices: the one read, or the first place for a new one.
     pub fn file(&self) -> Option<PathBuf> {
         self.files.iter().find(|f| f.exists()).or(self.files.first()).cloned()
+    }
+
+    /// The log of sync problems, next to the file that holds the choices.
+    pub fn log_file(&self) -> Option<PathBuf> {
+        self.file().and_then(|f| f.parent().map(|d| d.join(LOG_NAME)))
     }
 
     /// The remembered folder, or None for the default one.
@@ -124,6 +131,16 @@ mod tests {
     fn config(root: &Path) -> FolderConfig {
         fs::create_dir_all(root.join("bin")).unwrap();
         FolderConfig::portable(root.join("bin"), Some(root.join("home/syspad")))
+    }
+
+    #[test]
+    fn sync_log_is_next_to_the_config() {
+        let tmp = tempfile::tempdir().unwrap();
+        let c = config(tmp.path());
+        assert_eq!(c.log_file(), Some(tmp.path().join("bin/sync.log")));
+        fs::create_dir_all(tmp.path().join("home/syspad")).unwrap();
+        fs::write(tmp.path().join("home/syspad").join(FILE_NAME), "notes = x\n").unwrap();
+        assert_eq!(c.log_file(), Some(tmp.path().join("home/syspad/sync.log")));
     }
 
     #[test]

@@ -5551,3 +5551,59 @@ fn retry_starts_sync() {
     let _ = h.try_run();
     settle(&mut h, |a| a.sync.syncs > before && !a.sync.running);
 }
+
+/// A leftover rebase report, as the git thread sends it.
+fn inject_leftover(h: &mut Harness<'_, SyspadApp>) {
+    let error = crate::git::GitError::Busy("rebase");
+    let state = crate::problem::State { busy: Some("rebase"), on_branch: true, branch: "main".into(), ..Default::default() };
+    let report = crate::problem::classify(&error, &[], &state, false);
+    h.state_mut().on_sync_event(crate::git::Event::NotSynced(error));
+    h.state_mut().on_sync_event(crate::git::Event::Problem(Box::new(report)));
+    h.run();
+}
+
+#[test]
+fn user_fix_pauses_timer() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = synced_harness(&r);
+    inject_leftover(&mut h);
+    let before = h.state().sync.syncs;
+    h.state_mut().sync.next_sync = 0.0;
+    for _ in 0..20 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let _ = h.try_run();
+    }
+    assert_eq!(h.state().sync.syncs, before);
+    assert!(!h.state().sync.running);
+    sync_now(&mut h);
+    settle(&mut h, |a| a.sync.syncs > before && !a.sync.running);
+}
+
+#[test]
+fn network_keeps_timer() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = synced_harness(&r);
+    inject_problem(&mut h, OFFLINE);
+    let before = h.state().sync.syncs;
+    h.state_mut().sync.next_sync = 0.0;
+    h.run();
+    settle(&mut h, |a| a.sync.syncs > before && !a.sync.running);
+}
+
+#[test]
+fn problem_goes_to_sync_log() {
+    let r = repo();
+    let program = r.tmp.path().join("program");
+    fs::create_dir_all(&program).unwrap();
+    let folders = crate::folder::FolderConfig::portable(program.clone(), None);
+    let mut app = SyspadApp::with_folders(r.notes.clone(), folders);
+    let error = crate::git::GitError::Failed("x".into());
+    let ran = crate::problem::Ran { args: vec!["pull".into()], code: Some(1), stdout: String::new(), stderr: OFFLINE.into() };
+    let report = crate::problem::classify(&error, &[ran], &Default::default(), false);
+    app.on_sync_event(crate::git::Event::Problem(Box::new(report)));
+    let log = fs::read_to_string(program.join("sync.log")).unwrap();
+    assert!(log.contains("Problem: network") && log.contains("***:***@gitlab.example.com") && !log.contains("secret"), "{log}");
+    assert!(!r.notes.join("sync.log").exists());
+}

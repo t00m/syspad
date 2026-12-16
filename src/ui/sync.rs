@@ -301,8 +301,9 @@ impl SyspadApp {
         for event in events {
             self.on_sync_event(event);
         }
-        // The first sync waits for the start-up check.
-        if self.sync_on() && !self.sync.running && !self.sync.starting {
+        // The first sync waits for the start-up check; the timer waits while only the user can fix a problem.
+        let paused = self.sync.report.as_ref().is_some_and(|r| r.kind.needs_user());
+        if self.sync_on() && !self.sync.running && !self.sync.starting && !paused {
             let now = ctx.input(|i| i.time);
             if now >= self.sync.next_sync {
                 self.start_sync(now);
@@ -385,6 +386,7 @@ impl SyspadApp {
                 if self.sync.error.is_some() {
                     self.sync.error = Some(report.title.clone());
                 }
+                self.log_problem(&report);
                 self.sync.report = Some(*report);
             }
             Event::Fixed(_) => {}
@@ -394,6 +396,15 @@ impl SyspadApp {
                 self.after_pull(&[]);
                 self.first_pull_done();
             }
+        }
+    }
+
+    /// Adds a report to `sync.log` next to `syspad.conf`.
+    fn log_problem(&mut self, report: &crate::problem::Report) {
+        let Some(path) = self.folders.as_ref().and_then(crate::folder::FolderConfig::log_file) else { return };
+        let text = crate::problem::details(report, env!("CARGO_PKG_VERSION"), std::env::consts::OS);
+        if let Err(e) = crate::problem::append_log(&path, &text) {
+            self.status = Some(format!("Can't write {}: {e}", path.display()));
         }
     }
 
