@@ -377,7 +377,7 @@ impl SyspadApp {
                 }
                 self.first_pull_done();
             }
-            Event::Problem(_) => {}
+            Event::Problem(_) | Event::Fixed(_) => {}
             Event::NotSynced(e) => {
                 self.sync.running = false;
                 self.sync.error = Some(e.to_string());

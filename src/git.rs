@@ -287,6 +287,34 @@ impl Git {
 }
 
 impl Git {
+    /// Runs a fix the user confirmed.
+    pub fn fix(&self, fix: &crate::problem::Fix, identity: Option<(&str, &str)>) -> Result<(), GitError> {
+        use crate::problem::Fix;
+        match fix {
+            Fix::Quit(busy) => {
+                self.run(&[busy, "--quit"])?;
+            }
+            Fix::RemoveLock(file) => {
+                let path = Path::new(file);
+                let age = std::fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).unwrap_or_default();
+                // A young lock may belong to a git that still runs; this thread runs no git meanwhile.
+                if age < self.timeout {
+                    return Err(GitError::Failed(format!("The lock file {file} is only {} s old: a git program may still use it", age.as_secs())));
+                }
+                std::fs::remove_file(path).map_err(|e| GitError::Failed(format!("Can't delete {file}: {e}")))?;
+            }
+            Fix::SetIdentity => {
+                let (name, email) = identity.map(|(n, e)| (n.trim(), e.trim())).unwrap_or_default();
+                if name.is_empty() || !email.contains('@') {
+                    return Err(GitError::Failed("Give a name and an email with @".into()));
+                }
+                self.run(&["config", "user.name", name])?;
+                self.run(&["config", "user.email", email])?;
+            }
+        }
+        Ok(())
+    }
+
     /// The report of a failure: what failed since the last `forget`, and the state of the repository.
     pub fn report(&self, error: &GitError) -> crate::problem::Report {
         let runs = std::mem::take(&mut *self.trail.borrow_mut());
@@ -589,6 +617,8 @@ pub enum Request {
     Sync,
     /// The longest a git command may run from now on.
     SetTimeout(Duration),
+    /// Run a fix the user confirmed; `identity` is the name and email for `SetIdentity`.
+    Fix { fix: crate::problem::Fix, identity: Option<(String, String)> },
 }
 
 /// What the git thread did.
@@ -604,6 +634,7 @@ pub enum Event {
     NotSynced(GitError),
     /// Why the last request failed and how to fix it; follows the failure event.
     Problem(Box<crate::problem::Report>),
+    Fixed(Result<(), GitError>),
 }
 
 /// How far sync is set up, for the sync window.
@@ -772,6 +803,15 @@ impl Worker {
                         }
                     }
                     Request::SetTimeout(timeout) => git.timeout = timeout,
+                    Request::Fix { fix, identity } => {
+                        let identity = identity.as_ref().map(|(n, e)| (n.as_str(), e.as_str()));
+                        let result = git.fix(&fix, identity);
+                        let failed = result.as_ref().err().cloned();
+                        send(Event::Fixed(result));
+                        if let Some(e) = failed {
+                            problem(&git, &e);
+                        }
+                    }
                     Request::Check => {
                         let result = git.check();
                         let failed = result.as_ref().err().cloned();
@@ -1731,5 +1771,62 @@ exec git \"$@\"\n";
         let text = steps(&report);
         assert!(text.contains("git checkout --theirs -- resources/attachments/t.xlsx") && text.contains("git checkout --ours -- resources/attachments/t.xlsx"), "{text}");
         assert_eq!(git.busy(), Ok(None));
+    }
+
+    #[test]
+    fn quit_keeps_files_and_syncs() {
+        let r = repo();
+        let git = leftover_rebase(&r);
+        std::fs::write(r.notes.join("20261201_090000-infra.md"), "changed\n").unwrap();
+        let report = git.report(&git.sync(now()).unwrap_err());
+        assert_eq!(report.fixes, vec![crate::problem::Fix::Quit("rebase")]);
+        git.fix(&report.fixes[0], None).unwrap();
+        assert!(git.log.borrow().iter().any(|a| a[..] == ["rebase".to_string(), "--quit".to_string()]));
+        assert_eq!(git.busy(), Ok(None));
+        git.sync(now()).unwrap();
+        assert_eq!(std::fs::read_to_string(r.notes.join("20261201_090000-infra.md")).unwrap(), "changed\n");
+    }
+
+    #[test]
+    fn old_lock_is_removed() {
+        let r = repo();
+        let git = Git::new(r.notes.clone(), r.options(), Duration::from_secs(10));
+        let lock = r.notes.join(".git/index.lock");
+        std::fs::write(&lock, "").unwrap();
+        let fix = crate::problem::Fix::RemoveLock(lock.display().to_string());
+        // A recent lock may belong to a git that still runs.
+        assert!(git.fix(&fix, None).is_err());
+        assert!(lock.exists());
+        let old = std::time::SystemTime::now() - Duration::from_secs(60);
+        std::fs::File::options().write(true).open(&lock).unwrap().set_modified(old).unwrap();
+        git.fix(&fix, None).unwrap();
+        assert!(!lock.exists());
+        assert!(r.notes.join(".git/HEAD").exists());
+    }
+
+    #[test]
+    fn identity_is_set_locally() {
+        let r = repo();
+        let git = r.git();
+        git.run(&["config", "--unset", "user.name"]).unwrap();
+        git.run(&["config", "--unset", "user.email"]).unwrap();
+        git.fix(&crate::problem::Fix::SetIdentity, Some(("Ana", "ana@example.com"))).unwrap();
+        assert_eq!(git.config("user.name"), Ok(Some("Ana".into())));
+        assert_eq!(git.run(&["config", "--local", "user.email"]).unwrap().stdout.trim(), "ana@example.com");
+        assert!(git.log.borrow().iter().all(|a| !a.contains(&"--global".to_string())));
+        assert!(git.fix(&crate::problem::Fix::SetIdentity, Some(("Ana", "ana"))).is_err());
+        assert!(git.fix(&crate::problem::Fix::SetIdentity, Some((" ", "ana@example.com"))).is_err());
+    }
+
+    #[test]
+    fn failed_fix_gets_report() {
+        let r = repo();
+        with_upstream(&r);
+        let worker = Worker::start(r.git(), || {});
+        worker.send(Request::Fix { fix: crate::problem::Fix::Quit("rebase"), identity: None });
+        let events = wait_for(&worker, |e| matches!(e, Event::Problem(_)));
+        assert!(events.iter().any(|e| matches!(e, Event::Fixed(Err(_)))), "{events:?}");
+        let Some(Event::Problem(report)) = events.last() else { panic!("{events:?}") };
+        assert_eq!(report.runs[0].args, vec!["rebase".to_string(), "--quit".to_string()]);
     }
 }

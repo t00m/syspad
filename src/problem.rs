@@ -256,6 +256,7 @@ pub fn classify(error: &GitError, runs: &[Ran], state: &State, windows: bool) ->
             "Then run: git config user.email you@example.com".into(),
             "Save the note again, or click Retry sync.".into(),
         ];
+        r.fixes.push(Fix::SetIdentity);
     } else if has(LOCK) {
         let file = lock_file(&output).unwrap_or_else(|| ".git/index.lock".into());
         r.kind = Kind::Lock;
@@ -266,10 +267,11 @@ pub fn classify(error: &GitError, runs: &[Ran], state: &State, windows: bool) ->
             format!("If none runs, delete {file}."),
             "Click Retry sync.".into(),
         ];
+        r.fixes.push(Fix::RemoveLock(file.clone()));
         r.files = vec![file];
     } else {
-        let cmd = runs.last().map(Ran::name).unwrap_or("");
-        r.title = format!("git {cmd} failed");
+        // A failure of syspad itself, such as a file it could not delete, has no git command.
+        r.title = runs.last().map_or_else(|| error.to_string(), |ran| format!("git {} failed", ran.name()));
         r.why = format!("syspad does not know this git error: {error}. The full output is under Git output.");
         r.steps = vec![
             "Read the git output below; it often says what to do.".into(),
@@ -285,7 +287,7 @@ pub fn classify(error: &GitError, runs: &[Ran], state: &State, windows: bool) ->
 }
 
 /// The report of an unfinished rebase, merge or cherry-pick.
-fn leftover(r: &mut Report, busy: &str) {
+fn leftover(r: &mut Report, busy: &'static str) {
     let st = r.state.clone();
     let branch = if st.branch.is_empty() { "your branch".to_string() } else { st.branch.clone() };
     r.kind = Kind::LeftoverState;
@@ -304,6 +306,7 @@ fn leftover(r: &mut Report, busy: &str) {
     }
     back_up(r);
     if st.on_branch {
+        r.fixes.push(Fix::Quit(busy));
         // --abort resets tracked files, so it is never offered here.
         r.steps.push(format!("In a terminal in the notes folder, run: git {busy} --quit. It ends the {busy} and keeps your files, your commits and any autostash."));
     } else {
@@ -653,6 +656,19 @@ mod tests {
         assert!(w.steps.last().unwrap().contains("Sync now"), "{}", all_text(&w));
         let l = classify(&error, &[pull, abort], &st, false);
         assert!(!all_text(&l).contains("Close the program"), "{}", all_text(&l));
+    }
+
+    #[test]
+    fn fixes_are_offered() {
+        let mut st = state();
+        st.busy = Some("merge");
+        assert_eq!(classify(&GitError::Busy("merge"), &[], &st, false).fixes, vec![Fix::Quit("merge")]);
+        st.on_branch = false;
+        assert!(classify(&GitError::Busy("merge"), &[], &st, false).fixes.is_empty());
+        assert_eq!(report("commit -q -m x -- a.md", "*** Please tell me who you are.").fixes, vec![Fix::SetIdentity]);
+        let lock = report("add -A -- a.md", "fatal: Unable to create '/n/.git/index.lock': File exists.");
+        assert_eq!(lock.fixes, vec![Fix::RemoveLock("/n/.git/index.lock".into())]);
+        assert!(report("pull -q origin main", "fatal: Could not resolve host: h").fixes.is_empty());
     }
 
     #[test]
