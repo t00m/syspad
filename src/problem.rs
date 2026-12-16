@@ -112,6 +112,9 @@ pub struct Report {
     pub runs: Vec<Ran>,
     pub state: State,
     pub fixes: Vec<Fix>,
+    /// When it happened, and in which notes folder.
+    pub at: Option<chrono::NaiveDateTime>,
+    pub notes_dir: std::path::PathBuf,
 }
 
 const AUTH: &[&str] = &[
@@ -151,6 +154,8 @@ pub fn classify(error: &GitError, runs: &[Ran], state: &State, windows: bool) ->
         runs: runs.to_vec(),
         state: state.clone(),
         fixes: Vec::new(),
+        at: None,
+        notes_dir: Default::default(),
     };
     let output: String = runs.iter().map(|r| format!("{}\n{}\n", r.stderr, r.stdout)).collect();
     let text = output.to_lowercase();
@@ -268,6 +273,99 @@ fn lock_file(output: &str) -> Option<String> {
     output.split('\'').find(|part| part.ends_with(".lock")).map(str::to_string)
 }
 
+/// First words of each report in the copied text and in `sync.log`.
+pub const REPORT_HEADER: &str = "syspad sync report";
+/// Largest size of `sync.log`.
+pub const LOG_CAP: u64 = 1 << 20;
+
+/// The report as plain text, for the clipboard and `sync.log`.
+pub fn details(r: &Report, version: &str, os: &str) -> String {
+    use std::fmt::Write;
+    let st = &r.state;
+    let mut t = String::new();
+    let at = r.at.map(|a| a.format("%Y-%m-%d %H:%M:%S").to_string()).unwrap_or_default();
+    let _ = writeln!(t, "{REPORT_HEADER} {at}");
+    let _ = writeln!(t, "Problem: {}\n{}\n\nWhy: {}\n\nHow to fix:", r.kind.name(), r.title, r.why);
+    for (i, step) in r.steps.iter().enumerate() {
+        let _ = writeln!(t, "{}. {step}", i + 1);
+    }
+    let _ = writeln!(t, "\nNotes folder: {}", r.notes_dir.display());
+    let head = if st.on_branch { "" } else { " (HEAD detached)" };
+    let _ = writeln!(t, "Branch: {}{head}", st.branch);
+    if let Some(up) = &st.upstream {
+        let _ = writeln!(t, "Upstream: {}/{} at {}", up.remote, up.branch, up.url);
+    }
+    if let Some(busy) = st.busy {
+        let _ = writeln!(t, "Unfinished: {busy}");
+    }
+    if !st.changed.is_empty() {
+        let _ = writeln!(t, "Changed files: {}", st.changed.join(", "));
+    }
+    for entry in &st.autostash {
+        let _ = writeln!(t, "Stash: {entry}");
+    }
+    if let Some((file, age)) = &st.lock {
+        let _ = writeln!(t, "Lock file: {file}, {} s old", age.as_secs());
+    }
+    let _ = writeln!(t, "{}\nsyspad {version} on {os}", st.git_version);
+    for ran in &r.runs {
+        let code = ran.code.map_or("none (stopped)".to_string(), |c| c.to_string());
+        let _ = writeln!(t, "\n$ {}\nExit code: {code}", ran.command());
+        for out in [&ran.stderr, &ran.stdout] {
+            if !out.trim().is_empty() {
+                let _ = writeln!(t, "{}", out.trim_end());
+            }
+        }
+    }
+    hide_credentials(&t)
+}
+
+/// Replaces the user name and password of every `scheme://user:password@` address with `***`.
+pub fn hide_credentials(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find("://") {
+        let (head, tail) = rest.split_at(i + 3);
+        out.push_str(head);
+        // The authority ends at the first `/`, space or quote.
+        let end = tail.find(|c: char| c == '/' || c.is_whitespace() || matches!(c, '\'' | '"')).unwrap_or(tail.len());
+        match tail[..end].rfind('@') {
+            Some(at) => {
+                out.push_str(if tail[..at].contains(':') { "***:***" } else { "***" });
+                out.push_str(&tail[at..end]);
+            }
+            None => out.push_str(&tail[..end]),
+        }
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Adds a report to the log file; past `LOG_CAP` only the newest half is kept, cut between reports.
+pub fn append_log(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
+    file.write_all(text.as_bytes())?;
+    if !text.ends_with('\n') {
+        file.write_all(b"\n")?;
+    }
+    drop(file);
+    if std::fs::metadata(path)?.len() <= LOG_CAP {
+        return Ok(());
+    }
+    let all = std::fs::read(path)?;
+    // A report bigger than half the cap is kept whole.
+    let newest = all.len().saturating_sub(text.len() + usize::from(!text.ends_with('\n')));
+    let half = all.len() - (LOG_CAP / 2) as usize;
+    let marker = format!("\n{REPORT_HEADER}");
+    let start = all[half..].windows(marker.len()).position(|w| w == marker.as_bytes()).map_or(newest, |p| half + p + 1);
+    std::fs::write(path, &all[start..])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -382,6 +480,54 @@ mod tests {
         assert_eq!(r.kind, Kind::Timeout);
         assert_eq!(r.title, "git push timed out");
         assert!(all_text(&r).contains("git_timeout"), "{}", all_text(&r));
+    }
+
+    #[test]
+    fn copy_details_hides_credentials() {
+        let mut s = state();
+        s.upstream.as_mut().unwrap().url = "https://jdoe:secret@gitlab.example.com/notes.git".into();
+        let mut r = classify(&GitError::Failed("x".into()), &[ran("push -q origin HEAD:main", 128, "fatal: Authentication failed for 'https://jdoe:secret@gitlab.example.com/notes.git/'")], &s, false);
+        r.notes_dir = "/home/u/notes".into();
+        let text = details(&r, "1.7.0", "linux");
+        assert!(!text.contains("secret") && !text.contains("jdoe"), "{text}");
+        assert!(text.contains("https://***:***@gitlab.example.com/notes.git"), "{text}");
+        for part in ["Problem: auth", "The server refused your login", "How to fix:", "1. ", "Branch: main", "git version 2.47.1", "syspad 1.7.0 on linux", "$ git push -q origin HEAD:main", "Exit code: 128", "/home/u/notes"] {
+            assert!(text.contains(part), "{part} missing in:\n{text}");
+        }
+    }
+
+    #[test]
+    fn credentials_are_hidden() {
+        assert_eq!(hide_credentials("https://tok@host/x and http://a:b@h:8080/y"), "https://***@host/x and http://***:***@h:8080/y");
+        assert_eq!(hide_credentials("git@gitlab.example.com:notes.git"), "git@gitlab.example.com:notes.git");
+        assert_eq!(hide_credentials("see https://host/a@b"), "see https://host/a@b");
+    }
+
+    #[test]
+    fn report_goes_to_log() {
+        let tmp = tempfile::tempdir().unwrap();
+        let log = tmp.path().join("config/sync.log");
+        let r = report("pull -q --rebase --autostash origin main", "fatal: unable to access 'https://jdoe:secret@host/notes.git/': Could not resolve host: host");
+        append_log(&log, &details(&r, "1.7.0", "linux")).unwrap();
+        append_log(&log, &details(&r, "1.7.0", "linux")).unwrap();
+        let text = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(text.matches(REPORT_HEADER).count(), 2);
+        assert!(!text.contains("secret"));
+    }
+
+    #[test]
+    fn log_is_capped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let log = tmp.path().join("sync.log");
+        let old = format!("{REPORT_HEADER} old\n{}\n", "x".repeat(1000));
+        std::fs::write(&log, old.repeat(1150)).unwrap();
+        assert!(std::fs::metadata(&log).unwrap().len() > 1100 * 1024);
+        let new = format!("{REPORT_HEADER} new\nlast one\n");
+        append_log(&log, &new).unwrap();
+        let text = std::fs::read_to_string(&log).unwrap();
+        assert!(text.len() as u64 <= LOG_CAP, "{}", text.len());
+        assert!(text.starts_with(REPORT_HEADER), "cut inside a report");
+        assert!(text.ends_with("last one\n"));
     }
 
     #[test]
