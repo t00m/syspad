@@ -26,6 +26,7 @@ pub mod highlight;
 pub mod fuzzy;
 pub mod run;
 pub mod git;
+pub mod problem;
 pub mod metadata;
 pub mod dictionary;
 #[cfg(target_os = "linux")]
