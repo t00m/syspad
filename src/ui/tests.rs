@@ -5607,3 +5607,117 @@ fn problem_goes_to_sync_log() {
     assert!(log.contains("Problem: network") && log.contains("***:***@gitlab.example.com") && !log.contains("secret"), "{log}");
     assert!(!r.notes.join("sync.log").exists());
 }
+
+/// A report built from this state and git output, after a failed sync.
+fn inject_report(h: &mut Harness<'_, SyspadApp>, error: crate::git::GitError, stderr: &str, state: crate::problem::State) {
+    let runs: Vec<crate::problem::Ran> = if stderr.is_empty() {
+        Vec::new()
+    } else {
+        vec![crate::problem::Ran { args: vec!["commit".into()], code: Some(128), stdout: String::new(), stderr: stderr.into() }]
+    };
+    let report = crate::problem::classify(&error, &runs, &state, false);
+    h.state_mut().on_sync_event(crate::git::Event::NotSynced(error));
+    h.state_mut().on_sync_event(crate::git::Event::Problem(Box::new(report)));
+    h.run();
+}
+
+/// An unfinished rebase in the notes folder, with its report shown in the sync window.
+fn leftover_in_window(r: &TestRepo, on_branch: bool) -> (Harness<'static, SyspadApp>, std::path::PathBuf) {
+    let mut h = synced_harness(r);
+    let dir = r.notes.join(".git/rebase-merge");
+    fs::create_dir_all(&dir).unwrap();
+    let state = crate::problem::State { busy: Some("rebase"), on_branch, branch: "main".into(), ..Default::default() };
+    inject_report(&mut h, crate::git::GitError::Busy("rebase"), "", state);
+    sync_window(&mut h);
+    (h, dir)
+}
+
+#[test]
+fn fix_cancel_runs_nothing() {
+    let r = repo();
+    with_upstream(&r);
+    let (mut h, dir) = leftover_in_window(&r, true);
+    h.get_by_label("Quit the unfinished rebase").click();
+    h.run();
+    h.get_by_label("git rebase --quit");
+    h.get_by_label("Cancel").click();
+    h.run();
+    for _ in 0..20 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let _ = h.try_run();
+    }
+    assert!(dir.exists());
+    assert!(h.state().sync.fix.is_none());
+}
+
+#[test]
+fn fix_quit_runs_and_syncs() {
+    let r = repo();
+    with_upstream(&r);
+    let (mut h, dir) = leftover_in_window(&r, true);
+    let before = h.state().sync.syncs;
+    h.get_by_label("Quit the unfinished rebase").click();
+    h.run();
+    h.get_by_label("Run fix").click();
+    let _ = h.try_run();
+    settle(&mut h, |a| a.sync.syncs > before && !a.sync.running && a.sync.last.is_some());
+    assert!(!dir.exists());
+    assert!(h.state().sync.report.is_none());
+}
+
+#[test]
+fn no_quit_when_detached() {
+    let r = repo();
+    with_upstream(&r);
+    let (h, _) = leftover_in_window(&r, false);
+    assert!(h.query_by_label("Quit the unfinished rebase").is_none());
+}
+
+#[test]
+fn recent_lock_not_removable() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = synced_harness(&r);
+    let lock = r.notes.join(".git/index.lock");
+    fs::write(&lock, "").unwrap();
+    let stderr = format!("fatal: Unable to create '{}': File exists.", lock.display());
+    inject_report(&mut h, crate::git::GitError::Failed(stderr.clone()), &stderr, Default::default());
+    sync_window(&mut h);
+    assert!(h.query_by_label("Remove lock file").is_none());
+    h.get_by_label_contains("is recent");
+    close_sync_window(&mut h);
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
+    fs::File::options().write(true).open(&lock).unwrap().set_modified(old).unwrap();
+    sync_window(&mut h);
+    h.get_by_label("Remove lock file").click();
+    h.run();
+    h.get_by_label("Run fix").click();
+    let _ = h.try_run();
+    settle(&mut h, |_| !lock.exists());
+}
+
+#[test]
+fn identity_refuses_bad_email() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = synced_harness(&r);
+    let git = r.git();
+    git.run(&["config", "--unset", "user.name"]).unwrap();
+    git.run(&["config", "--unset", "user.email"]).unwrap();
+    inject_report(&mut h, crate::git::GitError::Failed("x".into()), "*** Please tell me who you are.", Default::default());
+    sync_window(&mut h);
+    h.get_by_label("Set name and email").click();
+    h.run();
+    h.state_mut().sync.window.name = "Ana".into();
+    h.state_mut().sync.window.email = "ana".into();
+    h.run();
+    h.get_by_label("Run fix").click();
+    h.run();
+    assert!(h.state().sync.fix.is_some(), "a bad email closes nothing");
+    assert_eq!(git.output(&["config", "--local", "user.email"]).unwrap().stdout, "");
+    h.state_mut().sync.window.email = "ana@example.com".into();
+    h.run();
+    h.get_by_label("Run fix").click();
+    let _ = h.try_run();
+    settle(&mut h, |_| git.output(&["config", "--local", "user.email"]).unwrap().stdout.trim() == "ana@example.com");
+}

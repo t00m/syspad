@@ -49,6 +49,8 @@ pub(super) struct SyncState {
     pub(super) error: Option<String>,
     /// Why the last git request failed and how to fix it.
     pub(super) report: Option<crate::problem::Report>,
+    /// A fix waiting for the user's confirmation.
+    pub(super) fix: Option<crate::problem::Fix>,
     /// Window time of the next timed sync.
     pub(super) next_sync: f64,
     /// Syncs started, for the tests.
@@ -389,7 +391,13 @@ impl SyspadApp {
                 self.log_problem(&report);
                 self.sync.report = Some(*report);
             }
-            Event::Fixed(_) => {}
+            Event::Fixed(Ok(())) => {
+                // The fix worked: the timer syncs at once.
+                self.sync.report = None;
+                self.sync.next_sync = 0.0;
+                self.status = Some("Fix done: syncing".into());
+            }
+            Event::Fixed(Err(e)) => self.status = Some(format!("Fix failed: {e}")),
             Event::NotSynced(e) => {
                 self.sync.running = false;
                 self.sync.error = Some(e.to_string());
@@ -449,7 +457,7 @@ impl SyspadApp {
 }
 
 /// What a click in the sync window asks for.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Act {
     Close,
     Check,
@@ -458,6 +466,8 @@ enum Act {
     Off,
     SyncNow,
     Retry,
+    /// Ask to confirm this fix.
+    Fix(crate::problem::Fix),
 }
 
 /// A hint for an error of git with the server, when one helps.
@@ -538,6 +548,66 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         Some(Act::On) => app.turn_on(true),
         Some(Act::Off) => app.turn_off(),
         Some(Act::SyncNow | Act::Retry) => app.start_sync(ctx.input(|i| i.time)),
+        Some(Act::Fix(fix)) => app.sync.fix = Some(fix),
+        None => {}
+    }
+    show_fix(app, ctx);
+}
+
+/// What a fix runs, as the user would type it, and what it changes.
+fn fix_text(fix: &crate::problem::Fix, name: &str, email: &str) -> (String, String) {
+    use crate::problem::Fix;
+    match fix {
+        Fix::Quit(busy) => (
+            format!("git {busy} --quit"),
+            format!("Ends the unfinished {busy}. Your files, your commits and any autostash stay as they are. syspad then syncs."),
+        ),
+        Fix::RemoveLock(file) => (format!("Delete {file}"), "Removes the lock file. Do it only when no other git program uses the notes folder.".into()),
+        Fix::SetIdentity => (
+            format!("git config user.name \"{}\" and git config user.email {}", name.trim(), email.trim()),
+            "Sets the name and email of your commits for this notes folder only.".into(),
+        ),
+    }
+}
+
+/// Asks to confirm the fix the user picked, with the exact command; Cancel runs nothing.
+fn show_fix(app: &mut SyspadApp, ctx: &egui::Context) {
+    let Some(fix) = app.sync.fix.clone() else { return };
+    let identity = fix == crate::problem::Fix::SetIdentity;
+    let mut run = None;
+    egui::Modal::new(egui::Id::unique("sync-fix")).show(ctx, |ui| {
+        ui.set_max_width(480.0);
+        let w = &mut app.sync.window;
+        if identity {
+            ui.heading("Set name and email");
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut w.name).hint_text("Name"));
+                ui.add(egui::TextEdit::singleline(&mut w.email).hint_text("Email"));
+            });
+        } else {
+            ui.heading("Run this fix?");
+        }
+        let (command, changes) = fix_text(&fix, &w.name, &w.email);
+        ui.monospace(command);
+        ui.label(changes);
+        let ready = !identity || (!w.name.trim().is_empty() && w.email.contains('@'));
+        ui.horizontal(|ui| {
+            if ui.add_enabled(ready, egui::Button::new("Run fix")).clicked() {
+                run = Some(true);
+            }
+            if ui.button("Cancel").clicked() {
+                run = Some(false);
+            }
+        });
+    });
+    match run {
+        Some(true) => {
+            let w = &app.sync.window;
+            let identity = identity.then(|| (w.name.trim().to_string(), w.email.trim().to_string()));
+            app.sync.fix = None;
+            app.send(Request::Fix { fix, identity });
+        }
+        Some(false) => app.sync.fix = None,
         None => {}
     }
 }
@@ -566,7 +636,7 @@ fn steps(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<Act> {
         }
         Err(e) => {
             line(ui, false, &e.to_string());
-            let act = app.sync.report.as_ref().and_then(|r| report_view(ui, r));
+            let act = app.sync.report.as_ref().and_then(|r| report_view(ui, r, app.sync.running, app.settings.git_timeout.into()));
             return ui.button("Check again").clicked().then_some(Act::Check).or(act);
         }
     };
@@ -591,7 +661,7 @@ fn steps(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<Act> {
             ui.label("Syncing…");
         });
     } else if let Some(report) = &app.sync.report {
-        act = report_view(ui, report);
+        act = report_view(ui, report, app.sync.running, app.settings.git_timeout.into());
     } else if let Some(e) = app.sync.error.clone() {
         error(ui, &format!("Not synced: {e}"));
     } else if let Some(at) = app.sync.last {
@@ -609,8 +679,8 @@ fn steps(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<Act> {
 }
 
 /// Why git failed and how to fix it: title, cause, steps, git's output and the buttons.
-fn report_view(ui: &mut egui::Ui, report: &crate::problem::Report) -> Option<Act> {
-    use crate::problem::hide_credentials;
+fn report_view(ui: &mut egui::Ui, report: &crate::problem::Report, running: bool, timeout: u64) -> Option<Act> {
+    use crate::problem::{Fix, hide_credentials};
     let mut act = None;
     ui.colored_label(ui.visuals().error_fg_color, &report.title);
     ui.label(format!("Why: {}", report.why));
@@ -632,6 +702,27 @@ fn report_view(ui: &mut egui::Ui, report: &crate::problem::Report) -> Option<Act
         }
         if ui.button("Retry sync").clicked() {
             act = Some(Act::Retry);
+        }
+        for fix in &report.fixes {
+            let label = match fix {
+                Fix::Quit(busy) => format!("Quit the unfinished {busy}"),
+                Fix::SetIdentity => "Set name and email".into(),
+                Fix::RemoveLock(file) => {
+                    // Only a lock older than the git timeout, while syspad runs no git, may go.
+                    let age = std::fs::metadata(file).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+                    match age {
+                        Some(age) if age.as_secs() >= timeout && !running => "Remove lock file".into(),
+                        Some(age) => {
+                            ui.label(format!("The lock file is recent ({} s): a git program may still use it.", age.as_secs()));
+                            continue;
+                        }
+                        None => continue,
+                    }
+                }
+            };
+            if ui.button(label).clicked() {
+                act = Some(Act::Fix(fix.clone()));
+            }
         }
     });
     act
