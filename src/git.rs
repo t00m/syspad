@@ -114,6 +114,8 @@ pub struct Git {
     index: std::cell::RefCell<Option<String>>,
     /// Tells whether another program holds this file, so git could not replace it.
     pub probe: fn(&Path) -> bool,
+    /// What the check before the last pull found, for the report.
+    check: std::cell::RefCell<Option<String>>,
     /// Every argument list run, for the tests.
     #[cfg(test)]
     log: std::cell::RefCell<Vec<Vec<String>>>,
@@ -129,6 +131,7 @@ impl Git {
             trail: Default::default(),
             index: Default::default(),
             probe: locked,
+            check: Default::default(),
             #[cfg(test)]
             log: Default::default(),
         }
@@ -216,6 +219,7 @@ impl Git {
     /// Forgets the failed commands of an earlier request.
     pub fn forget(&self) {
         self.trail.borrow_mut().clear();
+        self.check.borrow_mut().take();
     }
 }
 
@@ -353,7 +357,8 @@ impl Git {
     /// The report of a failure: what failed since the last `forget`, and the state of the repository.
     pub fn report(&self, error: &GitError) -> crate::problem::Report {
         let runs = std::mem::take(&mut *self.trail.borrow_mut());
-        let state = self.state();
+        let mut state = self.state();
+        state.check = self.check.borrow().clone();
         // The look at the repository is not part of the problem.
         self.forget();
         let mut report = crate::problem::classify(error, &runs, &state, cfg!(windows));
@@ -592,6 +597,7 @@ impl Git {
     fn held(&self, theirs: &str) -> Result<Vec<(String, String)>, GitError> {
         let files = self.rewritten(theirs)?;
         if files.is_empty() {
+            *self.check.borrow_mut() = Some("Before the pull: rewrites nothing; locked: none".into());
             return Ok(Vec::new());
         }
         let open = self.open_files()?;
@@ -606,6 +612,13 @@ impl Git {
         }
         held.sort();
         held.dedup();
+        let locked = if held.is_empty() { "none".to_string() } else { held.iter().map(|(f, _)| f.as_str()).collect::<Vec<_>>().join(", ") };
+        // A long pull names the first files only.
+        let mut rewrites = files.iter().take(20).cloned().collect::<Vec<_>>().join(", ");
+        if files.len() > 20 {
+            rewrites.push_str(&format!(" and {} more", files.len() - 20));
+        }
+        *self.check.borrow_mut() = Some(format!("Before the pull: rewrites {rewrites}; locked: {locked}"));
         Ok(held)
     }
 
@@ -667,7 +680,9 @@ impl Git {
         self.run(&["fetch", "-q", &up.remote, &up.branch])?;
         let theirs = format!("refs/remotes/{}/{}", up.remote, up.branch);
         let behind = self.run(&["rev-list", "--count", &format!("HEAD..{theirs}")])?.stdout.trim() != "0";
-        if behind {
+        if !behind {
+            *self.check.borrow_mut() = Some("Before the pull: nothing new on the server, no pull".into());
+        } else {
             let held = self.held(&theirs)?;
             if !held.is_empty() {
                 return Err(GitError::Open(held));
@@ -1473,6 +1488,11 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read_to_string(r.notes.join("20261201_090000-infra.md")).unwrap(), "edited\n");
         let server_log = r.git_in(&server).run(&["log", "-1", "--format=%s", "main"]).unwrap().stdout;
         assert_eq!(server_log, "here\n");
+        let report = git.report(&GitError::Failed("x".into()));
+        assert_eq!(report.state.check.as_deref(), Some("Before the pull: nothing new on the server, no pull"));
+        // Another request starts without it.
+        git.forget();
+        assert_eq!(git.report(&GitError::Failed("x".into())).state.check, None);
     }
 
     #[test]
@@ -1492,6 +1512,7 @@ pub(crate) mod tests {
         let report = git.report(&err);
         assert_eq!(report.title, "Tracker.xlsx is open in another program");
         assert!(!steps(&report).contains("delete"), "{}", steps(&report));
+        assert_eq!(report.state.check.as_deref(), Some("Before the pull: rewrites 20261202_090000-web.md, Tracker.xlsx; locked: Tracker.xlsx"));
         // A file the rebase does not rewrite is never probed into a stop.
         let r = repo();
         let (_server, other) = open_tracker(&r);

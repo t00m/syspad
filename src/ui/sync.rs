@@ -690,6 +690,9 @@ fn report_view(ui: &mut egui::Ui, report: &crate::problem::Report, running: bool
     }
     egui::CollapsingHeader::new("Git output").default_open(false).show(ui, |ui| {
         egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
+            if let Some(check) = &report.state.check {
+                ui.monospace(check);
+            }
             for ran in &report.runs {
                 let code = ran.code.map_or("none (stopped)".to_string(), |c| c.to_string());
                 ui.monospace(hide_credentials(&format!("$ {}\nExit code: {code}\n{}{}", ran.command(), ran.stderr, ran.stdout)));

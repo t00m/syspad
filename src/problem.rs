@@ -44,6 +44,8 @@ pub struct State {
     /// A lock file of git and how old it is.
     pub lock: Option<(String, Duration)>,
     pub git_version: String,
+    /// What the check before the pull found, such as "Before the pull: rewrites a.xlsx; locked: none".
+    pub check: Option<String>,
 }
 
 /// The kinds of problem syspad tells apart.
@@ -422,6 +424,9 @@ pub fn details(r: &Report, version: &str, os: &str) -> String {
     if let Some(up) = &st.upstream {
         let _ = writeln!(t, "Upstream: {}/{} at {}", up.remote, up.branch, up.url);
     }
+    if let Some(check) = &st.check {
+        let _ = writeln!(t, "{check}");
+    }
     if let Some(busy) = st.busy {
         let _ = writeln!(t, "Unfinished: {busy}");
     }
@@ -545,6 +550,17 @@ mod tests {
         assert_eq!(r.steps.iter().filter(|s| s.starts_with("Save and close")).count(), 2);
         assert_eq!(r.steps[2], "Click Sync now.");
         assert!(r.steps[4].contains("delete b/.~lock.plan.ods#"), "{:?}", r.steps);
+    }
+
+    #[test]
+    fn check_is_in_details() {
+        let mut st = state();
+        st.check = Some("Before the pull: rewrites a.xlsx, b.md; locked: none".into());
+        let error = GitError::Failed("x".into());
+        let r = classify(&error, &[ran("pull -q --rebase --autostash origin main", 128, "error: unable to unlink old 'a.xlsx': Invalid argument")], &st, true);
+        let text = details(&r, "1.7.0", "windows");
+        assert!(text.contains("\nBefore the pull: rewrites a.xlsx, b.md; locked: none\n"), "{text}");
+        assert!(!details(&report("pull", "x"), "1.7.0", "linux").contains("Before the pull"));
     }
 
     #[test]

@@ -5797,3 +5797,16 @@ fn file_open_is_logged() {
     let log = fs::read_to_string(program.join("sync.log")).unwrap();
     assert!(log.contains("Problem: file-open") && log.contains(TRACKER_OPEN) && log.contains("~$Tracker.xlsx"), "{log}");
 }
+
+#[test]
+fn check_in_git_output() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = synced_harness(&r);
+    let state = crate::problem::State { check: Some("Before the pull: rewrites a.xlsx; locked: none".into()), ..Default::default() };
+    inject_report(&mut h, crate::git::GitError::Failed("x".into()), "error: unable to unlink old 'a.xlsx': Invalid argument", state);
+    sync_window(&mut h);
+    h.get_by_label("Git output").click();
+    h.run();
+    h.get_by_label("Before the pull: rewrites a.xlsx; locked: none");
+}
