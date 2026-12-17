@@ -283,7 +283,9 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                         // The close icon goes in a slot at the right end of the tab, inside its highlight.
                         let slot = egui::IdSalt::new("close");
                         let size = egui::vec2(TAB_WIDTH, ui.spacing().interact_size.y);
+                        // An unsaved tab shows its red fill also when it is not the active one.
                         let button = egui::Button::selectable(i == app.active, title(session))
+                            .frame_when_inactive(i == app.active || dirty)
                             .truncate()
                             .right_text(egui::Atom::custom(slot, egui::vec2(CLOSE_WIDTH, size.y)))
                             .min_size(size);

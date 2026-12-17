@@ -1303,6 +1303,29 @@ fn unsaved_tab_is_red() {
     assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, None);
 }
 
+/// True when a red rect is painted around the tab with this title.
+fn tab_painted_red(h: &Harness<'_, SyspadApp>, title: &str) -> bool {
+    let tab = h.get_by_role_and_label(Role::Button, title).rect();
+    let red = unsaved_fill(h);
+    h.output().shapes.iter().any(|c| match &c.shape {
+        eframe::egui::Shape::Rect(r) => r.fill == red && r.rect.expand(1.0).contains_rect(tab.shrink(2.0)),
+        _ => false,
+    })
+}
+
+#[test]
+fn inactive_unsaved_tab_is_painted_red() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    edit_note(&mut h, "ALPHA");
+    type_text(&mut h, "x");
+    assert!(tab_painted_red(&h, "ALPHAx"), "the active tab");
+    open_note(&mut h, "BRAVO");
+    assert!(tab_painted_red(&h, "ALPHAx"), "the inactive tab");
+    assert!(!tab_painted_red(&h, "BRAVO"));
+}
+
 #[test]
 fn saved_tab_is_no_longer_red() {
     let tmp = tempfile::tempdir().unwrap();
