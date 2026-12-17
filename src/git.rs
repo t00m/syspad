@@ -548,21 +548,14 @@ impl Git {
         Ok(open)
     }
 
-    /// The open files (with their owner files) that a pull from `up` would rewrite. Fetches first.
-    fn touched(&self, up: &Upstream, open: Vec<(String, String)>) -> Result<Vec<(String, String)>, GitError> {
-        self.run(&["fetch", "-q", &up.remote, &up.branch])?;
-        let theirs = format!("refs/remotes/{}/{}", up.remote, up.branch);
-        let behind = self.run(&["rev-list", "--count", &format!("HEAD..{theirs}")])?.stdout.trim().to_string();
-        // Nothing new on the server: the rebase rewrites no file.
-        if behind == "0" {
-            return Ok(Vec::new());
-        }
+    /// The open files (with their owner files) that a rebase onto `theirs` would rewrite.
+    fn touched(&self, theirs: &str, open: Vec<(String, String)>) -> Result<Vec<(String, String)>, GitError> {
         let paths: Vec<&str> = open.iter().flat_map(|(f, o)| [f.as_str(), o.as_str()]).collect();
-        let base = self.run(&["merge-base", "HEAD", &theirs])?.stdout.trim().to_string();
+        let base = self.run(&["merge-base", "HEAD", theirs])?.stdout.trim().to_string();
         let mut changed = Vec::new();
         // Changed on the server, changed by local commits the rebase replays, or held by the autostash.
         for args in [
-            vec!["diff", "-z", "--name-only", &base, &theirs, "--"],
+            vec!["diff", "-z", "--name-only", &base, theirs, "--"],
             vec!["diff", "-z", "--name-only", &base, "HEAD", "--"],
             vec!["diff", "-z", "--name-only", "HEAD", "--"],
         ] {
@@ -626,16 +619,22 @@ impl Git {
         let up = self.upstream(&branch)?.ok_or(GitError::NoUpstream(branch))?;
         self.ignore()?;
         self.untrack_temp()?;
-        let open = self.open_files()?;
-        if !open.is_empty() {
-            let touched = self.touched(&up, open)?;
-            if !touched.is_empty() {
-                return Err(GitError::Open(touched));
+        // A rebase resets every changed file for its autostash even with nothing to apply: pull only when needed.
+        self.run(&["fetch", "-q", &up.remote, &up.branch])?;
+        let theirs = format!("refs/remotes/{}/{}", up.remote, up.branch);
+        let behind = self.run(&["rev-list", "--count", &format!("HEAD..{theirs}")])?.stdout.trim() != "0";
+        if behind {
+            let open = self.open_files()?;
+            if !open.is_empty() {
+                let touched = self.touched(&theirs, open)?;
+                if !touched.is_empty() {
+                    return Err(GitError::Open(touched));
+                }
             }
         }
         let before = self.head()?;
         let pull = ["pull", "-q", "--rebase", "--autostash", up.remote.as_str(), up.branch.as_str()];
-        let out = self.output(&pull)?;
+        let out = if behind { self.output(&pull)? } else { Out { code: Some(0), stdout: String::new(), stderr: String::new() } };
         let mut synced = Synced::default();
         if !out.ok() {
             self.keep(&pull, &out);
@@ -1416,6 +1415,26 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn nothing_to_pull_pushes_only() {
+        let r = repo();
+        let server = with_upstream(&r);
+        let git = r.git();
+        std::fs::write(r.notes.join("20261203_090000-ops.md"), "from here").unwrap();
+        commit_all(&git, "here");
+        // An uncommitted change the autostash of a rebase would reset.
+        std::fs::write(r.notes.join("20261201_090000-infra.md"), "edited\n").unwrap();
+        git.log.borrow_mut().clear();
+        git.sync(now()).unwrap();
+        let ran: Vec<String> = git.log.borrow().iter().map(|a| a[0].clone()).collect();
+        assert!(ran.contains(&"fetch".to_string()) && ran.contains(&"push".to_string()), "{ran:?}");
+        assert!(!ran.iter().any(|c| ["pull", "rebase", "stash", "reset", "merge"].contains(&c.as_str())), "{ran:?}");
+        assert_eq!(git.run(&["stash", "list"]).unwrap().stdout, "");
+        assert_eq!(std::fs::read_to_string(r.notes.join("20261201_090000-infra.md")).unwrap(), "edited\n");
+        let server_log = r.git_in(&server).run(&["log", "-1", "--format=%s", "main"]).unwrap().stdout;
+        assert_eq!(server_log, "here\n");
+    }
+
+    #[test]
     fn ignore_write_failure_stops() {
         let r = repo();
         let server = with_upstream(&r);
@@ -1917,9 +1936,10 @@ pub(crate) mod tests {
         let git = offline(&r);
         let err = git.sync(now()).unwrap_err();
         let report = git.report(&err);
-        let pull = report.runs.iter().find(|ran| ran.args[0] == "pull").expect("pull is kept");
-        assert!(matches!(pull.code, Some(c) if c != 0), "{:?}", pull.code);
-        assert!(pull.stderr.contains("gone.git") && pull.stderr.lines().count() > 1, "{}", pull.stderr);
+        // The fetch before the pull is the command that fails offline.
+        let fetch = report.runs.iter().find(|ran| ran.args[0] == "fetch").expect("fetch is kept");
+        assert!(matches!(fetch.code, Some(c) if c != 0), "{:?}", fetch.code);
+        assert!(fetch.stderr.contains("gone.git") && fetch.stderr.lines().count() > 1, "{}", fetch.stderr);
         assert_eq!(report.state.branch, "main");
         assert!(report.state.on_branch);
         assert!(report.state.git_version.starts_with("git version"), "{}", report.state.git_version);
@@ -2085,7 +2105,12 @@ pub(crate) mod tests {
     fn failed_abort_names_the_file() {
         use std::os::unix::fs::PermissionsExt;
         let r = repo();
-        with_upstream(&r);
+        let server = with_upstream(&r);
+        // The server has news, so the sync pulls.
+        let other = clone(&r, &server, "other");
+        std::fs::write(other.join("20261202_090000-web.md"), "from the other machine").unwrap();
+        commit_all(&r.git_in(&other), "other");
+        r.git_in(&other).run(&["push", "-q"]).unwrap();
         // A git whose pull stops half-way and whose abort can't write a file, as with Excel on Windows.
         let fake = r.tmp.path().join("locked-git");
         let script = "#!/bin/sh\n\
