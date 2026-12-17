@@ -3222,7 +3222,7 @@ fn trash_in_the_window_commits_removal() {
     h.get_by_label("Move to trash").click();
     h.run();
     settle_commit(&mut h, &r, "syspad: delete 20261201_090000-infra.md");
-    assert!(r.git().run(&["ls-files"]).unwrap().stdout.is_empty());
+    assert_eq!(r.git().run(&["ls-files"]).unwrap().stdout, ".gitignore\n");
 }
 
 #[test]
@@ -3537,7 +3537,7 @@ fn keep_local_rename_is_committed_later() {
     h.get_by_label("Commit anyway").click();
     h.run();
     settle_commit(&mut h, &r, "syspad: rename 20261201_090000-infra.md to 20261201_090000-web.md");
-    assert_eq!(r.git().run(&["ls-files"]).unwrap().stdout, "20261201_090000-web.md\n");
+    assert_eq!(r.git().run(&["ls-files"]).unwrap().stdout, ".gitignore\n20261201_090000-web.md\n");
     assert_eq!(r.git().run(&["status", "--porcelain", "--", "*.md"]).unwrap().stdout, "");
 }
 

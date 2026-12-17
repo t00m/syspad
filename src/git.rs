@@ -431,8 +431,14 @@ impl Git {
     }
 }
 
-/// Lines syspad needs in `.gitignore`: per-machine settings, deleted notes and the metadata dictionary stay home.
-pub const IGNORE: &[&str] = &[".syspad.conf", ".trash/", crate::dictionary::FILE_NAME];
+/// Lines syspad needs in `.gitignore`: per-machine settings, deleted notes and the metadata dictionary stay home,
+/// then temporary files of office programs, systems, editors and syspad's own save (`\#` keeps `#` from starting a comment).
+pub const IGNORE: &[&str] = &[
+    ".syspad.conf", ".trash/", crate::dictionary::FILE_NAME,
+    "~$*", "~*.tmp", ".~lock.*#", "Thumbs.db", "desktop.ini", ".DS_Store", "*~", ".*.swp", ".*.swo", ".*.kate-swp", "\\#*#", ".#*", ".directory", ".Trash-*", ".nfs*", ".fuse_hidden*", ".*.tmp",
+];
+/// The temporary file lines of `IGNORE`: a tracked file that matches one is untracked.
+pub const TEMP: &[&str] = IGNORE.split_at(3).1;
 /// Lines syspad needs in `.gitattributes`: bookmarks of two machines merge, notes keep LF.
 pub const ATTRIBUTES: &[&str] = &[".bookmarks merge=union", "*.md text eol=lf"];
 
@@ -459,6 +465,15 @@ fn complete(file: &Path, lines: &[&str]) -> io::Result<bool> {
 }
 
 impl Git {
+    /// Adds syspad's missing lines to `.gitignore` and commits it alone.
+    pub fn ignore(&self) -> Result<(), GitError> {
+        let file = self.dir.join(".gitignore");
+        if complete(&file, IGNORE).map_err(|e| GitError::Failed(format!("Can't write .gitignore: {e}")))? {
+            self.commit(&[".gitignore".into()], "syspad: set up sync")?;
+        }
+        Ok(())
+    }
+
     /// Makes sure `.gitignore` and `.gitattributes` hold syspad's lines, and commits them.
     pub fn setup(&self) -> Result<(), GitError> {
         for (name, lines) in [(".gitignore", IGNORE), (".gitattributes", ATTRIBUTES)] {
@@ -511,6 +526,7 @@ impl Git {
         }
         let branch = self.run(&["symbolic-ref", "--short", "HEAD"])?.stdout.trim().to_string();
         let up = self.upstream(&branch)?.ok_or(GitError::NoUpstream(branch))?;
+        self.ignore()?;
         let before = self.head()?;
         let pull = ["pull", "-q", "--rebase", "--autostash", up.remote.as_str(), up.branch.as_str()];
         let out = self.output(&pull)?;
@@ -927,6 +943,8 @@ pub(crate) mod tests {
         let git = r.git();
         git.run(&["remote", "add", "origin", server.to_str().unwrap()]).unwrap();
         std::fs::write(r.notes.join("20261201_090000-infra.md"), "first\n").unwrap();
+        // A folder syspad set up already has its ignore lines.
+        complete(&r.notes.join(".gitignore"), IGNORE).unwrap();
         git.run(&["add", "-A"]).unwrap();
         git.run(&["commit", "-q", "-m", "first"]).unwrap();
         git.run(&["push", "-q", "-u", "origin", "main"]).unwrap();
@@ -1061,7 +1079,16 @@ pub(crate) mod tests {
         std::fs::write(r.notes.join(".gitignore"), "*.bak").unwrap();
         std::fs::write(r.notes.join(".gitattributes"), "*.md text eol=lf\n").unwrap();
         git.setup().unwrap();
-        assert_eq!(std::fs::read_to_string(r.notes.join(".gitignore")).unwrap(), "*.bak\n.syspad.conf\n.trash/\n.syspad-metadata.json\n");
+        let mut want = String::from("*.bak\n");
+        for line in IGNORE {
+            want.push_str(line);
+            want.push('\n');
+        }
+        assert!(want.starts_with("*.bak\n.syspad.conf\n.trash/\n.syspad-metadata.json\n"), "{want}");
+        for line in ["~$*", "~*.tmp", ".~lock.*#", "Thumbs.db", "desktop.ini", ".DS_Store", "*~", ".*.swp", ".*.swo", ".*.kate-swp", "\\#*#", ".#*", ".directory", ".Trash-*", ".nfs*", ".fuse_hidden*", ".*.tmp"] {
+            assert!(IGNORE.contains(&line), "{line}");
+        }
+        assert_eq!(std::fs::read_to_string(r.notes.join(".gitignore")).unwrap(), want);
         assert_eq!(std::fs::read_to_string(r.notes.join(".gitattributes")).unwrap(), "*.md text eol=lf\n.bookmarks merge=union\n");
         let (subject, mut files) = last_commit(&git);
         files.sort();
@@ -1075,6 +1102,74 @@ pub(crate) mod tests {
         std::fs::create_dir(r.notes.join(".trash")).unwrap();
         std::fs::write(r.notes.join(".trash/x.md"), "x").unwrap();
         assert_eq!(git.run(&["status", "--porcelain"]).unwrap().stdout, "");
+    }
+
+    #[test]
+    fn ignore_lines_spare_notes() {
+        let r = repo();
+        let git = r.git();
+        git.setup().unwrap();
+        let ignored = |name: &str| git.output(&["check-ignore", "-q", "--no-index", name]).unwrap().ok();
+        for name in ["20261202_072721-basis.md", "20261202_072721_basis.md", "resources/attachments/Tracker.xlsx", "resources/attachments/Document.docx", ".bookmarks", ".gitignore", "resources/templates/Incident report.md"] {
+            assert!(!ignored(name), "{name} is ignored");
+        }
+        for name in ["resources/attachments/~$Tracker.xlsx", "~WRL0001.tmp", ".~lock.plan.ods#", "Thumbs.db", "desktop.ini", ".DS_Store", "note.md~", ".note.md.swp", ".note.md.swo", ".note.md.kate-swp", "#note.md#", ".#note.md", ".directory", ".Trash-1000", ".nfs0001", ".fuse_hidden0001", ".20261202_072721-basis.md.tmp"] {
+            assert!(ignored(name), "{name} is not ignored");
+        }
+    }
+
+    #[test]
+    fn sync_completes_ignore_lines() {
+        let r = repo();
+        let server = with_upstream(&r);
+        let git = r.git();
+        std::fs::write(r.notes.join(".gitignore"), "*.bak\n.syspad.conf\n").unwrap();
+        commit_all(&git, "old ignore");
+        git.run(&["push", "-q"]).unwrap();
+        let other = clone(&r, &server, "other");
+        std::fs::write(other.join("20261202_090000-web.md"), "from the other machine").unwrap();
+        commit_all(&r.git_in(&other), "other");
+        r.git_in(&other).run(&["push", "-q"]).unwrap();
+        // Something the user staged stays out of syspad's commit.
+        std::fs::write(r.notes.join("staged.txt"), "mine").unwrap();
+        git.run(&["add", "staged.txt"]).unwrap();
+        git.sync(now()).unwrap();
+        let text = std::fs::read_to_string(r.notes.join(".gitignore")).unwrap();
+        assert!(text.starts_with("*.bak\n.syspad.conf\n.trash/\n"), "{text}");
+        assert!(text.contains("~$*\n"), "{text}");
+        let (subject, files) = last_commit(&git);
+        assert_eq!((subject.as_str(), files), ("syspad: set up sync", vec![".gitignore".to_string()]));
+        // The pull ran after it, and the commit reached the server.
+        assert_eq!(std::fs::read_to_string(r.notes.join("20261202_090000-web.md")).unwrap(), "from the other machine");
+        let server_log = r.git_in(&server).run(&["log", "--format=%s", "main"]).unwrap().stdout;
+        assert!(server_log.starts_with("syspad: set up sync\nother\n"), "{server_log}");
+        assert_eq!(git.run(&["diff", "--cached", "--name-only"]).unwrap().stdout, "staged.txt\n");
+        // A second sync adds nothing.
+        let head = git.run(&["rev-parse", "HEAD"]).unwrap().stdout;
+        git.sync(now()).unwrap();
+        assert_eq!(git.run(&["rev-parse", "HEAD"]).unwrap().stdout, head);
+    }
+
+    #[test]
+    fn ignore_write_failure_stops() {
+        let r = repo();
+        let server = with_upstream(&r);
+        let git = r.git();
+        let other = clone(&r, &server, "other");
+        std::fs::write(other.join("20261202_090000-web.md"), "from the other machine").unwrap();
+        commit_all(&r.git_in(&other), "other");
+        r.git_in(&other).run(&["push", "-q"]).unwrap();
+        // A folder named .gitignore can't be read or written as a file.
+        std::fs::remove_file(r.notes.join(".gitignore")).unwrap();
+        std::fs::create_dir(r.notes.join(".gitignore")).unwrap();
+        git.log.borrow_mut().clear();
+        let err = git.sync(now()).unwrap_err();
+        assert!(err.to_string().starts_with("Can't write .gitignore: "), "{err}");
+        assert!(!changes_anything(&git), "{:?}", git.log.borrow());
+        assert!(!r.notes.join("20261202_090000-web.md").exists());
+        let report = git.report(&err);
+        assert_eq!(report.kind, crate::problem::Kind::Unknown);
+        assert_eq!(report.title, err.to_string());
     }
 
     /// A second clone of the server, with a test user.
@@ -1234,7 +1329,7 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read_to_string(r.notes.join(NOTE)).unwrap(), "remote text\n");
         assert_eq!(std::fs::read_to_string(r.notes.join(copy)).unwrap(), "local text\n");
         let server_files = r.git_in(&server).run(&["ls-tree", "--name-only", "main"]).unwrap().stdout;
-        assert_eq!(server_files, format!("{NOTE}\n{copy}\n"));
+        assert_eq!(server_files, format!(".gitignore\n{NOTE}\n{copy}\n"));
         let bad: Vec<_> = git.log.borrow().iter().filter(|a| destructive(a)).cloned().collect();
         assert!(bad.is_empty(), "{bad:?}");
     }
@@ -1268,13 +1363,13 @@ pub(crate) mod tests {
     #[test]
     fn conflict_outside_notes_stops() {
         let r = repo();
-        conflict(&r, ".gitignore");
+        conflict(&r, "todo.txt");
         let git = r.git();
         let err = git.sync(now()).unwrap_err();
-        assert_eq!(err.to_string(), "Sync stopped: resolve the conflict in .gitignore with git");
+        assert_eq!(err.to_string(), "Sync stopped: resolve the conflict in todo.txt with git");
         assert_eq!(git.busy(), Ok(None));
         assert_eq!(last_commit(&git).0, "local change");
-        assert_eq!(std::fs::read_to_string(r.notes.join(".gitignore")).unwrap(), "local text\n");
+        assert_eq!(std::fs::read_to_string(r.notes.join("todo.txt")).unwrap(), "local text\n");
     }
 
     /// Events of the worker until `done` holds for one, at most 30 seconds.
