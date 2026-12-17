@@ -165,6 +165,8 @@ fn projects_tab_lists_project_notes() {
     let mut h = harness(tmp.path());
     h.state_mut().sidebar.project = Some("infra".into());
     h.run();
+    // Notes of 2026-12-01 sit under a day that starts closed.
+    open_day(&mut h, "2026-12-01");
     h.get_by_label_contains("Kernel update");
     h.get_by_label_contains("Disk full on db01");
     assert!(h.query_by_label_contains("Rotate logs").is_none());
@@ -437,7 +439,7 @@ fn icon_glyphs_are_in_fonts() {
     let font = eframe::egui::FontId::proportional(14.0);
     use egui_phosphor::regular as ph;
     let views = [ph::LIST, ph::NOTE, ph::BOOKMARK_SIMPLE, ph::STACK, ph::PAPERCLIP, ph::IMAGE];
-    let bar = [ph::FLOPPY_DISK, ph::EYE, ph::MAGNIFYING_GLASS, ph::TERMINAL_WINDOW, ph::TAG, ph::LIST_BULLETS];
+    let bar = [ph::CARET_RIGHT, ph::CARET_DOWN, ph::FLOPPY_DISK, ph::EYE, ph::MAGNIFYING_GLASS, ph::TERMINAL_WINDOW, ph::TAG, ph::LIST_BULLETS];
     for icon in ["➕", "✏", "🗑", "★", "•", "×"].into_iter().chain(views).chain(bar) {
         assert!(h.ctx.fonts_mut(|f| f.has_glyphs(&font, icon)), "missing glyph {icon}");
     }
@@ -487,7 +489,11 @@ fn projects_period_filters_and_steps() {
     let mut h = harness(tmp.path());
     h.state_mut().sidebar.project = Some("infra".into());
     h.run();
+    // Older days start closed.
+    open_day(&mut h, "2025-12-01");
     h.get_by_label_contains("Last year");
+    // The pointer leaves the list: over the calendar that appears below, a hovered day makes its grid bounce.
+    h.hover_at(eframe::egui::pos2(900.0, 600.0));
     h.state_mut().sidebar.period = crate::query::Period::Month(2026, 12);
     h.run();
     h.get_by_label("December 2026");
@@ -2336,6 +2342,8 @@ fn row_menu_holds_all_actions() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
     let mut h = harness(tmp.path());
+    // Notes of 2026-12-01 sit under a day that starts closed.
+    open_day(&mut h, "2026-12-01");
     let actions = ["Open", "Edit", "Duplicate", "Bookmark", "Export…", "Move to trash"];
     for a in actions {
         assert!(h.query_by_label(a).is_none(), "{a} is outside the menu");
@@ -2364,6 +2372,8 @@ fn open_menu_stays_with_its_note() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
     let mut h = harness(tmp.path());
+    // Notes of 2026-12-01 sit under a day that starts closed.
+    open_day(&mut h, "2026-12-01");
     click_nth(&mut h, "•••", 1);
     // A newer note moves all rows down while the menu is open.
     fs::write(tmp.path().join("20261205_080000-new.md"), "Newest").unwrap();
@@ -2379,6 +2389,8 @@ fn ctrl_and_shift_click_select_rows() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
     let mut h = harness(tmp.path());
+    // Notes of 2026-12-01 sit under a day that starts closed.
+    open_day(&mut h, "2026-12-01");
     click_row(&mut h, "Kernel update", Modifiers::COMMAND);
     click_row(&mut h, "Disk full", Modifiers::COMMAND);
     assert_eq!(selected(&h), [DISK, KERNEL]);
@@ -2405,6 +2417,8 @@ fn hidden_notes_leave_the_selection() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
     let mut h = harness(tmp.path());
+    // Notes of 2026-12-01 sit under a day that starts closed.
+    open_day(&mut h, "2026-12-01");
     for t in ["Kernel update", "Rotate logs"] {
         click_row(&mut h, t, Modifiers::COMMAND);
     }
@@ -2421,6 +2435,8 @@ fn selection_is_bookmarked_and_trashed_together() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
     let mut h = harness(tmp.path());
+    // Notes of 2026-12-01 sit under a day that starts closed.
+    open_day(&mut h, "2026-12-01");
     row_menu(&mut h, 0, "Bookmark");
     open_note(&mut h, "Rotate logs");
     h.state_mut().sidebar.selection.paths.clear();
@@ -2453,9 +2469,12 @@ fn trash_goes_on_after_a_missing_file() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
     let mut h = harness(tmp.path());
+    // Notes of 2026-12-01 sit under a day that starts closed.
+    open_day(&mut h, "2026-12-01");
     for t in ["Kernel update", "Rotate logs"] {
         click_row(&mut h, t, Modifiers::COMMAND);
     }
+    no_watch(&mut h);
     fs::remove_file(tmp.path().join(LOGS)).unwrap();
     h.get_by_label("Move to trash").click();
     h.run();
@@ -2480,6 +2499,8 @@ fn one_note_is_exported_as_markdown() {
     fs::create_dir(&dir).unwrap();
     seed(&dir);
     let mut h = harness(&dir);
+    // Notes of 2026-12-01 sit under a day that starts closed.
+    open_day(&mut h, "2026-12-01");
     row_menu(&mut h, 1, "Export…");
     assert_eq!(h.state().files.as_ref().unwrap().path, tmp.path().join(LOGS).display().to_string());
     export_to(&mut h, &out);
@@ -2500,6 +2521,8 @@ fn selection_is_exported_as_saved() {
     fs::create_dir(&dir).unwrap();
     seed(&dir);
     let mut h = harness(&dir);
+    // Notes of 2026-12-01 sit under a day that starts closed.
+    open_day(&mut h, "2026-12-01");
     open_note(&mut h, "Rotate logs");
     for t in ["Rotate logs", "Kernel update"] {
         click_row(&mut h, t, Modifiers::COMMAND);
@@ -6317,4 +6340,135 @@ fn check_in_git_output() {
     h.get_by_label("Git output").click();
     h.run();
     h.get_by_label("Before the pull: rewrites a.xlsx; locked: none");
+}
+
+/// Notes on two days: Alpha (web, 09:05) and Bravo (db, 10:00) on 2026-12-17, Delta (db, 08:00) on 2026-12-15.
+fn notes_on_two_days(dir: &Path) {
+    fs::write(dir.join("20261217_090500-web.md"), "Alpha").unwrap();
+    fs::write(dir.join("20261217_100000-db.md"), "Bravo").unwrap();
+    fs::write(dir.join("20261215_080000-db.md"), "Delta").unwrap();
+}
+
+/// Label of a day row, open or closed.
+fn day_label(day: &str, count: usize, open: bool) -> String {
+    use egui_phosphor::regular as ph;
+    format!("{} {day} ({count})", if open { ph::CARET_DOWN } else { ph::CARET_RIGHT })
+}
+
+/// Opens a day of the notes list that starts closed.
+fn open_day(h: &mut Harness<'_, SyspadApp>, day: &str) {
+    h.get_by_label_contains(&format!("{day} (")).click();
+    h.run();
+}
+
+#[test]
+fn notes_list_has_a_row_per_day() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_on_two_days(tmp.path());
+    let h = harness(tmp.path());
+    let newest = h.get_by_label(&day_label("2026-12-17", 2, true)).rect();
+    let alpha = h.get_by_label_contains("Alpha").rect();
+    let older = h.get_by_label(&day_label("2026-12-15", 1, false)).rect();
+    assert!(newest.top() < alpha.top() && alpha.top() < older.top());
+    assert!(h.query_by_label_contains("Delta").is_none(), "the older day starts closed");
+}
+
+#[test]
+fn days_without_listed_notes_have_no_row() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_on_two_days(tmp.path());
+    let mut h = harness(tmp.path());
+    h.state_mut().sidebar.project = Some("web".into());
+    h.run();
+    h.get_by_label(&day_label("2026-12-17", 1, true));
+    assert!(h.query_by_label_contains("2026-12-15").is_none());
+}
+
+#[test]
+fn day_row_click_expands_and_collapses() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_on_two_days(tmp.path());
+    let mut h = harness(tmp.path());
+    h.get_by_label(&day_label("2026-12-15", 1, false)).click();
+    h.run();
+    h.get_by_label(&day_label("2026-12-15", 1, true));
+    h.get_by_label_contains("Delta");
+    h.get_by_label(&day_label("2026-12-15", 1, true)).click();
+    h.run();
+    assert!(h.query_by_label_contains("Delta").is_none());
+    h.get_by_label(&day_label("2026-12-17", 2, true)).click();
+    h.run();
+    assert!(h.query_by_label_contains("Alpha").is_none());
+}
+
+#[test]
+fn day_and_note_rows_have_one_height() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_on_two_days(tmp.path());
+    let h = harness(tmp.path());
+    let day = h.get_by_label(&day_label("2026-12-17", 2, true)).rect();
+    let first = h.get_by_label_contains("Bravo").rect();
+    let second = h.get_by_label_contains("Alpha").rect();
+    assert!((day.height() - first.height()).abs() < 0.5, "{} vs {}", day.height(), first.height());
+    // Rows sit at a fixed step, so the list can draw only those in view.
+    assert!(((first.top() - day.top()) - (second.top() - first.top())).abs() < 0.5);
+}
+
+#[test]
+fn note_row_shows_the_time_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_on_two_days(tmp.path());
+    let h = harness(tmp.path());
+    let row = h.get_by_label_contains("09:05");
+    assert!(h.query_by_label_contains("2026-12-17 09:05").is_none(), "the date is on the day row only");
+    let day = h.get_by_label(&day_label("2026-12-17", 2, true)).rect();
+    assert!(row.rect().left() > day.left() + 4.0, "the note row is indented under its day");
+}
+
+#[test]
+fn open_note_row_is_marked_under_its_day() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_on_two_days(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "Alpha");
+    let row = h.get_all_by_label_contains("Alpha").next().unwrap().rect();
+    let stroke = h.ctx.global_style().visuals.selection.stroke;
+    let marked = h.output().shapes.iter().any(|c| match &c.shape {
+        eframe::egui::Shape::Rect(r) => r.stroke == stroke && r.rect.expand(1.0).contains_rect(row.shrink(2.0)),
+        _ => false,
+    });
+    assert!(marked, "the active note has no outline");
+}
+
+#[test]
+fn bookmarks_stay_a_flat_list() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_on_two_days(tmp.path());
+    let mut h = harness(tmp.path());
+    row_menu(&mut h, 0, "Bookmark");
+    row_menu(&mut h, 1, "Bookmark");
+    pick_view(&mut h, "Bookmarks");
+    h.get_by_label_contains("2026-12-17 10:00");
+    h.get_by_label_contains("2026-12-17 09:05");
+    assert!(h.query_by_label_contains("2026-12-17 (").is_none());
+}
+
+#[test]
+fn note_count_ignores_collapsed_days() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_on_two_days(tmp.path());
+    let h = harness(tmp.path());
+    h.get_by_label("3 notes");
+}
+
+#[test]
+fn expanded_days_reset_at_start() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_on_two_days(tmp.path());
+    let mut h = harness(tmp.path());
+    open_day(&mut h, "2026-12-15");
+    h.get_by_label_contains("Delta");
+    let h = harness(tmp.path());
+    h.get_by_label(&day_label("2026-12-15", 1, false));
+    assert!(!conf(tmp.path()).contains("2026-12-15"));
 }

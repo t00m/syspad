@@ -35,6 +35,8 @@ pub(super) struct SidebarState {
     pub focus_search: bool,
     pub cache: SearchCache,
     pub selection: Selection,
+    /// Open and closed days of the notes list.
+    pub days: Days,
     /// Search of the Attachments view, and a request to focus it.
     pub attach_query: String,
     pub attach_focus: bool,
@@ -64,6 +66,7 @@ impl Default for SidebarState {
             focus_search: false,
             cache: SearchCache::default(),
             selection: Selection::default(),
+            days: Days::default(),
             attach_query: String::new(),
             attach_focus: false,
             image_query: String::new(),
@@ -102,6 +105,50 @@ impl Selection {
     }
 }
 
+/// Which days of the notes list are open. Kept in memory only, so each start shows the newest day open.
+#[derive(Default)]
+pub(super) struct Days {
+    opened: BTreeSet<NaiveDate>,
+    closed: BTreeSet<NaiveDate>,
+    /// Days closed during the search for `search_for`.
+    search_closed: BTreeSet<NaiveDate>,
+    search_for: String,
+}
+
+impl Days {
+    /// True if the day shows its notes. `newest` is the newest day of the list, open unless the user closed it.
+    /// While searching, every day is open unless closed during this search.
+    pub fn is_open(&mut self, day: NaiveDate, newest: NaiveDate, query: &str) -> bool {
+        let query = query.trim();
+        if self.search_for != query {
+            self.search_for = query.to_string();
+            self.search_closed.clear();
+        }
+        if !query.is_empty() {
+            return !self.search_closed.contains(&day);
+        }
+        self.opened.contains(&day) || (day == newest && !self.closed.contains(&day))
+    }
+
+    /// Opens a closed day, closes an open one.
+    pub fn toggle(&mut self, day: NaiveDate, newest: NaiveDate, query: &str) {
+        let open = self.is_open(day, newest, query);
+        if !query.trim().is_empty() {
+            if open {
+                self.search_closed.insert(day);
+            } else {
+                self.search_closed.remove(&day);
+            }
+        } else if open {
+            self.opened.remove(&day);
+            self.closed.insert(day);
+        } else {
+            self.closed.remove(&day);
+            self.opened.insert(day);
+        }
+    }
+}
+
 /// Notes open in tabs, so the list can mark them.
 #[derive(Default)]
 pub(super) struct OpenNotes {
@@ -120,6 +167,10 @@ pub(super) enum RowAction {
 }
 
 const TIME_FORMAT: &str = "%Y-%m-%d %H:%M";
+/// Time of a note row under its day row.
+const DAY_TIME_FORMAT: &str = "%H:%M";
+/// How far note rows sit right of their day row.
+const DAY_INDENT: f32 = 14.0;
 /// Width of the project filter, so both filters fit one row of the default panel.
 const PROJECT_WIDTH: f32 = 76.0;
 
@@ -295,13 +346,14 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     let hidden = found.len() - rows.len();
     note_count(ui, rows.len());
     if hidden == 0 {
-        return note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open);
+        return note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open, Some((&mut s.days, &s.query)));
     }
     // The list scrolls in what is left above the older row, so the row stays in sight.
     let spacing = ui.spacing();
     let reserve = spacing.interact_size.y + 3.0 * spacing.item_spacing.y + 1.0;
     let size = egui::vec2(ui.available_width(), (ui.available_height() - reserve).max(0.0));
-    let action = ui.allocate_ui(size, |ui| note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open)).inner;
+    let days = Some((&mut s.days, s.query.as_str()));
+    let action = ui.allocate_ui(size, |ui| note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open, days)).inner;
     if older_row(ui, hidden) {
         s.period = Period::All;
     }
@@ -364,7 +416,7 @@ fn bookmarks(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     note_count(ui, list.len());
     let rows: Vec<_> = list.iter().map(|n| (*n, n.title.as_str())).collect();
     let open = app.open_notes();
-    note_list(ui, &rows, &app.bookmarks, &mut app.sidebar.selection, &open)
+    note_list(ui, &rows, &app.bookmarks, &mut app.sidebar.selection, &open, None)
 }
 
 fn period_kind(p: Period) -> &'static str {
@@ -462,8 +514,8 @@ fn note_count(ui: &mut egui::Ui, n: usize) {
     }
 }
 
-/// Row text: a star if bookmarked, weak timestamp, the project as a tinted chip, then the title.
-fn row_text(ui: &egui::Ui, meta: &NoteMeta, text: &str, marked: bool, selected: bool) -> egui::text::LayoutJob {
+/// Row text: a star if bookmarked, weak timestamp in `time_format`, the project as a tinted chip, then the title.
+fn row_text(ui: &egui::Ui, meta: &NoteMeta, text: &str, marked: bool, selected: bool, time_format: &str) -> egui::text::LayoutJob {
     let font = egui::TextStyle::Body.resolve(ui.style());
     let visuals = ui.visuals();
     // Weak text can't be read on the color of a selected row.
@@ -476,7 +528,7 @@ fn row_text(ui: &egui::Ui, meta: &NoteMeta, text: &str, marked: bool, selected: 
     if marked {
         job.append("★ ", 0.0, egui::TextFormat::simple(font.clone(), normal));
     }
-    job.append(&meta.timestamp.format(TIME_FORMAT).to_string(), 0.0, time);
+    job.append(&meta.timestamp.format(time_format).to_string(), 0.0, time);
     // A tinted chip in both themes, so the project never reads as part of the title.
     let chip = egui::TextFormat {
         background: visuals.selection.bg_fill.gamma_multiply(0.45),
@@ -666,13 +718,21 @@ fn note_menu(ui: &mut egui::Ui, note: &NoteMeta, marked: bool, clicked: &mut Opt
     item("Move to trash", RowAction::Delete);
 }
 
-/// One row per note with a menu. Notes open in tabs are tinted. Updates the selection; returns any other action.
+/// A row of the notes list: a day with its note count and whether it is open, or the note at this index.
+enum Row {
+    Day(NaiveDate, usize, bool),
+    Note(usize),
+}
+
+/// One row per note with a menu. Notes open in tabs are tinted. With `days`, the notes sit under a row per day,
+/// which opens and closes on a click; `days` also holds the search text. Updates the selection; returns any other action.
 fn note_list(
     ui: &mut egui::Ui,
     list: &[(&NoteMeta, &str)],
     bookmarks: &Bookmarks,
     selection: &mut Selection,
     open: &OpenNotes,
+    mut days: Option<(&mut Days, &str)>,
 ) -> Option<RowAction> {
     if !selection.paths.is_empty() {
         // Drop notes a filter hides, so no action reaches a note that is not on screen.
@@ -683,17 +743,52 @@ fn note_list(
         ui.weak("No notes");
         return None;
     }
+    let newest = list[0].0.timestamp.date();
+    let rows: Vec<Row> = match &mut days {
+        None => (0..list.len()).map(Row::Note).collect(),
+        Some((days, query)) => {
+            // The list is newest first, so the notes of a day follow each other.
+            let mut rows = Vec::new();
+            let mut start = 0;
+            while start < list.len() {
+                let day = list[start].0.timestamp.date();
+                let end = start + list[start..].iter().take_while(|(n, _)| n.timestamp.date() == day).count();
+                let is_open = days.is_open(day, newest, query);
+                rows.push(Row::Day(day, end - start, is_open));
+                if is_open {
+                    rows.extend((start..end).map(Row::Note));
+                }
+                start = end;
+            }
+            rows
+        }
+    };
+    let grouped = days.is_some();
+    let time_format = if grouped { DAY_TIME_FORMAT } else { TIME_FORMAT };
     let mut clicked = None;
+    let mut toggled = None;
     let row_height = ui.spacing().interact_size.y.max(ui.text_style_height(&egui::TextStyle::Body));
     // Only the rows in view are laid out, so long lists stay fast.
-    egui::ScrollArea::vertical().id_salt("note-list").show_rows(ui, row_height, list.len(), |ui, range| {
-        for (n, text) in &list[range] {
+    egui::ScrollArea::vertical().id_salt("note-list").show_rows(ui, row_height, rows.len(), |ui, range| {
+        for row in &rows[range] {
+            let (n, text) = match *row {
+                Row::Note(i) => list[i],
+                Row::Day(day, count, is_open) => {
+                    if day_row(ui, day, count, is_open, row_height) {
+                        toggled = Some(day);
+                    }
+                    continue;
+                }
+            };
             let marked = bookmarks.contains(&n.path);
             let row = |ui: &mut egui::Ui| {
+                if grouped {
+                    ui.add_space(DAY_INDENT);
+                }
                 let dots = egui::Button::new("•••").small().frame(false);
                 egui::containers::menu::MenuButton::from_button(dots).ui(ui, |ui| note_menu(ui, n, marked, &mut clicked));
                 let selected = selection.paths.contains(&n.path);
-                let label = row_text(ui, n, text, marked, selected);
+                let label = row_text(ui, n, text, marked, selected, time_format);
                 // Painted behind the row afterwards, so the hover effect still shows on top.
                 let behind = ui.painter().add(egui::Shape::Noop);
                 let resp = ui.add(egui::Button::selectable(selected, label).truncate());
@@ -724,5 +819,81 @@ fn note_list(
             ui.scope_builder(egui::UiBuilder::new().scope_id(id), |ui| ui.horizontal(row));
         }
     });
+    if let (Some(day), Some((days, query))) = (toggled, days) {
+        days.toggle(day, newest, query);
+    }
     clicked
+}
+
+/// A day of the notes list: an arrow, the date and its number of notes, one row high and as wide as the list.
+/// True on a click.
+fn day_row(ui: &mut egui::Ui, day: NaiveDate, count: usize, is_open: bool, height: f32) -> bool {
+    use egui_phosphor::regular as ph;
+    let arrow = if is_open { ph::CARET_DOWN } else { ph::CARET_RIGHT };
+    let text = format!("{arrow} {} ({count})", day.format("%Y-%m-%d"));
+    // A fixed size, so the row is as high as a note row and never pushes the panel wider.
+    let size = egui::vec2(ui.available_width(), height);
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &text));
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.style().interact(&resp);
+        if resp.hovered() {
+            ui.painter().rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
+        }
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let at = egui::pos2(rect.left() + ui.spacing().button_padding.x, rect.center().y);
+        ui.painter().text(at, egui::Align2::LEFT_CENTER, text, font, visuals.text_color());
+    }
+    resp.clicked()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn day(d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 12, d).unwrap()
+    }
+
+    #[test]
+    fn only_the_newest_day_starts_open() {
+        let mut days = Days::default();
+        assert!(days.is_open(day(17), day(17), ""));
+        assert!(!days.is_open(day(15), day(17), ""));
+    }
+
+    #[test]
+    fn a_click_opens_and_closes_a_day() {
+        let mut days = Days::default();
+        days.toggle(day(15), day(17), "");
+        assert!(days.is_open(day(15), day(17), ""));
+        days.toggle(day(15), day(17), "");
+        assert!(!days.is_open(day(15), day(17), ""));
+        days.toggle(day(17), day(17), "");
+        assert!(!days.is_open(day(17), day(17), ""));
+    }
+
+    #[test]
+    fn days_hold_while_the_newest_day_changes() {
+        let mut days = Days::default();
+        days.toggle(day(17), day(17), "");
+        // A filter leaves 2026-12-15 as the newest day, which opens; then the filter goes.
+        assert!(days.is_open(day(15), day(15), ""));
+        assert!(!days.is_open(day(17), day(17), ""));
+        assert!(!days.is_open(day(15), day(17), ""));
+    }
+
+    #[test]
+    fn a_search_opens_every_day_until_the_user_closes_one() {
+        let mut days = Days::default();
+        assert!(days.is_open(day(15), day(17), "disk"));
+        days.toggle(day(15), day(17), "disk");
+        assert!(!days.is_open(day(15), day(17), "disk"));
+        assert!(days.is_open(day(15), day(17), "disk full"), "new text, every day opens again");
+        days.toggle(day(15), day(17), "disk full");
+        // Clearing the search brings back the days as they were.
+        assert!(!days.is_open(day(15), day(17), ""));
+        assert!(days.is_open(day(17), day(17), ""));
+        assert!(days.is_open(day(15), day(17), "disk full"));
+    }
 }
