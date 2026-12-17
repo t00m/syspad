@@ -6563,3 +6563,38 @@ fn clearing_the_search_brings_back_the_days() {
     h.get_by_label(&day_label("2026-12-17", 2, true));
     h.get_by_label(&day_label("2026-12-15", 1, false));
 }
+
+#[test]
+fn opening_from_quick_open_expands_its_day() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_on_two_days(tmp.path());
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::O);
+    type_text(&mut h, "Delta");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.text, "Delta");
+    h.get_by_label(&day_label("2026-12-15", 1, true));
+    h.get_by_label("08:00 db Delta");
+}
+
+#[test]
+fn every_outside_open_expands_its_day() {
+    use crate::instance::Message;
+    // A later start that names the note.
+    let tmp = tempfile::tempdir().unwrap();
+    notes_on_two_days(tmp.path());
+    let (mut h, tx) = listening(tmp.path());
+    tx.send(Message::Open { notes: vec!["20261215_080000-db.md".into()], reports: vec![] }).unwrap();
+    h.run();
+    assert_eq!(h.state().session.text, "Delta");
+    h.get_by_label(&day_label("2026-12-15", 1, true));
+    // A restored draft of the note.
+    let (notes, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    notes_on_two_days(notes.path());
+    leave_draft(notes.path(), root.path(), Some("20261215_080000-db.md"), "db", "Delta and more", 1);
+    let mut h = with_drafts(notes.path(), root.path());
+    h.run();
+    h.get_by_label("Restore").click();
+    h.run();
+    h.get_by_label(&day_label("2026-12-15", 1, true));
+}

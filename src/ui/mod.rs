@@ -414,6 +414,7 @@ impl SyspadApp {
     /// Puts the note just saved in the lists, without reading the folder again.
     fn list_saved_note(&mut self, old: Option<&PathBuf>) {
         let Some(meta) = self.session.meta.clone() else { return };
+        self.sidebar.days.reveal(meta.timestamp.date());
         self.notes.retain(|n| n.path != meta.path && Some(&n.path) != old);
         self.index.replace(old.map(PathBuf::as_path), &meta, &self.session.text);
         self.notes.push(meta);

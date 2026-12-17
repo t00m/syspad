@@ -147,6 +147,13 @@ impl Days {
             self.opened.insert(day);
         }
     }
+
+    /// Opens the day of a note that was opened from outside the list.
+    pub fn reveal(&mut self, day: NaiveDate) {
+        self.closed.remove(&day);
+        self.search_closed.remove(&day);
+        self.opened.insert(day);
+    }
 }
 
 /// Notes open in tabs, so the list can mark them.
@@ -862,6 +869,16 @@ mod tests {
         let mut days = Days::default();
         assert!(days.is_open(day(17), day(17), ""));
         assert!(!days.is_open(day(15), day(17), ""));
+    }
+
+    #[test]
+    fn reveal_opens_a_closed_day() {
+        let mut days = Days::default();
+        days.toggle(day(17), day(17), "");
+        days.reveal(day(17));
+        days.reveal(day(15));
+        assert!(days.is_open(day(17), day(17), ""));
+        assert!(days.is_open(day(15), day(17), ""));
     }
 
     #[test]

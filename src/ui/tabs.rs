@@ -154,6 +154,8 @@ impl SyspadApp {
 
     /// Shows a note in its tab. A note that is not open gets a new tab, or the active one if empty.
     pub(super) fn open_note(&mut self, meta: NoteMeta) {
+        // Its row shows in the list, also when it was opened from elsewhere.
+        self.sidebar.days.reveal(meta.timestamp.date());
         if let Some(i) = self.tab_of(&meta.path) {
             self.activate(i);
             return;
