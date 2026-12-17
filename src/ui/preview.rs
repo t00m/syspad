@@ -122,15 +122,15 @@ pub(super) fn show(
                 let top = ui.cursor().top();
                 match block {
                     Block::Heading(level, spans) => {
-                        // Relative to body text, so they follow the font size.
-                        let size = body * match level {
-                            1 => 1.9,
-                            2 => 1.6,
-                            3 => 1.35,
-                            _ => 1.2,
-                        };
-                        ui.add_space(6.0);
-                        inline(ui, &spans, Some(size));
+                        if i > 0 {
+                            ui.add_space((1.0 - GAP) * body);
+                        }
+                        inline(ui, &spans, Some(heading_size(level, body)));
+                        if level <= 2 {
+                            let y = ui.min_rect().bottom() + 2.0;
+                            ui.painter().hline(ui.max_rect().x_range(), y, ui.visuals().widgets.noninteractive.bg_stroke);
+                            ui.add_space(4.0);
+                        }
                     }
                     Block::Paragraph(spans) => inline(ui, &spans, None),
                     Block::Item { depth, marker, task, spans } => {
@@ -240,6 +240,16 @@ fn table(ui: &mut egui::Ui, rows: &[Vec<Vec<Span>>], n: usize) {
             });
         });
     });
+}
+
+/// Size of a heading's text: relative to body text, so it follows the font size.
+fn heading_size(level: u8, body: f32) -> f32 {
+    body * match level {
+        1 => 2.0,
+        2 => 1.6,
+        3 => 1.3,
+        _ => 1.15,
+    }
 }
 
 fn inline(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>) {
@@ -366,6 +376,42 @@ mod tests {
         let (h, body, _) = shown("First paragraph.\n\nSecond paragraph.\n", 700.0);
         let (a, b) = (label_rect(&h, "First"), label_rect(&h, "Second"));
         assert!(b.top() - a.bottom() >= 0.6 * body, "gap {} for body {body}", b.top() - a.bottom());
+    }
+
+    /// Horizontal lines painted between these heights.
+    fn lines_between(h: &egui_kittest::Harness<'_>, top: f32, bottom: f32) -> usize {
+        h.output()
+            .shapes
+            .iter()
+            .filter(|c| match &c.shape {
+                egui::Shape::LineSegment { points, .. } => points[0].y == points[1].y && points[0].x != points[1].x && (top..=bottom).contains(&points[0].y),
+                _ => false,
+            })
+            .count()
+    }
+
+    #[test]
+    fn headings_step_down_in_size() {
+        let (h, body, _) = shown("Intro.\n\n# Alpha\n\n## Bravo\n\n### Charlie\n\n#### Delta\n", 700.0);
+        let rects: Vec<_> = ["Intro.", "Alpha", "Bravo", "Charlie", "Delta"].into_iter().map(|t| label_rect(&h, t)).collect();
+        for pair in rects[1..].windows(2) {
+            assert!(pair[0].height() > pair[1].height(), "{:?} is not taller than {:?}", pair[0], pair[1]);
+        }
+        for (level, want) in [(1, 20.0), (2, 16.0), (3, 13.0), (4, 11.5), (5, 11.5)] {
+            assert_eq!(super::heading_size(level, 10.0), want, "H{level}");
+        }
+        for pair in rects.windows(2) {
+            assert!(pair[1].top() - pair[0].bottom() >= body, "only {} above a heading", pair[1].top() - pair[0].bottom());
+        }
+    }
+
+    #[test]
+    fn rule_under_h1_and_h2_only() {
+        let (h, _, _) = shown("# Alpha\n\n## Bravo\n\n### Charlie\n\nText.\n", 700.0);
+        let r: Vec<_> = ["Alpha", "Bravo", "Charlie", "Text."].into_iter().map(|t| label_rect(&h, t)).collect();
+        assert_eq!(lines_between(&h, r[0].bottom(), r[1].top()), 1, "no line under H1");
+        assert_eq!(lines_between(&h, r[1].bottom(), r[2].top()), 1, "no line under H2");
+        assert_eq!(lines_between(&h, r[2].bottom(), r[3].top()), 0, "a line under H3");
     }
 
     /// The copy button of a code block must not pull the next block up over the code.
