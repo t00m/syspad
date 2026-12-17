@@ -1260,6 +1260,68 @@ fn leaving_an_unsaved_note_and_discarding_keeps_the_file() {
     assert!(h.query_by_label("Unsaved changes").is_none());
 }
 
+/// The red fill the tab of a note with unsaved text gets, in the theme of the harness.
+fn unsaved_fill(h: &Harness<'_, SyspadApp>) -> eframe::egui::Color32 {
+    super::theme::unsaved(h.ctx.global_style().visuals.dark_mode).0
+}
+
+#[test]
+fn unsaved_tab_is_red() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, None);
+    type_text(&mut h, "x");
+    let look = h.state().tab_looks(&h.ctx.global_style().visuals)[0];
+    assert_eq!(look.fill, Some(unsaved_fill(&h)));
+    assert_eq!(look.edge, Some(h.ctx.global_style().visuals.selection.bg_fill), "the active red tab has no accent edge");
+    press(&mut h, Modifiers::COMMAND, Key::Z);
+    assert_eq!(h.state().session.text, "ALPHA");
+    assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, None);
+}
+
+#[test]
+fn saved_tab_is_no_longer_red() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    type_text(&mut h, "x");
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, None);
+    type_text(&mut h, "y");
+    open_note(&mut h, "BRAVO");
+    answer(&mut h, "Discard");
+    assert!(h.state().tab_looks(&h.ctx.global_style().visuals).iter().all(|l| l.fill.is_none() && l.edge.is_none()));
+}
+
+#[test]
+fn failed_save_keeps_the_tab_red() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("notes");
+    fs::write(&file, "x").unwrap();
+    let mut h = harness(&file);
+    type_text(&mut h, "df -h");
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert!(h.state().status.as_ref().unwrap().contains("Can't save"));
+    assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, Some(unsaved_fill(&h)));
+}
+
+#[test]
+fn unsaved_tab_hover_says_not_saved() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    type_text(&mut h, "x");
+    let tab = h.get_by_role_and_label(Role::Button, "ALPHAx").rect().center();
+    h.hover_at(tab);
+    h.run();
+    h.run();
+    h.get_by_label("20261203_090000-aaa.md, not saved");
+}
+
 #[test]
 fn closing_with_unsaved_text_asks() {
     let tmp = tempfile::tempdir().unwrap();

@@ -72,6 +72,11 @@ pub(super) fn visuals(dark: bool) -> egui::Visuals {
     v
 }
 
+/// Fill and hover fill of a tab with unsaved text. One red reads on both panels, with white text on it.
+pub(super) fn unsaved(_dark: bool) -> (Color32, Color32) {
+    (Color32::from_rgb(0xd3, 0x2f, 0x2f), Color32::from_rgb(0xc6, 0x28, 0x28))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,6 +137,19 @@ mod tests {
             for bg in [v.widgets.inactive.weak_bg_fill, chip] {
                 assert!(contrast(v.strong_text_color(), bg) >= 4.5, "on fill, dark {dark}: {}", contrast(v.strong_text_color(), bg));
             }
+        }
+    }
+
+    #[test]
+    fn unsaved_red_reads_in_both_themes() {
+        for dark in [true, false] {
+            let (fill, hover) = unsaved(dark);
+            for bg in [fill, hover] {
+                assert!(contrast(Color32::WHITE, bg) >= 4.5, "white on red, dark {dark}: {}", contrast(Color32::WHITE, bg));
+            }
+            assert_ne!(fill, hover, "hover shows no change, dark {dark}");
+            let panel = visuals(dark).panel_fill;
+            assert!(contrast(fill, panel) >= 3.0, "red on the panel, dark {dark}: {}", contrast(fill, panel));
         }
     }
 }

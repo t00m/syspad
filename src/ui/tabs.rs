@@ -198,6 +198,11 @@ impl SyspadApp {
     }
 
     #[cfg(test)]
+    pub(super) fn tab_looks(&self, v: &egui::Visuals) -> Vec<TabLook> {
+        (0..self.tabs.len()).map(|i| tab_look(self.tab_session(i).is_dirty(), i == self.active, v)).collect()
+    }
+
+    #[cfg(test)]
     pub(super) fn tab_titles(&self) -> Vec<String> {
         (0..self.tabs.len()).map(|i| title(self.tab_session(i))).collect()
     }
@@ -215,6 +220,23 @@ fn title(s: &Session) -> String {
     if line.is_empty() { BLANK.into() } else { line.into() }
 }
 
+/// How a tab differs from a plain or selected tab: `None` keeps egui's own look.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct TabLook {
+    /// Red while the note has unsaved text.
+    pub fill: Option<egui::Color32>,
+    /// Accent line along the bottom of the active red tab, which no longer shows the accent fill.
+    pub edge: Option<egui::Color32>,
+}
+
+pub(super) fn tab_look(dirty: bool, active: bool, v: &egui::Visuals) -> TabLook {
+    if !dirty {
+        return TabLook { fill: None, edge: None };
+    }
+    let fill = super::theme::unsaved(v.dark_mode).0;
+    TabLook { fill: Some(fill), edge: active.then_some(v.selection.bg_fill) }
+}
+
 /// New note icon, then one button per open note, each with a close icon. Middle click closes too.
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let mut action = None;
@@ -228,9 +250,25 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 for (i, tab) in app.tabs.iter().enumerate() {
                     let session = app.tab_session(i);
                     let name = session.meta.as_ref().and_then(|m| m.path.file_name());
-                    let hint = name.map_or_else(|| "Not saved yet".into(), |n| n.to_string_lossy().into_owned());
+                    let dirty = session.is_dirty();
+                    let hint = match name {
+                        None => "Not saved yet".into(),
+                        Some(n) if dirty => format!("{}, not saved", n.to_string_lossy()),
+                        Some(n) => n.to_string_lossy().into_owned(),
+                    };
+                    let look = tab_look(dirty, i == app.active, ui.visuals());
                     ui.push_id(tab.id, |ui| {
                         ui.spacing_mut().item_spacing.x = 0.0;
+                        if let Some(fill) = look.fill {
+                            let hover = super::theme::unsaved(ui.visuals().dark_mode).1;
+                            let v = ui.visuals_mut();
+                            v.override_text_color = Some(egui::Color32::WHITE);
+                            v.selection.bg_fill = fill;
+                            for (w, f) in [(&mut v.widgets.inactive, fill), (&mut v.widgets.hovered, hover), (&mut v.widgets.active, hover)] {
+                                w.bg_fill = f;
+                                w.weak_bg_fill = f;
+                            }
+                        }
                         // The close icon goes in a slot at the right end of the tab, inside its highlight.
                         let slot = egui::IdSalt::new("close");
                         let size = egui::vec2(TAB_WIDTH, ui.spacing().interact_size.y);
@@ -250,6 +288,10 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                         let icon = egui::Button::new(egui::RichText::new("×").size(18.0)).frame(false);
                         let place = shown.rect(slot).unwrap_or(resp.rect);
                         let close = ui.place(place, icon).on_hover_text("Close tab");
+                        if let Some(edge) = look.edge {
+                            let r = resp.rect;
+                            ui.painter().hline(r.x_range(), r.bottom() - 1.0, egui::Stroke::new(2.0, edge));
+                        }
                         if i == app.active && scroll_to_active {
                             ui.scroll_to_rect(resp.rect.union(close.rect), None);
                         }
