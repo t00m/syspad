@@ -548,6 +548,30 @@ impl Git {
         Ok(open)
     }
 
+    /// The open files (with their owner files) that a pull from `up` would rewrite. Fetches first.
+    fn touched(&self, up: &Upstream, open: Vec<(String, String)>) -> Result<Vec<(String, String)>, GitError> {
+        self.run(&["fetch", "-q", &up.remote, &up.branch])?;
+        let theirs = format!("refs/remotes/{}/{}", up.remote, up.branch);
+        let behind = self.run(&["rev-list", "--count", &format!("HEAD..{theirs}")])?.stdout.trim().to_string();
+        // Nothing new on the server: the rebase rewrites no file.
+        if behind == "0" {
+            return Ok(Vec::new());
+        }
+        let paths: Vec<&str> = open.iter().flat_map(|(f, o)| [f.as_str(), o.as_str()]).collect();
+        let base = self.run(&["merge-base", "HEAD", &theirs])?.stdout.trim().to_string();
+        let mut changed = Vec::new();
+        // Changed on the server, changed by local commits the rebase replays, or held by the autostash.
+        for args in [
+            vec!["diff", "-z", "--name-only", &base, &theirs, "--"],
+            vec!["diff", "-z", "--name-only", &base, "HEAD", "--"],
+            vec!["diff", "-z", "--name-only", "HEAD", "--"],
+        ] {
+            let out = self.run(&[args.as_slice(), &paths].concat())?;
+            changed.extend(out.stdout.split('\0').filter(|f| !f.is_empty()).map(str::to_string));
+        }
+        Ok(open.into_iter().filter(|(f, o)| changed.contains(f) || changed.contains(o)).collect())
+    }
+
     /// Makes sure `.gitignore` and `.gitattributes` hold syspad's lines, and commits them.
     pub fn setup(&self) -> Result<(), GitError> {
         for (name, lines) in [(".gitignore", IGNORE), (".gitattributes", ATTRIBUTES)] {
@@ -602,6 +626,13 @@ impl Git {
         let up = self.upstream(&branch)?.ok_or(GitError::NoUpstream(branch))?;
         self.ignore()?;
         self.untrack_temp()?;
+        let open = self.open_files()?;
+        if !open.is_empty() {
+            let touched = self.touched(&up, open)?;
+            if !touched.is_empty() {
+                return Err(GitError::Open(touched));
+            }
+        }
         let before = self.head()?;
         let pull = ["pull", "-q", "--rebase", "--autostash", up.remote.as_str(), up.branch.as_str()];
         let out = self.output(&pull)?;
@@ -1309,6 +1340,79 @@ pub(crate) mod tests {
         git.sync(now()).unwrap();
         assert!(r.notes.join("20261202_090000-web.md").exists());
         assert!(!server_files(&r, &server).contains(&"~$new.xlsx".to_string()));
+    }
+
+    /// `notes` with a tracked `Tracker.xlsx` open in Excel, and a second clone of the server.
+    fn open_tracker(r: &TestRepo) -> (PathBuf, PathBuf) {
+        let server = with_upstream(r);
+        let git = r.git();
+        std::fs::write(r.notes.join("Tracker.xlsx"), "v1").unwrap();
+        commit_all(&git, "tracker");
+        git.run(&["push", "-q"]).unwrap();
+        std::fs::write(r.notes.join("~$Tracker.xlsx"), "owner").unwrap();
+        let other = clone(r, &server, "other");
+        (server, other)
+    }
+
+    fn push_from(r: &TestRepo, other: &Path, file: &str, text: &str) {
+        std::fs::write(other.join(file), text).unwrap();
+        commit_all(&r.git_in(other), &format!("other {file}"));
+        r.git_in(other).run(&["push", "-q"]).unwrap();
+    }
+
+    /// True when git ran a command that changes HEAD, the index or the work tree.
+    fn writes(git: &Git) -> bool {
+        git.log.borrow().iter().any(|a| ["pull", "push", "commit", "rebase", "merge", "reset", "checkout", "stash", "add", "rm"].contains(&a[0].as_str()) && a.get(1).is_none_or(|x| x != "list"))
+    }
+
+    #[test]
+    fn open_file_stops_before_pull() {
+        let r = repo();
+        let (_server, other) = open_tracker(&r);
+        push_from(&r, &other, "Tracker.xlsx", "v2");
+        let git = r.git();
+        let head = git.run(&["rev-parse", "HEAD"]).unwrap().stdout;
+        git.log.borrow_mut().clear();
+        let err = git.sync(now()).unwrap_err();
+        assert_eq!(err, GitError::Open(vec![("Tracker.xlsx".into(), "~$Tracker.xlsx".into())]));
+        assert!(git.log.borrow().iter().any(|a| a[0] == "fetch"), "{:?}", git.log.borrow());
+        assert!(!writes(&git), "{:?}", git.log.borrow());
+        assert_eq!(git.run(&["rev-parse", "HEAD"]).unwrap().stdout, head);
+        assert_eq!(git.busy(), Ok(None));
+        assert_eq!(std::fs::read_to_string(r.notes.join("Tracker.xlsx")).unwrap(), "v1");
+        assert_eq!(git.run(&["status", "--porcelain"]).unwrap().stdout, "");
+        let report = git.report(&err);
+        assert_eq!((report.kind, report.title.as_str()), (crate::problem::Kind::FileOpen, "Tracker.xlsx is open in another program"));
+        // Uncommitted changes to the open file stop it too when the server has news, as the autostash would rewrite it.
+        let r = repo();
+        let (_server, other) = open_tracker(&r);
+        push_from(&r, &other, "20261202_090000-web.md", "from the other machine");
+        std::fs::write(r.notes.join("Tracker.xlsx"), "edited").unwrap();
+        let git = r.git();
+        git.log.borrow_mut().clear();
+        assert!(matches!(git.sync(now()), Err(GitError::Open(_))));
+        assert!(!writes(&git), "{:?}", git.log.borrow());
+        assert_eq!(std::fs::read_to_string(r.notes.join("Tracker.xlsx")).unwrap(), "edited");
+    }
+
+    #[test]
+    fn open_file_untouched_syncs() {
+        // The server changed only a note: the sync goes on and the open file stays as it is.
+        let r = repo();
+        let (server, other) = open_tracker(&r);
+        push_from(&r, &other, "20261202_090000-web.md", "from the other machine");
+        let git = r.git();
+        git.sync(now()).unwrap();
+        assert!(r.notes.join("20261202_090000-web.md").exists());
+        assert_eq!(std::fs::read_to_string(r.notes.join("Tracker.xlsx")).unwrap(), "v1");
+        // Nothing new on the server: a local commit of the open file is pushed, and local edits wait.
+        std::fs::write(r.notes.join("Tracker.xlsx"), "v2").unwrap();
+        commit_all(&git, "tracker v2");
+        std::fs::write(r.notes.join("Tracker.xlsx"), "v3").unwrap();
+        git.sync(now()).unwrap();
+        let server_log = r.git_in(&server).run(&["log", "-1", "--format=%s", "main"]).unwrap().stdout;
+        assert_eq!(server_log, "tracker v2\n");
+        assert_eq!(std::fs::read_to_string(r.notes.join("Tracker.xlsx")).unwrap(), "v3");
     }
 
     #[test]
