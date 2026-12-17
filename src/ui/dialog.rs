@@ -109,7 +109,7 @@ pub(super) fn show_delete(app: &mut SyspadApp, ctx: &egui::Context) {
     }
     let notes = &app.pending_delete;
     let names: Vec<_> = notes.iter().map(|n| n.path.file_name().unwrap_or_default().to_string_lossy()).collect();
-    let unsaved = app.session.is_dirty() && notes.iter().any(|n| app.is_open(n));
+    let unsaved = notes.iter().any(|n| app.tab_of(&n.path).is_some_and(|i| app.tab_session(i).is_dirty()));
     let mut confirmed = None;
     egui::Modal::new(egui::Id::unique("delete")).show(ctx, |ui| {
         if let [name] = names.as_slice() {

@@ -1787,6 +1787,24 @@ fn trashing_a_note_closes_its_tab() {
 }
 
 #[test]
+fn trash_warns_about_unsaved_background_tab() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    edit_note(&mut h, "ALPHA");
+    type_text(&mut h, "x");
+    open_note(&mut h, "BRAVO");
+    // Rows are newest first, so the second one is ALPHA, in the inactive tab.
+    row_menu(&mut h, 1, "Move to trash");
+    h.get_by_label("Unsaved changes to this note will be lost.");
+    h.get_by_label("Cancel").click();
+    h.run();
+    // The clean open note gets no warning.
+    row_menu(&mut h, 0, "Move to trash");
+    assert!(h.query_by_label("Unsaved changes to this note will be lost.").is_none());
+}
+
+#[test]
 fn closing_an_inactive_tab_with_the_mouse_keeps_the_active_one() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());
