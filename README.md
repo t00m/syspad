@@ -224,7 +224,13 @@ The left panel starts with the ☰ menu (backup, restore, notes folder, import, 
 
 **Attachments** lists the files you keep next to your notes, and **Images** the pictures. See [Attachments and images](#attachments-and-images).
 
-In **Notes**, the notes sit under one row per day, such as `2026-12-17 (3)`: the date and how many notes it has. Click a day to show or hide its notes. The newest day starts open and the others closed; syspad keeps your choice while you change filters, until you quit it. A search opens every day with a match, and clearing it brings the days back as they were. A note you open from elsewhere, such as quick open, opens its day. Ctrl+click and Shift+click select only notes you can see: closing a day drops its notes from the selection.
+In **Notes**, the notes sit in a tree, newest first: a row per year, such as `2026 (42)`, under it a row per month, such as `12 December (17)`, under that a row per day, such as `17 Thu (3)`, and under the day its notes. Each row says how many notes it holds.
+
+- Click a year, month or day to show or hide what is under it. Closing a year and opening it again shows its months and days as you left them.
+- At start the newest year, its newest month and its newest day are open, and the rest closed. syspad keeps your choices while you change filters, until you quit it.
+- A search opens every year, month and day with a match. Clearing it brings the tree back as it was.
+- A note you open from elsewhere, such as quick open, opens its year, month and day.
+- Ctrl+click and Shift+click select only notes you can see: closing a row drops the notes under it from the selection.
 
 Each note row shows the time (with the date in **Bookmarks**), the project in blue, then the title. Click a row to open the note in a tab, in the preview. A note with nothing after its metadata opens in the editor. Change its project and save to rename the file.
 
