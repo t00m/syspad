@@ -141,7 +141,7 @@ impl SyspadApp {
         self.clear_active();
     }
 
-    /// Shows an empty note, in a tab that is still empty if there is one.
+    /// Shows an empty note in the editor, in a tab that is still empty if there is one.
     pub(super) fn new_note(&mut self) {
         if !self.session.is_blank() {
             match (0..self.tabs.len()).find(|&i| self.tab_session(i).is_blank()) {
@@ -161,11 +161,10 @@ impl SyspadApp {
         match self.store.load(&meta.path) {
             Ok(text) => {
                 if !self.session.is_blank() {
-                    // A new tab keeps showing the preview if that is how notes are being read.
-                    let preview = self.preview;
                     self.add_tab();
-                    self.preview = preview;
                 }
+                // A note is opened to be read, unless there is nothing to read yet.
+                self.preview = crate::markdown::has_body(&text);
                 self.show_note(meta, text);
             }
             Err(e) => self.status = Some(format!("Can't open {}: {e}", meta.path.display())),

@@ -604,6 +604,8 @@ impl SyspadApp {
                 self.rescan();
                 let copy_name = copy.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 self.open_note(copy);
+                // A copy is made to be changed.
+                self.preview = false;
                 self.status = Some(format!("Duplicated as {copy_name}"));
             }
             Err(e) => self.status = Some(format!("Can't duplicate {name}: {e}")),

@@ -661,7 +661,8 @@ fn copy_in_preview_gives_markdown_source() {
     h.run();
     h.get_by_label_contains("Disk full").click();
     h.run();
-    press(&mut h, Modifiers::COMMAND, Key::P);
+    // A note opens in the preview.
+    assert!(h.state().preview);
     assert_eq!(copy_in_preview(&mut h, "Disk full", " now."), [md]);
 }
 
@@ -927,7 +928,8 @@ fn preview_context_menu_copies_selection_as_markdown() {
     h.run();
     h.get_by_label_contains("Disk full").click();
     h.run();
-    press(&mut h, Modifiers::COMMAND, Key::P);
+    // A note opens in the preview.
+    assert!(h.state().preview);
     let a = h.get_all_by_label("Disk full").last().unwrap().rect().left_center() + eframe::egui::vec2(1.0, 0.0);
     let b = h.get_by_label(" now.").rect().right_center() - eframe::egui::vec2(1.0, 0.0);
     h.drag_at(a);
@@ -951,7 +953,8 @@ fn preview_right_click_on_empty_space_keeps_selection() {
     h.run();
     h.get_by_label_contains("Disk full").click();
     h.run();
-    press(&mut h, Modifiers::COMMAND, Key::P);
+    // A note opens in the preview.
+    assert!(h.state().preview);
     let a = h.get_all_by_label("Disk full").last().unwrap().rect().left_center() + eframe::egui::vec2(1.0, 0.0);
     let b = h.get_by_label(" now.").rect().right_center() - eframe::egui::vec2(1.0, 0.0);
     h.drag_at(a);
@@ -1150,6 +1153,13 @@ fn open_note(h: &mut Harness<'_, SyspadApp>, title: &str) {
     h.run();
 }
 
+/// Opens a note, which shows it in the preview, then switches to the editor to change it.
+fn edit_note(h: &mut Harness<'_, SyspadApp>, title: &str) {
+    open_note(h, title);
+    h.state_mut().preview = false;
+    h.run();
+}
+
 #[test]
 fn typed_text_is_saved_only_on_purpose() {
     let tmp = tempfile::tempdir().unwrap();
@@ -1235,9 +1245,9 @@ fn leaving_an_unsaved_note_asks_and_save_keeps_the_text() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());
     let mut h = harness(tmp.path());
-    open_note(&mut h, "ALPHA");
+    edit_note(&mut h, "ALPHA");
     type_text(&mut h, "x");
-    open_note(&mut h, "BRAVO");
+    edit_note(&mut h, "BRAVO");
     h.get_by_label("Unsaved changes");
     assert!(h.state().session.text.contains('x'));
     assert_eq!(read(tmp.path(), "20261203_090000-aaa.md"), "ALPHA");
@@ -1251,9 +1261,9 @@ fn leaving_an_unsaved_note_and_discarding_keeps_the_file() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());
     let mut h = harness(tmp.path());
-    open_note(&mut h, "ALPHA");
+    edit_note(&mut h, "ALPHA");
     type_text(&mut h, "x");
-    open_note(&mut h, "BRAVO");
+    edit_note(&mut h, "BRAVO");
     answer(&mut h, "Discard");
     assert_eq!(h.state().session.text, "BRAVO");
     assert_eq!(read(tmp.path(), "20261203_090000-aaa.md"), "ALPHA");
@@ -1270,7 +1280,7 @@ fn unsaved_tab_is_red() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());
     let mut h = harness(tmp.path());
-    open_note(&mut h, "ALPHA");
+    edit_note(&mut h, "ALPHA");
     assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, None);
     type_text(&mut h, "x");
     let look = h.state().tab_looks(&h.ctx.global_style().visuals)[0];
@@ -1286,12 +1296,12 @@ fn saved_tab_is_no_longer_red() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());
     let mut h = harness(tmp.path());
-    open_note(&mut h, "ALPHA");
+    edit_note(&mut h, "ALPHA");
     type_text(&mut h, "x");
     press(&mut h, Modifiers::COMMAND, Key::S);
     assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, None);
     type_text(&mut h, "y");
-    open_note(&mut h, "BRAVO");
+    edit_note(&mut h, "BRAVO");
     answer(&mut h, "Discard");
     assert!(h.state().tab_looks(&h.ctx.global_style().visuals).iter().all(|l| l.fill.is_none() && l.edge.is_none()));
 }
@@ -1313,7 +1323,7 @@ fn unsaved_tab_hover_says_not_saved() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());
     let mut h = harness(tmp.path());
-    open_note(&mut h, "ALPHA");
+    edit_note(&mut h, "ALPHA");
     type_text(&mut h, "x");
     let tab = h.get_by_role_and_label(Role::Button, "ALPHAx").rect().center();
     h.hover_at(tab);
@@ -1341,10 +1351,10 @@ fn clicking_the_row_of_the_open_note_keeps_the_text() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());
     let mut h = harness(tmp.path());
-    open_note(&mut h, "ALPHA");
+    edit_note(&mut h, "ALPHA");
     type_text(&mut h, "x");
     h.state_mut().picker.input = "zzz".into();
-    open_note(&mut h, "ALPHA");
+    edit_note(&mut h, "ALPHA");
     assert!(!tmp.path().join("20261203_090000-zzz.md").exists());
     assert_eq!(read(tmp.path(), "20261203_090000-aaa.md"), "ALPHA");
     assert!(h.state().session.text.contains('x'));
@@ -1513,13 +1523,14 @@ fn tabs_keep_their_own_undo_and_preview() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());
     let mut h = harness(tmp.path());
-    open_note(&mut h, "ALPHA");
+    edit_note(&mut h, "ALPHA");
     wait(&mut h);
     type_text(&mut h, "x");
     wait(&mut h);
     open_note(&mut h, "BRAVO");
     answer(&mut h, "Save");
-    press(&mut h, Modifiers::COMMAND, Key::P);
+    // BRAVO opens in the preview.
+    assert!(h.state().preview);
     press(&mut h, Modifiers::COMMAND, Key::Tab);
     assert!(!h.state().preview);
     press(&mut h, Modifiers::COMMAND, Key::Z);
@@ -1548,6 +1559,127 @@ fn switching_tabs_loads_outside_changes() {
     press(&mut h, Modifiers::COMMAND, Key::Tab);
     assert_eq!(h.state().session.text, "BRAVO");
     assert!(h.state().status.as_ref().unwrap().contains("is gone"));
+}
+
+#[test]
+fn opened_note_shows_in_preview() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    assert!(!h.state().preview, "an empty note starts in the editor");
+    open_note(&mut h, "ALPHA");
+    assert!(h.state().preview);
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    assert!(!h.state().preview);
+    open_note(&mut h, "BRAVO");
+    assert_eq!(h.state().session.text, "BRAVO");
+    assert!(h.state().preview, "the new tab took the editor of the last one");
+}
+
+#[test]
+fn every_way_of_opening_shows_preview() {
+    // Quick open.
+    let tmp = tempfile::tempdir().unwrap();
+    two_changed_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::O);
+    type_text(&mut h, "disk");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.text, "# Disk full\n");
+    assert!(h.state().preview, "quick open");
+    // A bookmark.
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    at_dec_2026(&mut h);
+    row_menu(&mut h, 0, "Bookmark");
+    pick_view(&mut h, "Bookmarks");
+    open_note(&mut h, "Rotate logs");
+    assert_eq!(h.state().session.text, "Rotate logs");
+    assert!(h.state().preview, "bookmark");
+    // Notes from a later start, as the command line sends them.
+    use crate::instance::Message;
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, files) = sources(tmp.path(), &[("a.txt", b"one")]);
+    let (mut h, tx) = listening(&notes);
+    let out = crate::import::run(&crate::store::NoteStore::new(notes.clone()), super::now(), "", &files);
+    let names = out.saved.iter().map(|m| m.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    tx.send(Message::Open { notes: names, reports: vec![] }).unwrap();
+    h.run();
+    assert_eq!(h.state().tab_titles(), ["a.txt"]);
+    assert!(h.state().preview, "later start");
+}
+
+#[test]
+fn note_without_body_opens_in_editor() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261203_090000-aaa.md"), "---\nAuthor: Tomás\n---\n\n  \n").unwrap();
+    fs::write(tmp.path().join("20261203_100000-bbb.md"), "").unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().preview = true;
+    open_note(&mut h, "aaa");
+    assert!(h.state().session.text.starts_with("---"));
+    assert!(!h.state().preview, "front matter only");
+    h.state_mut().preview = true;
+    open_note(&mut h, "bbb");
+    assert_eq!(h.state().session.text, "");
+    assert!(!h.state().preview, "empty file");
+}
+
+#[test]
+fn new_notes_open_in_editor() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    template(tmp.path(), "Check.md", "# Check {{date}}\n");
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    assert!(h.state().preview);
+    press(&mut h, Modifiers::COMMAND, Key::N);
+    assert!(h.state().session.is_blank());
+    assert!(!h.state().preview, "new note");
+    open_note(&mut h, "ALPHA");
+    pick_view(&mut h, "Templates");
+    h.get_by_label("Check").click();
+    h.run();
+    assert!(h.state().session.text.starts_with("# Check"));
+    assert!(!h.state().preview, "template");
+    pick_view(&mut h, "Notes");
+    open_note(&mut h, "BRAVO");
+    assert!(h.state().preview);
+    let row = h.state().notes.iter().position(|n| n.path.ends_with("20261203_100000-bbb.md")).unwrap();
+    row_menu(&mut h, row, "Duplicate");
+    assert!(h.state().status.as_deref().is_some_and(|s| s.starts_with("Duplicated as")));
+    assert!(!h.state().preview, "duplicate");
+}
+
+#[test]
+fn tabs_keep_their_mode() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    open_note(&mut h, "BRAVO");
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    assert!(!h.state().preview);
+    open_note(&mut h, "ALPHA");
+    assert_eq!(h.state().session.text, "ALPHA");
+    assert!(h.state().preview, "A lost its preview");
+    open_note(&mut h, "BRAVO");
+    assert!(!h.state().preview, "B lost its editor");
+}
+
+#[test]
+fn reload_keeps_the_mode() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    open_note(&mut h, "BRAVO");
+    fs::write(tmp.path().join("20261203_090000-aaa.md"), "OUTSIDE").unwrap();
+    press(&mut h, Modifiers::COMMAND, Key::Tab);
+    assert_eq!(h.state().session.text, "OUTSIDE");
+    assert!(!h.state().preview, "the reload switched to the preview");
 }
 
 #[test]
@@ -1592,8 +1724,8 @@ fn closing_an_inactive_tab_with_the_mouse_keeps_the_active_one() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());
     let mut h = harness(tmp.path());
-    open_note(&mut h, "ALPHA");
-    open_note(&mut h, "BRAVO");
+    edit_note(&mut h, "ALPHA");
+    edit_note(&mut h, "BRAVO");
     type_text(&mut h, "x");
     click_nth(&mut h, "×", 0);
     assert_eq!(tabs(&h).0.len(), 1);
@@ -1633,7 +1765,8 @@ fn search_result_opens_at_the_matching_line() {
     long_note(tmp.path());
     let mut h = harness(tmp.path());
     search_for(&mut h, "needle");
-    open_note(&mut h, "the Néedle here");
+    // Edit opens the result in the editor, at the match.
+    row_menu(&mut h, 0, "Edit");
     assert_eq!(at_cursor(&h, 6), "Néedle");
     // The editor is scrolled down: its top is far above the window.
     let top = h.get_by_role(Role::MultilineTextInput).rect().top();
@@ -1655,7 +1788,7 @@ fn search_result_in_the_open_note_and_in_the_preview() {
     let tmp = tempfile::tempdir().unwrap();
     long_note(tmp.path());
     let mut h = harness(tmp.path());
-    open_note(&mut h, "LONG");
+    edit_note(&mut h, "LONG");
     type_text(&mut h, "x");
     search_for(&mut h, "again");
     open_note(&mut h, "needle again");
@@ -1673,7 +1806,7 @@ fn find_bar_steps_through_matches() {
     let tmp = tempfile::tempdir().unwrap();
     long_note(tmp.path());
     let mut h = harness(tmp.path());
-    open_note(&mut h, "LONG");
+    edit_note(&mut h, "LONG");
     press(&mut h, Modifiers::COMMAND, Key::G);
     type_text(&mut h, "needle");
     h.get_by_label("1 of 2");
@@ -1989,8 +2122,8 @@ fn another_notes_folder_is_used_and_remembered() {
     let folders = FolderConfig::portable(tmp.path().to_path_buf(), None);
     let mut h = harness(&a);
     h.state_mut().folders = Some(folders.clone());
-    open_note(&mut h, "ALPHA");
-    open_note(&mut h, "BRAVO");
+    edit_note(&mut h, "ALPHA");
+    edit_note(&mut h, "BRAVO");
     type_text(&mut h, "x");
     files_dialog(&mut h, "Notes folder…", &b);
     h.get_by_label("Use this folder").click();
@@ -2004,7 +2137,7 @@ fn another_notes_folder_is_used_and_remembered() {
     assert!(read(&a, "20261203_100000-bbb.md").contains('x'));
     assert_eq!(tabs(&h), (vec!["New note".into()], 0));
     assert_eq!(folders.load(), Some(b.clone()));
-    open_note(&mut h, "CHARLIE");
+    edit_note(&mut h, "CHARLIE");
     press(&mut h, Modifiers::COMMAND, Key::Z);
     assert_eq!(h.state().session.text, "CHARLIE");
     type_text(&mut h, "y");
@@ -2535,8 +2668,8 @@ fn close_icon_sits_inside_its_tab() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());
     let mut h = harness(tmp.path());
-    open_note(&mut h, "ALPHA");
-    open_note(&mut h, "BRAVO");
+    edit_note(&mut h, "ALPHA");
+    edit_note(&mut h, "BRAVO");
     for (i, title) in ["ALPHA", "BRAVO"].into_iter().enumerate() {
         let tab = h.get_all_by_label(title).last().unwrap().rect();
         let close = h.get_all_by_label("×").nth(i).unwrap().rect();
@@ -2552,7 +2685,8 @@ fn preview_shows_a_table_as_a_grid() {
     fs::write(tmp.path().join("20261201_090000-infra.md"), md).unwrap();
     let mut h = harness(tmp.path());
     open_note(&mut h, "Disks");
-    press(&mut h, Modifiers::COMMAND, Key::P);
+    // A note opens in the preview.
+    assert!(h.state().preview);
     let cell = |h: &Harness<'_, SyspadApp>, text: &str| h.get_by_label(text).rect();
     let (host, use_, db, web) = (cell(&h, "Host"), cell(&h, "Use"), cell(&h, "db01"), cell(&h, "web01"));
     // Cells of a row share a line; rows of a column share a left edge.
@@ -2590,7 +2724,7 @@ fn duplicate_of_an_unsaved_note_asks_first() {
     let tmp = tempfile::tempdir().unwrap();
     fs::write(tmp.path().join("20261203_090000-aaa.md"), "ALPHA").unwrap();
     let mut h = harness(tmp.path());
-    open_note(&mut h, "ALPHA");
+    edit_note(&mut h, "ALPHA");
     press(&mut h, Modifiers::COMMAND, Key::End);
     type_text(&mut h, " more");
     row_menu(&mut h, 0, "Duplicate");
@@ -3769,7 +3903,7 @@ fn metadata_harness(tmp: &Path, second: &str) -> Harness<'static, SyspadApp> {
     fs::write(tmp.join("20261212_150000-infra.md"), second).unwrap();
     fs::write(crate::settings::path(tmp), "metadata = true\noutline = false\n").unwrap();
     let mut h = harness(tmp);
-    open_note(&mut h, "Disk full");
+    edit_note(&mut h, "Disk full");
     h
 }
 

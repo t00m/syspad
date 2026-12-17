@@ -37,6 +37,7 @@ impl SyspadApp {
         }
         self.session.text = draft.text;
         self.session.mark_typing(super::now());
+        self.preview = false;
         self.focus_editor = true;
     }
 
