@@ -146,9 +146,11 @@ pub struct SyspadApp {
     /// How git is started; tests isolate it from the user's git config.
     git_options: crate::git::Options,
     sync: sync::SyncState,
-    /// Where drafts go, and the draft of this run. None writes no drafts.
+    /// Where drafts go, and the folder with the drafts of this notes folder. None writes no drafts.
     drafts_root: Option<PathBuf>,
-    draft: Option<crate::drafts::Writer>,
+    drafts_dir: Option<PathBuf>,
+    /// The draft of each tab of this run, by tab id.
+    draft_writers: std::collections::HashMap<u64, crate::drafts::Writer>,
     /// Drafts of earlier runs to offer back.
     found_drafts: Vec<(PathBuf, crate::drafts::Draft)>,
     /// The open "Go to line" box.
@@ -239,7 +241,8 @@ impl SyspadApp {
             git_options: crate::git::Options::default(),
             sync: sync::SyncState::default(),
             drafts_root: None,
-            draft: None,
+            drafts_dir: None,
+            draft_writers: std::collections::HashMap::new(),
             found_drafts: Vec::new(),
             go_to_line: None,
             palette: None,

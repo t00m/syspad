@@ -1,4 +1,4 @@
-//! Drafts of the unsaved note: written while it is unsaved, offered back after a crash.
+//! Drafts of unsaved notes, one per tab: written while a tab is unsaved, offered back after a crash.
 
 use std::path::PathBuf;
 
@@ -11,13 +11,13 @@ impl SyspadApp {
     /// Keeps drafts of this notes folder in a folder of their own in `root`.
     pub(super) fn use_drafts(&mut self, root: PathBuf) {
         // The text of the old folder is saved or discarded by now.
-        if let Some(old) = &mut self.draft {
+        for (_, mut old) in self.draft_writers.drain() {
             old.tick(0.0, None);
         }
-        let writer = Writer::new(root.clone(), self.store.dir());
+        let dir = root.join(crate::drafts::folder_id(self.store.dir()));
         // Drafts here are from runs that ended without saving.
-        self.found_drafts = crate::drafts::list(writer.dir());
-        self.draft = Some(writer);
+        self.found_drafts = crate::drafts::list(&dir);
+        self.drafts_dir = Some(dir);
         self.drafts_root = Some(root);
     }
 
@@ -41,16 +41,34 @@ impl SyspadApp {
         self.focus_editor = true;
     }
 
-    /// Writes the draft when due, or deletes it once nothing is unsaved.
+    /// Writes the draft of each unsaved tab when due, and deletes it once the tab is saved, discarded or closed.
     pub(super) fn draft_tick(&mut self, now: f64) {
-        let Some(writer) = &mut self.draft else { return };
-        let draft = self.session.needs_save().then(|| Draft {
-            note: self.session.meta.as_ref().and_then(|m| m.path.file_name()).map(|n| n.to_string_lossy().into_owned()),
-            project: self.session.project.clone(),
-            time: super::now(),
-            text: self.session.text.clone(),
+        let Some(root) = self.drafts_root.clone() else { return };
+        let mut messages = Vec::new();
+        self.draft_writers.retain(|id, writer| {
+            let open = self.tabs.iter().any(|t| t.id == *id);
+            if !open {
+                messages.extend(writer.tick(now, None));
+            }
+            open
         });
-        if let Some(message) = writer.tick(now, draft) {
+        for i in 0..self.tabs.len() {
+            let session = self.tab_session(i);
+            let draft = session.needs_save().then(|| Draft {
+                note: session.meta.as_ref().and_then(|m| m.path.file_name()).map(|n| n.to_string_lossy().into_owned()),
+                project: session.project.clone(),
+                time: super::now(),
+                text: session.text.clone(),
+            });
+            let id = self.tabs[i].id;
+            if draft.is_none() && !self.draft_writers.contains_key(&id) {
+                continue;
+            }
+            let notes_dir = self.store.dir().to_path_buf();
+            let writer = self.draft_writers.entry(id).or_insert_with(|| Writer::new(root.clone(), &notes_dir, id));
+            messages.extend(writer.tick(now, draft));
+        }
+        if let Some(message) = messages.pop() {
             self.status = Some(message);
         }
     }
@@ -92,9 +110,8 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     if let Some(i) = restore {
         let (file, draft) = app.found_drafts.remove(i);
         let _ = std::fs::remove_file(file);
+        // The others stay offered: each restored draft gets a tab of its own.
         app.restore_draft(draft);
-        // The others stay on disk for the next start: only one note can be unsaved.
-        app.found_drafts.clear();
     }
     if let Some(i) = discard {
         let (file, _) = app.found_drafts.remove(i);

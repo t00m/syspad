@@ -74,7 +74,7 @@ fn private_dir(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Keeps the draft of this run in step with the unsaved text.
+/// Keeps the draft of one tab of this run in step with its unsaved text.
 pub struct Writer {
     dir: PathBuf,
     notes_dir: PathBuf,
@@ -88,11 +88,11 @@ pub struct Writer {
 }
 
 impl Writer {
-    /// Drafts of `notes_dir` go to a folder of their own in `root`.
-    pub fn new(root: PathBuf, notes_dir: &Path) -> Self {
+    /// Drafts of `notes_dir` go to a folder of their own in `root`; each tab has its own file.
+    pub fn new(root: PathBuf, notes_dir: &Path, tab: u64) -> Self {
         let dir = root.join(folder_id(notes_dir));
         let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
-        let file = dir.join(format!("{millis}-{}.{EXTENSION}", std::process::id()));
+        let file = dir.join(format!("{millis}-{}-{tab}.{EXTENSION}", std::process::id()));
         Self { dir, notes_dir: notes_dir.to_path_buf(), file, last: None, due: None, failed: false }
     }
 
@@ -198,7 +198,7 @@ mod tests {
     #[test]
     fn writer_waits_30_seconds_then_writes() {
         let tmp = tempfile::tempdir().unwrap();
-        let mut w = Writer::new(tmp.path().to_path_buf(), Path::new("/n"));
+        let mut w = Writer::new(tmp.path().to_path_buf(), Path::new("/n"), 1);
         assert_eq!(w.tick(0.0, Some(draft("x"))), None);
         assert_eq!(w.tick(29.0, Some(draft("x"))), None);
         assert!(files(w.dir()).is_empty());
@@ -209,7 +209,7 @@ mod tests {
     #[test]
     fn writer_skips_unchanged_text() {
         let tmp = tempfile::tempdir().unwrap();
-        let mut w = Writer::new(tmp.path().to_path_buf(), Path::new("/n"));
+        let mut w = Writer::new(tmp.path().to_path_buf(), Path::new("/n"), 1);
         w.tick(0.0, Some(draft("x")));
         w.tick(30.0, Some(draft("x")));
         let file = list(w.dir()).remove(0).0;
@@ -223,7 +223,7 @@ mod tests {
     #[test]
     fn writer_ignores_a_new_time_alone() {
         let tmp = tempfile::tempdir().unwrap();
-        let mut w = Writer::new(tmp.path().to_path_buf(), Path::new("/n"));
+        let mut w = Writer::new(tmp.path().to_path_buf(), Path::new("/n"), 1);
         w.tick(0.0, Some(draft("x")));
         w.tick(30.0, Some(draft("x")));
         let file = list(w.dir()).remove(0).0;
@@ -235,7 +235,7 @@ mod tests {
     #[test]
     fn writer_deletes_the_draft_when_clean() {
         let tmp = tempfile::tempdir().unwrap();
-        let mut w = Writer::new(tmp.path().to_path_buf(), Path::new("/n"));
+        let mut w = Writer::new(tmp.path().to_path_buf(), Path::new("/n"), 1);
         w.tick(0.0, Some(draft("x")));
         w.tick(30.0, Some(draft("x")));
         w.tick(31.0, None);
@@ -251,7 +251,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let blocked = tmp.path().join("file");
         std::fs::write(&blocked, "").unwrap();
-        let mut w = Writer::new(blocked, Path::new("/n"));
+        let mut w = Writer::new(blocked, Path::new("/n"), 1);
         w.tick(0.0, Some(draft("x")));
         let first = w.tick(30.0, Some(draft("x"))).unwrap();
         assert!(first.starts_with("Can't write draft: "), "{first}");

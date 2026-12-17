@@ -4928,7 +4928,7 @@ fn lines_menu_sorts_the_note() {
 }
 
 fn draft_texts(h: &Harness<'_, SyspadApp>) -> Vec<String> {
-    let dir = h.state().draft.as_ref().unwrap().dir().to_path_buf();
+    let dir = h.state().drafts_dir.clone().unwrap();
     crate::drafts::list(&dir).into_iter().map(|(_, d)| d.text).collect()
 }
 
@@ -4976,6 +4976,48 @@ fn discarding_deletes_the_draft() {
     h.run();
     assert!(draft_texts(&h).is_empty());
     assert!(names(notes.path()).is_empty());
+}
+
+#[test]
+fn every_unsaved_tab_has_a_draft() {
+    let (notes, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    two_notes(notes.path());
+    let mut h = with_drafts(notes.path(), root.path());
+    edit_note(&mut h, "ALPHA");
+    type_text(&mut h, "x");
+    edit_note(&mut h, "BRAVO");
+    type_text(&mut h, "y");
+    write_draft(&mut h);
+    let mut texts = draft_texts(&h);
+    texts.sort();
+    assert_eq!(texts, ["ALPHAx", "BRAVOy"]);
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    h.state_mut().draft_tick(3000.0);
+    assert_eq!(draft_texts(&h), ["ALPHAx"]);
+    // A closed tab leaves no draft.
+    press(&mut h, Modifiers::COMMAND, Key::Tab);
+    press(&mut h, Modifiers::COMMAND, Key::W);
+    answer(&mut h, "Discard");
+    h.state_mut().draft_tick(4000.0);
+    assert!(draft_texts(&h).is_empty());
+}
+
+#[test]
+fn restoring_a_draft_keeps_the_others_offered() {
+    let (notes, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    leave_draft(notes.path(), root.path(), None, "infra", "a", 1);
+    leave_draft(notes.path(), root.path(), None, "db", "b", 2);
+    let mut h = with_drafts(notes.path(), root.path());
+    h.run();
+    h.get_all_by_label("Restore").next().unwrap().click();
+    h.run();
+    h.get_by_label("Unsaved text found");
+    h.get_by_label("Restore").click();
+    h.run();
+    assert!(h.query_by_label("Unsaved text found").is_none());
+    let mut texts = h.state().tab_titles();
+    texts.sort();
+    assert_eq!(texts, ["a", "b"]);
 }
 
 /// Leaves a draft in `root` as a crashed run of syspad on `notes` would.
