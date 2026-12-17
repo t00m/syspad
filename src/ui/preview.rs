@@ -12,6 +12,10 @@ use crate::markdown::{block_at, copy_source, parse, Block, Span};
 const COLUMN: f32 = 46.0;
 /// Space after each block, in body text heights.
 const GAP: f32 = 0.6;
+/// From the left edge of a quote to its text, bar included.
+const QUOTE_INDENT: f32 = 15.0;
+/// Space around the text of a table cell.
+const CELL_PADDING: f32 = 6.0;
 
 fn source_id() -> egui::Id {
     egui::Id::unique("preview-source")
@@ -152,15 +156,20 @@ pub(super) fn show(
                         });
                     }
                     Block::Quote(spans) => {
-                        egui::Frame::new()
-                            .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
-                            .inner_margin(6.0)
-                            .show(ui, |ui| inline(ui, &spans, None));
+                        // A bar on the left, then the text 12 px right of it.
+                        let shown = ui.horizontal(|ui| {
+                            ui.add_space(QUOTE_INDENT);
+                            ui.vertical(|ui| inline(ui, &spans, None));
+                        });
+                        let r = shown.response.rect;
+                        let bar = egui::Rect::from_min_size(r.min, egui::vec2(3.0, r.height()));
+                        ui.painter().rect_filled(bar, 1.0, ui.visuals().weak_text_color());
                     }
                     Block::Code { lang, text } => {
                         let frame = egui::Frame::new()
-                            .fill(ui.visuals().extreme_bg_color)
-                            .inner_margin(6.0)
+                            .fill(ui.visuals().faint_bg_color)
+                            .corner_radius(6.0)
+                            .inner_margin(8.0)
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 code_view_ui(ui, &theme, &text, &lang);
@@ -228,12 +237,19 @@ fn properties(ui: &mut egui::Ui, pairs: &[(String, String)], tab: u64, found: bo
 fn table(ui: &mut egui::Ui, rows: &[Vec<Vec<Span>>], n: usize) {
     let header = |cell: &Vec<Span>| cell.iter().map(|s| Span { strong: true, ..s.clone() }).collect::<Vec<_>>();
     egui::ScrollArea::horizontal().id_salt(("table", n)).show(ui, |ui| {
-        egui::Frame::new().stroke(ui.visuals().widgets.noninteractive.bg_stroke).inner_margin(4.0).show(ui, |ui| {
-            egui::Grid::new(("table-grid", n)).striped(true).spacing([16.0, 4.0]).show(ui, |ui| {
+        let (head, stripe) = (ui.visuals().widgets.inactive.weak_bg_fill, ui.visuals().faint_bg_color);
+        let color = move |row: usize, _: &egui::Style| match row {
+            0 => Some(head),
+            r if r % 2 == 0 => Some(stripe),
+            _ => None,
+        };
+        let frame = egui::Frame::new().stroke(ui.visuals().widgets.noninteractive.bg_stroke).corner_radius(4.0).inner_margin(1.0);
+        frame.show(ui, |ui| {
+            egui::Grid::new(("table-grid", n)).spacing([0.0, 0.0]).with_row_color(color).show(ui, |ui| {
                 for (r, row) in rows.iter().enumerate() {
                     for cell in row {
                         let spans = if r == 0 { header(cell) } else { cell.clone() };
-                        ui.horizontal(|ui| spans_ui(ui, &spans, None));
+                        egui::Frame::new().inner_margin(CELL_PADDING).show(ui, |ui| ui.horizontal(|ui| spans_ui(ui, &spans, None)));
                     }
                     ui.end_row();
                 }
@@ -412,6 +428,55 @@ mod tests {
         assert_eq!(lines_between(&h, r[0].bottom(), r[1].top()), 1, "no line under H1");
         assert_eq!(lines_between(&h, r[1].bottom(), r[2].top()), 1, "no line under H2");
         assert_eq!(lines_between(&h, r[2].bottom(), r[3].top()), 0, "a line under H3");
+    }
+
+    /// Filled rects that hold this rect, as (rect, fill, corner radius).
+    fn boxes_around(h: &egui_kittest::Harness<'_>, inner: egui::Rect) -> Vec<(egui::Rect, egui::Color32, f32)> {
+        h.output()
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Rect(r) if r.fill != egui::Color32::TRANSPARENT && r.rect.contains_rect(inner) => {
+                    Some((r.rect, r.fill, r.corner_radius.nw as f32))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn code_block_keeps_its_copy_button() {
+        let (h, _, _) = shown("```console\nline 1\nline 2\n```\n", 700.0);
+        let code = label_rect(&h, "line 1");
+        let faint = h.ctx.global_style().visuals.faint_bg_color;
+        let frame = boxes_around(&h, code).into_iter().find(|b| b.1 == faint).expect("no code background");
+        assert!(frame.2 >= 6.0, "corner radius {}", frame.2);
+        assert!(code.left() - frame.0.left() >= 8.0, "padding {}", code.left() - frame.0.left());
+        let copy = h.get_by_label("Copy").rect();
+        assert!(frame.0.contains_rect(copy) && copy.right() > frame.0.center().x && copy.top() - frame.0.top() < 8.0, "Copy at {copy:?} in {:?}", frame.0);
+    }
+
+    #[test]
+    fn quote_text_is_indented() {
+        let (h, _, _) = shown("Text.\n\n> Quoted words.\n", 700.0);
+        let (text, quote) = (label_rect(&h, "Text."), label_rect(&h, "Quoted"));
+        assert!(quote.left() - text.left() >= 12.0, "quote at {}, text at {}", quote.left(), text.left());
+        let bar = h.output().shapes.iter().any(|c| match &c.shape {
+            egui::Shape::Rect(r) => r.rect.width() <= 3.5 && r.rect.right() <= quote.left() && r.rect.y_range().contains(quote.center().y),
+            _ => false,
+        });
+        assert!(bar, "no bar left of the quote");
+    }
+
+    #[test]
+    fn table_cells_have_padding() {
+        let (h, _, _) = shown("| Host | Role |\n|---|---|\n| web01 | proxy |\n", 700.0);
+        let (host, role, web) = (label_rect(&h, "Host"), label_rect(&h, "Role"), label_rect(&h, "web01"));
+        assert!(role.left() - host.right() >= 12.0, "cells {} apart", role.left() - host.right());
+        let fill = h.ctx.global_style().visuals.widgets.inactive.weak_bg_fill;
+        let header = boxes_around(&h, host).into_iter().find(|b| b.1 == fill).expect("no header fill");
+        assert!(host.left() - header.0.left() >= 6.0, "header padding {}", host.left() - header.0.left());
+        assert!(!header.0.contains_rect(web), "the header fill covers a body row");
     }
 
     /// The copy button of a code block must not pull the next block up over the code.
