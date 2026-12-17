@@ -375,9 +375,13 @@ With sync on:
 - A sync pulls with rebase from the upstream, then pushes the current branch to it. It runs when syspad starts, every 5 minutes, and when you click **Sync now** in the sync window. The status bar shows **✔ Synced 10:42**, **🔄 Syncing…** or **⚠ Not synced**; hover over it for details, click it to open the sync window. Local commits are kept when a sync fails.
 - syspad never force-pushes, deletes branches or changes a remote. It adds the remote `origin` only when you connect a folder that has none.
 
-When sync is turned on, syspad adds these lines if they are missing, keeps yours, and commits the files as `syspad: set up sync`:
+When sync is turned on, syspad adds these lines if they are missing, keeps yours, and commits the files as `syspad: set up sync`. Before each sync it adds any `.gitignore` line that is still missing the same way.
 
-- `.gitignore`: `.syspad.conf`, `.trash/` and `.syspad-metadata.json`
+- `.gitignore`: `.syspad.conf`, `.trash/` and `.syspad-metadata.json`, then temporary files that never belong on the server:
+  - Office and LibreOffice: `~$*`, `~*.tmp`, `.~lock.*#`
+  - Windows and macOS: `Thumbs.db`, `desktop.ini`, `.DS_Store`
+  - Linux editors and desktops: `*~`, `.*.swp`, `.*.swo`, `.*.kate-swp`, `\#*#`, `.#*`, `.directory`, `.Trash-*`, `.nfs*`, `.fuse_hidden*`
+  - syspad's own save file, left only if it crashed while saving: `.*.tmp`
 - `.gitattributes`: `.bookmarks merge=union` (bookmarks of two machines merge) and `*.md text eol=lf`
 
 Conflicts:
@@ -387,7 +391,12 @@ Conflicts:
 - A note that a pull deletes is copied into `.trash/` first.
 - If a pull changes the open note and it has unsaved text, syspad asks what to do, as for any change made outside it.
 
-When a sync fails, the sync window shows a title, why it happened, numbered steps to fix it, and a folded **Git output** section with each failed command, its exit code and its full output. syspad recognises an unfinished rebase, merge or cherry-pick (with the state of HEAD, uncommitted files and any autostash), an abort that could not write a file (on Windows, often a file open in Excel), a conflict outside notes, a refused login, an unreachable server, an untrusted certificate, a refused push, a detached HEAD, a missing name and email, a lock file, a timeout and a missing upstream. Anything else shows git's full output. git runs with `LC_ALL=C` and `LANGUAGE=C`, so its messages are in English.
+Temporary files and files open in other programs:
+
+- A temporary file that was committed before, such as `~$Tracker.xlsx`, is taken out of git before the pull and committed as `syspad: stop tracking temporary files`. It stays on disk.
+- Excel, Word, PowerPoint and LibreOffice lock a file while it is open, and git can't change a locked file. syspad sees the owner file they leave beside it (`~$Tracker.xlsx`, `.~lock.plan.ods#`). If the pull would change such a file, syspad fetches, stops before the pull and shows **Tracker.xlsx is open in another program**: close it and click **Sync now**. Nothing is half done. If the file is not open anywhere, delete the owner file the report names. The timed syncs keep running, so the sync goes on by itself once the file is closed. While the server has nothing new for the open file, syncs go on as usual.
+
+When a sync fails, the sync window shows a title, why it happened, numbered steps to fix it, and a folded **Git output** section with each failed command, its exit code and its full output. syspad recognises an unfinished rebase, merge or cherry-pick (with the state of HEAD, uncommitted files and any autostash), a file open in another program, an abort that could not write a file (on Windows, often a file open in Excel), a conflict outside notes, a refused login, an unreachable server, an untrusted certificate, a refused push, a detached HEAD, a missing name and email, a lock file, a timeout and a missing upstream. Anything else shows git's full output. git runs with `LC_ALL=C` and `LANGUAGE=C`, so its messages are in English.
 
 - **Copy details** copies the report as text for a support request. User names and passwords in addresses become `***`.
 - **Retry sync** syncs again.

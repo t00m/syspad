@@ -259,6 +259,7 @@ In a terminal, `git ls-remote ADDRESS` must work without questions. If Connect f
 - Before each commit, syspad looks for secrets in notes, templates and text attachments. If a file may hold one, it asks: **Redact and commit**, **Commit anyway** or **Keep local**.
 - syspad never force-pushes, deletes branches or changes a remote you set up.
 - Per-computer files stay out of git: `.syspad.conf`, `.syspad-metadata.json` and the `.trash` folder.
+- Temporary files stay out of git too: Office owner files (`~$Tracker.xlsx`), LibreOffice lock files, `Thumbs.db`, `.DS_Store`, editor backups and swap files (`note.md~`, `.note.md.swp`). One that was committed before is taken out of git and stays on disk.
 
 ### The status bar
 
@@ -281,7 +282,7 @@ The sync window explains the problem:
 - **How to fix** it, step by step, with the commands to type,
 - **Git output**, folded: each git command that failed, its exit code and everything it printed.
 
-syspad knows these problems: an unfinished rebase, merge or cherry-pick; an abort that could not write a file (on Windows, often a file open in Excel); a conflict in a file that is not a note; a refused login; a server it can't reach; a certificate git does not trust; a refused push; no branch checked out; no name and email for commits; a lock file; a timeout; no upstream. Anything else shows git's full output.
+syspad knows these problems: a file open in another program; an unfinished rebase, merge or cherry-pick; an abort that could not write a file (on Windows, often a file open in Excel); a conflict in a file that is not a note; a refused login; a server it can't reach; a certificate git does not trust; a refused push; no branch checked out; no name and email for commits; a lock file; a timeout; no upstream. Anything else shows git's full output.
 
 Buttons under the report:
 
@@ -292,6 +293,8 @@ Buttons under the report:
 - **Set name and email** sets them for this notes folder only.
 
 Each fix shows its exact command and runs only after you click **Run fix**.
+
+**Tracker.xlsx is open in another program** means the sync would change a file that Excel, Word, PowerPoint or LibreOffice has open, and those programs lock it. syspad stopped before the pull, so nothing is half done. Close the file and click **Sync now**. If it is not open anywhere, delete the owner file the steps name (`~$Tracker.xlsx`); a program left it behind. The timed syncs keep trying, so the sync goes on by itself once the file is closed.
 
 For a problem only you can fix, such as an unfinished rebase, the timed syncs pause until you click **Sync now**, **Retry sync** or a fix. Network and login problems keep retrying.
 
