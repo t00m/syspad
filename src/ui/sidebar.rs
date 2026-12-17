@@ -541,18 +541,14 @@ fn repo_picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
             for (i, r) in app.repos.iter().enumerate() {
                 let found = r.dir.is_dir();
                 let side = if found { crate::repos::branch(&r.dir) } else { Some("not found".to_string()) };
-                ui.horizontal(|ui| {
-                    let path = crate::repos::short_path(&r.dir, home.as_deref(), 34);
-                    let row = ui.add_enabled(found, egui::Button::selectable(Some(i) == current, repo_row(ui, &r.name, &path, Some(i) == current)));
-                    row.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, found, Some(i) == current, &r.name));
-                    if row.clicked() {
-                        picked = Some(RepoPick::Switch(i));
-                    }
-                    row.on_hover_text(r.dir.display().to_string()).on_disabled_hover_text(r.dir.display().to_string());
-                    if let Some(side) = side {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.weak(side));
-                    }
-                });
+                let path = crate::repos::short_path(&r.dir, home.as_deref(), 34);
+                let selected = Some(i) == current;
+                let row = full_row(ui, found, selected, repo_row(ui, &r.name, &path, selected), side.as_deref());
+                row.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, found, selected, &r.name));
+                if row.clicked() {
+                    picked = Some(RepoPick::Switch(i));
+                }
+                row.on_hover_text(r.dir.display().to_string()).on_disabled_hover_text(r.dir.display().to_string());
             }
             ui.separator();
             if ui.button("Add folder…").on_hover_text("Choose a notes folder and add it to the list").clicked() {
@@ -588,6 +584,25 @@ fn repo_row(ui: &egui::Ui, name: &str, path: &str, selected: bool) -> egui::text
     job
 }
 
+/// A dropdown row as wide as the list, so it hovers and clicks anywhere. `side` is drawn on it at the right.
+fn full_row(ui: &mut egui::Ui, enabled: bool, selected: bool, text: egui::text::LayoutJob, side: Option<&str>) -> egui::Response {
+    let side_width = side.map_or(0.0, |t| {
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        ui.fonts_mut(|f| f.layout_no_wrap(t.to_string(), font, egui::Color32::PLACEHOLDER).size().x) + 2.0 * ui.spacing().item_spacing.x
+    });
+    let width = ui.available_width().max(ui.spacing().interact_size.x);
+    let button = egui::Button::selectable(selected, text).min_size(egui::vec2(width, 0.0));
+    let row = ui.add_enabled_ui(enabled, |ui| ui.add(button)).inner;
+    if let Some(side) = side {
+        // On the selected row the text takes the row colour, which reads on the accent.
+        let color = if selected { ui.visuals().selection.stroke.color } else { ui.visuals().weak_text_color() };
+        let at = egui::Rect::from_min_max(egui::pos2(row.rect.right() - side_width, row.rect.top()), row.rect.max);
+        let label = egui::Label::new(egui::RichText::new(side).color(color)).selectable(false);
+        ui.place(at, label);
+    }
+    row
+}
+
 /// The view dropdown. Returns the view picked this frame.
 fn view_picker(ui: &mut egui::Ui, current: Tab) -> Option<Tab> {
     let (_, icon, name, _) = VIEWS.iter().find(|v| v.0 == current).copied().unwrap_or(VIEWS[0]);
@@ -597,16 +612,12 @@ fn view_picker(ui: &mut egui::Ui, current: Tab) -> Option<Tab> {
         .selected_text(icon_text(ui, icon, name))
         .show_ui(ui, |ui| {
             for (n, (tab, icon, name, _)) in VIEWS.into_iter().enumerate() {
-                ui.horizontal(|ui| {
-                    let row = ui.add(egui::Button::selectable(tab == current, icon_text(ui, icon, name)));
-                    row.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, tab == current, name));
-                    if row.clicked() {
-                        picked = Some(tab);
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.weak(format!("Ctrl+{}", n + 1));
-                    });
-                });
+                let key = format!("Ctrl+{}", n + 1);
+                let row = full_row(ui, true, tab == current, icon_text(ui, icon, name), Some(&key));
+                row.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, tab == current, name));
+                if row.clicked() {
+                    picked = Some(tab);
+                }
             }
         });
     combo.response.widget_info(|| {

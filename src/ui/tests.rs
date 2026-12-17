@@ -4275,6 +4275,37 @@ fn view_dropdown_switches_the_view() {
     assert!(view.value().is_some_and(|v| v.contains("Templates")), "{:?}", view.value());
 }
 
+/// Presses and releases the pointer at one spot.
+fn click_at(h: &mut Harness<'_, SyspadApp>, pos: eframe::egui::Pos2) {
+    h.drag_at(pos);
+    h.run();
+    h.drop_at(pos);
+    h.run();
+}
+
+#[test]
+fn view_row_hovers_over_its_width() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_role_and_label(Role::ComboBox, "View").click();
+    h.run();
+    let row = h.get_by_role_and_label(Role::Button, "Bookmarks").rect();
+    let key = h.get_by_label("Ctrl+2").rect();
+    assert!(row.right() >= key.right() && row.left() < key.left(), "row {row:?} does not cover its key {key:?}");
+}
+
+#[test]
+fn view_row_click_at_the_right_end_switches() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_role_and_label(Role::ComboBox, "View").click();
+    h.run();
+    let at = h.get_by_label("Ctrl+3").rect().center();
+    click_at(&mut h, at);
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Templates);
+    assert!(h.query_by_label("Ctrl+3").is_none(), "the dropdown is still open");
+}
+
 #[test]
 fn images_view_lists_images_and_copies_their_link() {
     let tmp = tempfile::tempdir().unwrap();
@@ -5346,6 +5377,38 @@ fn repository_dropdown_switches_after_asking_about_unsaved_text() {
     assert_eq!(saved.len(), 1);
     assert!(read(&tmp.path().join("notes"), &saved[0]).contains("df -h"));
     assert_eq!(h.state().notes.len(), 1);
+}
+
+/// The Work folder of `harness_repos` as a git checkout on branch `ops`.
+fn work_on_branch(work: &Path) {
+    fs::create_dir_all(work.join(".git")).unwrap();
+    fs::write(work.join(".git/HEAD"), "ref: refs/heads/ops\n").unwrap();
+}
+
+#[test]
+fn repository_row_hovers_over_its_width() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, _, work) = harness_repos(tmp.path());
+    work_on_branch(&work);
+    open_repos(&mut h);
+    let row = h.get_by_role_and_label(Role::Button, "Work").rect();
+    let branch = h.get_by_label("ops").rect();
+    assert!(row.right() >= branch.right() && row.left() < branch.left(), "row {row:?} does not cover its branch {branch:?}");
+}
+
+#[test]
+fn repository_row_click_on_the_branch_switches() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, _, work) = harness_repos(tmp.path());
+    work_on_branch(&work);
+    open_repos(&mut h);
+    let gone = h.get_by_label("not found").rect().center();
+    click_at(&mut h, gone);
+    assert_eq!(h.state().store.dir(), tmp.path().join("notes"));
+    open_repos(&mut h);
+    let at = h.get_by_label("ops").rect().center();
+    click_at(&mut h, at);
+    assert_eq!(h.state().store.dir(), work.as_path());
 }
 
 #[test]
