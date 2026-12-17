@@ -12,6 +12,8 @@ use crate::markdown::{block_at, copy_source, parse, Block, Span};
 const COLUMN: f32 = 46.0;
 /// Space after each block, in body text heights.
 const GAP: f32 = 0.6;
+/// Space between two items of one list, in body text heights.
+const ITEM_GAP: f32 = 0.15;
 /// From the left edge of a quote to its text, bar included.
 const QUOTE_INDENT: f32 = 15.0;
 /// Width of a list marker, and of each level of indent, in body text heights.
@@ -124,6 +126,9 @@ pub(super) fn show(
             let blocks = parse(text);
             let marked = mark.and_then(|(byte, _)| block_at(&blocks, byte));
             let target = goto.and_then(|byte| block_at(&blocks, byte));
+            // Items of one list sit close; the gap of a block comes after the list.
+            let item = |b: Option<&(Block, std::ops::Range<usize>)>| matches!(b, Some((Block::Item { .. }, _)));
+            let in_list: Vec<bool> = (0..blocks.len()).map(|i| item(blocks.get(i)) && item(blocks.get(i + 1))).collect();
             for (i, (block, range)) in blocks.into_iter().enumerate() {
                 let top = ui.cursor().top();
                 match block {
@@ -216,7 +221,7 @@ pub(super) fn show(
                         ui.scroll_to_rect(line.expand2(egui::vec2(0.0, body / 2.0)), Some(egui::Align::Center));
                     }
                 }
-                ui.add_space(GAP * body);
+                ui.add_space(if in_list[i] { ITEM_GAP } else { GAP } * body);
             }
         });
     });
@@ -444,6 +449,14 @@ mod tests {
         let header = boxes_around(&h, host).into_iter().find(|b| b.1 == fill).expect("no header fill");
         assert!(host.left() - header.0.left() >= 6.0, "header padding {}", host.left() - header.0.left());
         assert!(!header.0.contains_rect(web), "the header fill covers a body row");
+    }
+
+    #[test]
+    fn items_of_a_list_sit_close() {
+        let (h, body, _) = shown("- one\n- two\n\nAfter.\n", 700.0);
+        let (one, two, after) = (label_rect(&h, "one"), label_rect(&h, "two"), label_rect(&h, "After."));
+        assert!(two.top() - one.bottom() < 0.6 * body, "items {} apart", two.top() - one.bottom());
+        assert!(after.top() - two.bottom() >= 0.6 * body, "only {} after the list", after.top() - two.bottom());
     }
 
     #[test]
