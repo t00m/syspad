@@ -61,6 +61,7 @@ pub enum Kind {
     Lock,
     Timeout,
     NoUpstream,
+    FileOpen,
     Unknown,
 }
 
@@ -79,6 +80,7 @@ impl Kind {
             Kind::Lock => "lock",
             Kind::Timeout => "timeout",
             Kind::NoUpstream => "no-upstream",
+            Kind::FileOpen => "file-open",
             Kind::Unknown => "unknown",
         }
     }
@@ -174,6 +176,18 @@ pub fn classify(error: &GitError, runs: &[Ran], state: &State, windows: bool) ->
         r.steps.push("If you made commits here that you want to keep, name them first: git branch keep-these".into());
         r.steps.push("Go back to your branch: git switch main (or the name of your branch).".into());
         r.steps.push("Click Retry sync.".into());
+    } else if let GitError::Open(open) = error {
+        r.kind = Kind::FileOpen;
+        r.title = error.to_string();
+        r.why = "Excel, Word or LibreOffice locks a file while it is open. git cannot change a locked file, so syspad did not start the pull.".into();
+        for (file, _) in open {
+            r.steps.push(format!("Save and close {file} in the program that has it open."));
+        }
+        r.steps.push("Click Sync now.".into());
+        for (file, owner) in open {
+            r.steps.push(format!("If {file} is not open anywhere, delete {owner}: a program left it behind when it stopped."));
+        }
+        r.files = open.iter().map(|(f, _)| f.clone()).collect();
     } else if let Some(abort) = runs.iter().find(|r| matches!(r.name(), "rebase" | "merge") && r.args.iter().any(|a| a == "--abort")) {
         abort_failed(&mut r, abort, windows);
     } else if let GitError::Stopped(files) = error {
@@ -501,6 +515,36 @@ mod tests {
 
     fn all_text(r: &Report) -> String {
         format!("{}\n{}\n{}", r.title, r.why, r.steps.join("\n"))
+    }
+
+    #[test]
+    fn file_open_report() {
+        let file = "resources/attachments/Tracker.xlsx";
+        let error = GitError::Open(vec![(file.into(), "resources/attachments/~$Tracker.xlsx".into())]);
+        assert_eq!(error.to_string(), format!("{file} is open in another program"));
+        let r = classify(&error, &[], &state(), true);
+        assert_eq!((r.kind, r.kind.name(), r.kind.needs_user()), (Kind::FileOpen, "file-open", false));
+        assert_eq!(r.title, format!("{file} is open in another program"));
+        assert_eq!(r.why, "Excel, Word or LibreOffice locks a file while it is open. git cannot change a locked file, so syspad did not start the pull.");
+        assert_eq!(r.files, vec![file.to_string()]);
+        assert_eq!(
+            r.steps,
+            vec![
+                format!("Save and close {file} in the program that has it open."),
+                "Click Sync now.".to_string(),
+                format!("If {file} is not open anywhere, delete resources/attachments/~$Tracker.xlsx: a program left it behind when it stopped."),
+            ]
+        );
+        assert!(r.fixes.is_empty());
+        // Two files: one close step each, sorted.
+        let two = GitError::Open(vec![("a.docx".into(), "~$a.docx".into()), ("b/plan.ods".into(), "b/.~lock.plan.ods#".into())]);
+        assert_eq!(two.to_string(), "2 files are open in other programs");
+        let r = classify(&two, &[], &state(), false);
+        assert_eq!(r.title, "2 files are open in other programs");
+        assert_eq!(r.files, vec!["a.docx".to_string(), "b/plan.ods".to_string()]);
+        assert_eq!(r.steps.iter().filter(|s| s.starts_with("Save and close")).count(), 2);
+        assert_eq!(r.steps[2], "Click Sync now.");
+        assert!(r.steps[4].contains("delete b/.~lock.plan.ods#"), "{:?}", r.steps);
     }
 
     #[test]

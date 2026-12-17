@@ -53,6 +53,8 @@ pub enum GitError {
     Stopped(Vec<String>),
     /// HEAD points to a commit, not to a branch.
     Detached,
+    /// Tracked files the sync would change that another program has open: file and its owner or lock file.
+    Open(Vec<(String, String)>),
     /// The git command (pull, push, ...) ran longer than the timeout.
     TimedOut(String),
     /// First line of git's error output.
@@ -74,6 +76,8 @@ impl fmt::Display for GitError {
             GitError::Busy(state) => write!(f, "Repository needs attention: {state}"),
             GitError::Stopped(files) => write!(f, "Sync stopped: resolve the conflict in {} with git", files.join(", ")),
             GitError::Detached => write!(f, "No branch is checked out: HEAD is detached"),
+            GitError::Open(files) if files.len() == 1 => write!(f, "{} is open in another program", files[0].0),
+            GitError::Open(files) => write!(f, "{} files are open in other programs", files.len()),
             GitError::TimedOut(cmd) => write!(f, "git {cmd} timed out"),
             GitError::Failed(line) => write!(f, "{line}"),
         }
