@@ -514,6 +514,40 @@ impl Git {
         Ok(true)
     }
 
+    /// Tracked files that Excel, Word, PowerPoint or LibreOffice has open, found from the owner or lock
+    /// file beside each: file and owner file, sorted by file.
+    pub fn open_files(&self) -> Result<Vec<(String, String)>, GitError> {
+        let out = self.run(&["ls-files", "-z", "-o", "-i", "--exclude-standard", "--directory"])?;
+        // Folder, the name the owner file gives, whether a longer name may end with it (Word), owner file.
+        let mut owners = Vec::new();
+        for owner in out.stdout.split('\0').filter(|f| !f.is_empty() && !f.ends_with('/')) {
+            let (dir, name) = owner.rsplit_once('/').map_or(("", owner), |(d, n)| (d, n));
+            if let Some(rest) = name.strip_prefix("~$").filter(|r| !r.is_empty()) {
+                owners.push((dir, rest, true, owner));
+            } else if let Some(rest) = name.strip_prefix(".~lock.").and_then(|r| r.strip_suffix('#')).filter(|r| !r.is_empty()) {
+                owners.push((dir, rest, false, owner));
+            }
+        }
+        if owners.is_empty() {
+            return Ok(Vec::new());
+        }
+        let tracked = self.run(&["ls-files", "-z", "-c"])?;
+        let mut open = Vec::new();
+        for file in tracked.stdout.split('\0').filter(|f| !f.is_empty()) {
+            let (dir, name) = file.rsplit_once('/').map_or(("", file), |(d, n)| (d, n));
+            for &(odir, rest, word, owner) in &owners {
+                // Word drops the first one or two characters of a long name.
+                let shorter = word && name.ends_with(rest) && (1..=2).contains(&(name.chars().count() - rest.chars().count()));
+                if odir == dir && (name == rest || shorter) {
+                    open.push((file.to_string(), owner.to_string()));
+                }
+            }
+        }
+        open.sort();
+        open.dedup();
+        Ok(open)
+    }
+
     /// Makes sure `.gitignore` and `.gitattributes` hold syspad's lines, and commits them.
     pub fn setup(&self) -> Result<(), GitError> {
         for (name, lines) in [(".gitignore", IGNORE), (".gitattributes", ATTRIBUTES)] {
@@ -1228,6 +1262,53 @@ pub(crate) mod tests {
         let head = git.run(&["rev-parse", "HEAD"]).unwrap().stdout;
         git.sync(now()).unwrap();
         assert_eq!(git.run(&["rev-parse", "HEAD"]).unwrap().stdout, head);
+    }
+
+    #[test]
+    fn owner_files_mark_open() {
+        let r = repo();
+        with_upstream(&r);
+        let git = r.git();
+        assert_eq!(git.open_files(), Ok(vec![]));
+        for f in ["resources/attachments/Tracker.xlsx", "Document.docx", "sub/plan.ods", "sub/report.txt"] {
+            std::fs::create_dir_all(r.notes.join(f).parent().unwrap()).unwrap();
+            std::fs::write(r.notes.join(f), "x").unwrap();
+        }
+        commit_all(&git, "attachments");
+        // Excel, Word (name shortened by two characters) and LibreOffice, each beside its file.
+        for owner in ["resources/attachments/~$Tracker.xlsx", "~$cument.docx", "sub/.~lock.plan.ods#"] {
+            std::fs::write(r.notes.join(owner), "owner").unwrap();
+        }
+        // An owner file in another folder than its file marks nothing.
+        std::fs::write(r.notes.join("~$Tracker.xlsx"), "owner").unwrap();
+        // An open file that was never committed does not count.
+        std::fs::write(r.notes.join("new.xlsx"), "x").unwrap();
+        std::fs::write(r.notes.join("~$new.xlsx"), "owner").unwrap();
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(
+            git.open_files(),
+            Ok(vec![
+                pair("Document.docx", "~$cument.docx"),
+                pair("resources/attachments/Tracker.xlsx", "resources/attachments/~$Tracker.xlsx"),
+                pair("sub/plan.ods", "sub/.~lock.plan.ods#"),
+            ])
+        );
+    }
+
+    #[test]
+    fn untracked_open_file_syncs() {
+        let r = repo();
+        let server = with_upstream(&r);
+        let other = clone(&r, &server, "other");
+        std::fs::write(other.join("20261202_090000-web.md"), "from the other machine").unwrap();
+        commit_all(&r.git_in(&other), "other");
+        r.git_in(&other).run(&["push", "-q"]).unwrap();
+        std::fs::write(r.notes.join("new.xlsx"), "x").unwrap();
+        std::fs::write(r.notes.join("~$new.xlsx"), "owner").unwrap();
+        let git = r.git();
+        git.sync(now()).unwrap();
+        assert!(r.notes.join("20261202_090000-web.md").exists());
+        assert!(!server_files(&r, &server).contains(&"~$new.xlsx".to_string()));
     }
 
     #[test]
