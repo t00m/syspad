@@ -32,28 +32,57 @@ pub(super) fn toggle(app: &mut SyspadApp) {
 }
 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
-    let mut open = app.settings.metadata;
+    // A find match in the front matter shows the pane while it is current, whatever the setting.
+    let hit = if app.preview { found_key(app) } else { None };
+    let mut open = app.settings.metadata || hit.is_some();
     let panel = egui::Panel::right("metadata").resizable(true).default_size(WIDTH).min_size(220.0);
     let preview = app.preview;
     panel.show_collapsible(ui, &mut open, |ui| {
         ui.heading(TITLE);
         egui::ScrollArea::vertical().id_salt("metadata").show(ui, |ui| {
             if preview {
-                read_only(ui, &app.session.text);
+                read_only(ui, &app.session.text, hit.as_deref(), app.find.scroll);
             } else {
                 body(app, ui);
             }
         });
     });
     // Dragging the edge can close or open it too.
-    if open != app.settings.metadata {
+    if hit.is_none() && open != app.settings.metadata {
         app.settings.metadata = open;
         app.save_settings();
     }
 }
 
+/// Key of the front matter line that holds the current find match.
+fn found_key(app: &SyspadApp) -> Option<String> {
+    let current = app.find.current.as_ref()?;
+    let text = &app.session.text;
+    let at = super::editor::byte_at(text, current.start);
+    let (pairs, range) = crate::markdown::front_matter(text)?;
+    if !range.contains(&at) {
+        return None;
+    }
+    // A value on more than one line belongs to the key above it.
+    let mut key = None;
+    let mut start = range.start;
+    for line in text[range].split_inclusive('\n') {
+        if let Some((k, _)) = line.split_once(':')
+            && pairs.iter().any(|(p, _)| p == k.trim())
+        {
+            key = Some(k.trim().to_string());
+        }
+        if at < start + line.len() {
+            return key;
+        }
+        start += line.len();
+    }
+    None
+}
+
 /// The preview's pane: the front matter as the preview reads it, to read and copy, not to edit.
-fn read_only(ui: &mut egui::Ui, text: &str) {
+/// The row of `hit` gets the tint of a find match, and comes into view when `scroll` asks.
+fn read_only(ui: &mut egui::Ui, text: &str, hit: Option<&str>, scroll: bool) {
     let Some((pairs, _)) = crate::markdown::front_matter(text) else {
         ui.label(NO_METADATA);
         ui.weak("Switch off Preview to add it.");
@@ -62,8 +91,15 @@ fn read_only(ui: &mut egui::Ui, text: &str) {
     let weak = ui.visuals().weak_text_color();
     egui::Grid::new("metadata-read-only").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
         for (key, value) in &pairs {
-            ui.label(egui::RichText::new(key).color(weak));
-            ui.add(egui::Label::new(value).wrap());
+            let k = ui.label(egui::RichText::new(key).color(weak));
+            let v = ui.add(egui::Label::new(value).wrap());
+            if hit == Some(key.as_str()) {
+                let row = k.rect.union(v.rect).expand(2.0);
+                ui.painter().rect_filled(row, 2.0, super::find::mark_color(ui, true));
+                if scroll {
+                    ui.scroll_to_rect(row, Some(egui::Align::Center));
+                }
+            }
             ui.end_row();
         }
     });

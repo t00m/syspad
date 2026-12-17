@@ -3876,6 +3876,25 @@ fn metadata_setting_is_shared_by_both_modes() {
 }
 
 #[test]
+fn find_match_in_front_matter_opens_pane() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = preview_harness(tmp.path(), PANE_NOTE, false);
+    press(&mut h, Modifiers::COMMAND, Key::G);
+    type_text(&mut h, "Completed");
+    let row = h.get_by_label("Completed").rect();
+    let mark = h.ctx.global_style().visuals.warn_fg_color.gamma_multiply(0.5);
+    let tint = h.output().shapes.iter().any(|c| match &c.shape {
+        eframe::egui::Shape::Rect(r) => r.fill == mark && r.rect.contains_rect(row),
+        _ => false,
+    });
+    assert!(tint, "the row is not tinted");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.query_by_label("Completed").is_none(), "the pane stays after the find closed");
+    assert!(!h.state().settings.metadata);
+    assert!(!conf(tmp.path()).contains("metadata = true"));
+}
+
+#[test]
 fn add_metadata_uses_the_author_of_other_notes() {
     let tmp = tempfile::tempdir().unwrap();
     fs::write(tmp.path().join("20261201_090000-infra.md"), META_NOTE).unwrap();

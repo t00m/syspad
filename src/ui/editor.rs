@@ -421,7 +421,7 @@ fn editor_id(app: &SyspadApp) -> egui::Id {
     text_box_id(app.tabs[app.active].editor)
 }
 
-fn byte_at(text: &str, char_index: usize) -> usize {
+pub(super) fn byte_at(text: &str, char_index: usize) -> usize {
     text.char_indices().nth(char_index).map_or(text.len(), |(i, _)| i)
 }
 
