@@ -55,7 +55,7 @@ To use another folder, choose **☰ > Notes folder…**. It can have any name. s
 
 To use a folder for one run only, start syspad with `--notes DIR`. This choice is not remembered as the folder in use, but the folder joins the repository list.
 
-Notes repositories: the dropdown at the top of the left panel shows the notes folder in use and switches to another one. Ctrl+Shift+O opens it. Each row shows the name, the folder and, for a git folder, its branch. A folder that can't be found, such as an unplugged disk, is greyed with **not found**. Switching asks first what to do with unsaved text.
+Notes repositories: the dropdown at the top of the left panel shows the notes folder in use and switches to another one. Ctrl+Shift+O opens it. Each row shows the name, the folder and, for a git folder, its branch. A folder that can't be found, such as an unplugged disk, is greyed with **not found**. Switching asks first what to do with the unsaved text of each tab.
 
 - Every folder you use is added to the list, named after its last part: at the first start, with **☰ > Notes folder…** or with **Add folder…** at the end of the dropdown.
 - **Manage repositories…** renames, orders and removes them. Removing one never deletes its files; the folder in use stays in the list.
@@ -75,7 +75,7 @@ Each note is named `{timestamp}-{project}.md`, for example `20261201_193400-infr
 
 syspad saves a note only when you ask: press Ctrl+S or click **Save**. The status bar shows `*` while the note has unsaved changes. Choosing another project renames the file when you save.
 
-Before you leave a note with unsaved changes, syspad asks whether to save them, discard them or stay. This happens when you open another note or tab, start a new note, close the tab, choose another notes folder or close the window.
+Opening another note or tab, or starting a new note, never asks about unsaved changes: the note keeps them in its tab, which turns red, and several tabs can hold unsaved changes at once. syspad asks whether to save them, discard them or stay when you close a tab that has them (a tab you don't see is shown first), choose another notes folder or close the window. For the last two it asks for each such tab in turn; **Cancel** stops there.
 
 An empty note is never saved: if you delete all the text of a note, its file keeps the last text.
 
@@ -83,14 +83,14 @@ If another program changed the file of the open note, syspad does not overwrite 
 
 ### Drafts
 
-While a note has unsaved changes, syspad writes a draft of its text every 30 seconds, and only when the text changed. Drafts are not notes: they live outside the notes folder, so git sync never sees them.
+While a tab has unsaved changes, syspad writes a draft of its text every 30 seconds, and only when the text changed. Each tab has its own draft. Drafts are not notes: they live outside the notes folder, so git sync never sees them.
 
 - Packages and the AppImage: `~/.local/share/syspad/drafts/<id>/`, or under `$XDG_DATA_HOME`.
 - Portable, and on Windows: a `drafts` folder next to the program.
 
 `<id>` stands for the notes folder, and a file `folder` in it names that folder. On Linux the folder is readable only by you. Drafts keep the text as typed, secrets included.
 
-A save, a discard or closing the tab deletes the draft. If syspad stops before that, after a crash, a kill or a power cut, the next start shows **Unsaved text found** with each draft: its note, project and time. **Restore** opens one as an unsaved note, in its note if the file still exists, else as a new note in that project. Only one note can hold unsaved text, so the other drafts wait for the next start. **Discard** and **Discard all** delete drafts, and **Later** keeps them. If a draft can't be written, the status bar says `Can't write draft:` and why, once.
+A save, a discard or closing the tab deletes the draft. If syspad stops before that, after a crash, a kill or a power cut, the next start shows **Unsaved text found** with each draft: its note, project and time. **Restore** opens one as an unsaved note, in its note if the file still exists, else as a new note in that project. The other drafts stay in the list, so you can restore them too, each in its own tab. **Discard** and **Discard all** delete drafts, and **Later** keeps them. If a draft can't be written, the status bar says `Can't write draft:` and why, once.
 
 ## Command line
 
@@ -198,7 +198,7 @@ server { ... }
 There are four ways to import:
 
 - **Command line**: `syspad -p infra /etc/nginx/nginx.conf`. Several files give several notes. Without `-p` the notes go under `unknown`.
-- **☰ > Import files…** picks one or more files. The notes go under `unknown`. If the open note has unsaved changes, the new notes are saved and listed but not opened.
+- **☰ > Import files…** picks one or more files. The notes go under `unknown`. Each new note opens in a tab of its own; a note with unsaved changes keeps them in its tab.
 - **`syspad --import`** opens the window and the same file picker. `-p` sets the project.
 - **Open with** in the file manager. On Linux, the packages and `scripts/install.sh` add syspad for text and Markdown files, and the desktop menu entry gets an **Import into syspad** action. On Windows, run `syspad --register` once, or use **☰ > Register file types**. It adds syspad for `.txt`, `.md`, `.markdown` and `.log` files, for your user only. `syspad --unregister` or **☰ > Unregister file types** removes it.
 
@@ -427,7 +427,8 @@ Each note you open gets its own tab above the editor. A note is open only once: 
 - A note you open shows in the preview, unless it has nothing after its metadata. New notes, notes from a template, duplicates and restored drafts open in the editor.
 - Every tab keeps its own undo history and its own preview setting, also when syspad loads a newer version of its file.
 - The tab of a note with unsaved changes is red; the active one also has a blue line at its bottom. Hover it to see the file name and `not saved`.
-- Close a tab with the × at its right end, a middle click or Ctrl+W. If the note has unsaved changes, syspad asks first.
+- Close a tab with the × at its right end, a middle click or Ctrl+W. If the note has unsaved changes, syspad shows the tab and asks first.
+- Opening another note or tab never asks about unsaved changes; several tabs can be red at once.
 - ➕, left of the tabs, and Ctrl+N start a new note. They use a tab that is still empty, if there is one.
 - When you go to a tab whose file was changed by another program, syspad loads the new text.
 - Tabs are not remembered: syspad always starts with one empty note.

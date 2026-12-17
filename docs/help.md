@@ -26,18 +26,20 @@ Each note is a file named `{timestamp}-{project}.md`, for example `20261201_1934
 syspad saves a note only when you ask: Ctrl+S or **Save**.
 
 - The status bar shows `*` after the time while the note has unsaved changes.
-- Before you leave a note with unsaved changes, syspad asks whether to save, discard or stay.
+- Opening another note, starting a new one or going to another tab never asks: the unsaved note stays in its tab, which is red.
+- Closing a tab with unsaved changes asks whether to save, discard or stay. A tab you don't see is shown first.
+- Closing syspad or choosing another notes folder asks the same, for each tab with unsaved changes in turn. **Cancel** stops there.
 - An empty note is never saved.
 - If another program changed the file of the open note, syspad asks whether to keep both, keep your text or load the file. It never overwrites the other change silently.
 - If a save fails, your text stays in the editor and the status bar shows why.
 
 ### Drafts
 
-While a note has unsaved changes, syspad keeps a copy of its text as a draft every 30 seconds. Drafts never go into the notes folder or git: they live in a `drafts` folder next to the default `notes` folder, which only you can read. A save, a discard or closing the tab deletes the draft.
+While a tab has unsaved changes, syspad keeps a copy of its text as a draft every 30 seconds, one draft per tab. Drafts never go into the notes folder or git: they live in a `drafts` folder next to the default `notes` folder, which only you can read. A save, a discard or closing the tab deletes the draft.
 
 If syspad stops before you save, for example after a crash or a power cut, the next start shows **Unsaved text found**:
 
-- **Restore** opens the text as an unsaved note, in its note if the file still exists, else as a new note in the same project. Check it, then Ctrl+S saves it.
+- **Restore** opens the text as an unsaved note, in its note if the file still exists, else as a new note in the same project. Check it, then Ctrl+S saves it. The other drafts stay in the list, so you can restore them too.
 - **Discard** deletes one draft, **Discard all** deletes them all.
 - **Later** keeps them for the next start.
 
@@ -53,7 +55,7 @@ Each note you open gets its own tab above the editor.
 - Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous tab.
 - A note you open shows in the preview, unless it has nothing after its metadata. New notes, notes from a template and duplicates open in the editor.
 - Every tab keeps its own undo history and preview setting.
-- The tab of a note with unsaved changes is red. Hover it to see the file name and `not saved`.
+- The tab of a note with unsaved changes is red. Hover it to see the file name and `not saved`. Several tabs can be red at once.
 - Tabs are not remembered: syspad starts with one empty note.
 
 ## Editor top bar
@@ -219,7 +221,7 @@ A folder from syspad 1.5.0 or older, with `.template` and `.attachments`, moves 
 
 **☰ > Notes folder…** chooses another folder for your notes. It can have any name. syspad remembers it. Your notes are not moved: copy them yourself, or use a backup.
 
-Notes repositories: the dropdown at the top of the left panel shows the notes folder in use and switches to another one. Ctrl+Shift+O opens it. Each row shows the name, the folder and, for a git folder, its branch. A folder that can't be found, such as an unplugged disk, is greyed with **not found**. Switching asks first what to do with unsaved text.
+Notes repositories: the dropdown at the top of the left panel shows the notes folder in use and switches to another one. Ctrl+Shift+O opens it. Each row shows the name, the folder and, for a git folder, its branch. A folder that can't be found, such as an unplugged disk, is greyed with **not found**. Switching asks first what to do with the unsaved text of each tab.
 
 - Every folder you use is added to the list, named after its last part: at the first start, with **☰ > Notes folder…** or with **Add folder…** at the end of the dropdown.
 - **Manage repositories…** renames, orders and removes them. Removing one never deletes its files; the folder in use stays in the list.
