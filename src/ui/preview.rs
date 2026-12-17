@@ -14,6 +14,8 @@ const COLUMN: f32 = 46.0;
 const GAP: f32 = 0.6;
 /// From the left edge of a quote to its text, bar included.
 const QUOTE_INDENT: f32 = 15.0;
+/// Width of a list marker, and of each level of indent, in body text heights.
+const LIST_GUTTER: f32 = 2.0;
 /// Space around the text of a table cell.
 const CELL_PADDING: f32 = 6.0;
 
@@ -138,21 +140,27 @@ pub(super) fn show(
                     }
                     Block::Paragraph(spans) => inline(ui, &spans, None),
                     Block::Item { depth, marker, task, spans } => {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.add_space(16.0 * depth as f32);
-                            // Later text of an item has no marker and lines up with its first line.
-                            if let Some(task) = task {
-                                let mut done = task.done;
-                                let tip = if done { "Mark as not done" } else { "Mark as done" };
-                                if ui.checkbox(&mut done, "").on_hover_text(tip).clicked() {
-                                    toggled = Some(task.at);
+                        // The marker sits right-aligned in a gutter, so the text of every item starts at one x,
+                        // and wrapped lines go back to that x, not under the marker.
+                        let gutter = LIST_GUTTER * body;
+                        ui.horizontal_top(|ui| {
+                            ui.add_space(gutter * depth as f32);
+                            let size = egui::vec2(gutter, ui.spacing().interact_size.y);
+                            ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.set_min_size(size);
+                                // Later text of an item has no marker and lines up with its first line.
+                                if let Some(task) = task {
+                                    let mut done = task.done;
+                                    let tip = if done { "Mark as not done" } else { "Mark as done" };
+                                    let check = egui::Checkbox::without_text(&mut done);
+                                    if ui.add(check).on_hover_text(tip).clicked() {
+                                        toggled = Some(task.at);
+                                    }
+                                } else if !marker.is_empty() {
+                                    ui.label(marker);
                                 }
-                            } else if marker.is_empty() {
-                                ui.add_space(16.0);
-                            } else {
-                                ui.label(marker);
-                            }
-                            spans_ui(ui, &spans, None);
+                            });
+                            ui.vertical(|ui| inline(ui, &spans, None));
                         });
                     }
                     Block::Quote(spans) => {
@@ -477,6 +485,23 @@ mod tests {
         let header = boxes_around(&h, host).into_iter().find(|b| b.1 == fill).expect("no header fill");
         assert!(host.left() - header.0.left() >= 6.0, "header padding {}", host.left() - header.0.left());
         assert!(!header.0.contains_rect(web), "the header fill covers a body row");
+    }
+
+    #[test]
+    fn list_text_lines_up() {
+        let (h, _, _) = shown("9. nine\n10. ten\n\n- bullet\n- [ ] task\n", 700.0);
+        let x = |t: &str| label_rect(&h, t).left();
+        assert_eq!(x("nine"), x("ten"), "numbered items");
+        assert_eq!(x("bullet"), x("task"), "bullet and task");
+        assert!(label_rect(&h, "10.").right() >= label_rect(&h, "9.").right() - 0.5, "numbers are not right-aligned");
+    }
+
+    #[test]
+    fn wrapped_item_lines_up_with_its_text() {
+        let (h, body, _) = shown(&format!("- short\n- {LONG}\n"), 700.0);
+        let (short, long) = (label_rect(&h, "short"), label_rect(&h, "Patch the web"));
+        assert!(long.height() > 2.0 * body, "the item did not wrap: {long:?}");
+        assert_eq!(long.left(), short.left(), "wrapped lines start at {} instead of {}", long.left(), short.left());
     }
 
     /// The copy button of a code block must not pull the next block up over the code.
