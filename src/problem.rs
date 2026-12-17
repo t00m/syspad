@@ -179,12 +179,12 @@ pub fn classify(error: &GitError, runs: &[Ran], state: &State, windows: bool) ->
     } else if let GitError::Open(open) = error {
         r.kind = Kind::FileOpen;
         r.title = error.to_string();
-        r.why = "Excel, Word or LibreOffice locks a file while it is open. git cannot change a locked file, so syspad did not start the pull.".into();
+        r.why = "A program that has the file open, such as Excel, Word or LibreOffice, locks it. git cannot change a locked file, so syspad did not start the pull.".into();
         for (file, _) in open {
             r.steps.push(format!("Save and close {file} in the program that has it open."));
         }
         r.steps.push("Click Sync now.".into());
-        for (file, owner) in open {
+        for (file, owner) in open.iter().filter(|(_, o)| !o.is_empty()) {
             r.steps.push(format!("If {file} is not open anywhere, delete {owner}: a program left it behind when it stopped."));
         }
         r.files = open.iter().map(|(f, _)| f.clone()).collect();
@@ -525,7 +525,7 @@ mod tests {
         let r = classify(&error, &[], &state(), true);
         assert_eq!((r.kind, r.kind.name(), r.kind.needs_user()), (Kind::FileOpen, "file-open", false));
         assert_eq!(r.title, format!("{file} is open in another program"));
-        assert_eq!(r.why, "Excel, Word or LibreOffice locks a file while it is open. git cannot change a locked file, so syspad did not start the pull.");
+        assert_eq!(r.why, "A program that has the file open, such as Excel, Word or LibreOffice, locks it. git cannot change a locked file, so syspad did not start the pull.");
         assert_eq!(r.files, vec![file.to_string()]);
         assert_eq!(
             r.steps,

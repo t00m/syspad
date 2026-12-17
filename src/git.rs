@@ -112,6 +112,8 @@ pub struct Git {
     trail: std::cell::RefCell<Vec<crate::problem::Ran>>,
     /// An index file to use in place of the repository's (`GIT_INDEX_FILE`).
     index: std::cell::RefCell<Option<String>>,
+    /// Tells whether another program holds this file, so git could not replace it.
+    pub probe: fn(&Path) -> bool,
     /// Every argument list run, for the tests.
     #[cfg(test)]
     log: std::cell::RefCell<Vec<Vec<String>>>,
@@ -126,6 +128,7 @@ impl Git {
             batch_ssh: Default::default(),
             trail: Default::default(),
             index: Default::default(),
+            probe: locked,
             #[cfg(test)]
             log: Default::default(),
         }
@@ -214,6 +217,28 @@ impl Git {
     pub fn forget(&self) {
         self.trail.borrow_mut().clear();
     }
+}
+
+/// True when another program holds the file so that git can't delete or replace it. Only Windows locks
+/// files; opening with delete access fails there exactly when git's unlink would. The file is not changed.
+#[cfg(windows)]
+pub fn locked(path: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    const DELETE: u32 = 0x0001_0000;
+    match std::fs::OpenOptions::new().access_mode(DELETE).open(path) {
+        Ok(_) => false,
+        Err(e) => sharing_violation(e.raw_os_error(), true),
+    }
+}
+
+#[cfg(not(windows))]
+pub fn locked(_path: &Path) -> bool {
+    false
+}
+
+/// Windows errors 32 (sharing violation) and 33 (lock violation) mean another program holds the file.
+pub fn sharing_violation(code: Option<i32>, windows: bool) -> bool {
+    windows && matches!(code, Some(32 | 33))
 }
 
 /// The upstream of the current branch.
@@ -548,21 +573,40 @@ impl Git {
         Ok(open)
     }
 
-    /// The open files (with their owner files) that a rebase onto `theirs` would rewrite.
-    fn touched(&self, theirs: &str, open: Vec<(String, String)>) -> Result<Vec<(String, String)>, GitError> {
-        let paths: Vec<&str> = open.iter().flat_map(|(f, o)| [f.as_str(), o.as_str()]).collect();
+    /// Files a rebase onto `theirs` would rewrite: changed on the server, changed by the local commits it
+    /// replays, or changed in the work tree, which the autostash resets.
+    fn rewritten(&self, theirs: &str) -> Result<Vec<String>, GitError> {
         let base = self.run(&["merge-base", "HEAD", theirs])?.stdout.trim().to_string();
-        let mut changed = Vec::new();
-        // Changed on the server, changed by local commits the rebase replays, or held by the autostash.
-        for args in [
-            vec!["diff", "-z", "--name-only", &base, theirs, "--"],
-            vec!["diff", "-z", "--name-only", &base, "HEAD", "--"],
-            vec!["diff", "-z", "--name-only", "HEAD", "--"],
-        ] {
-            let out = self.run(&[args.as_slice(), &paths].concat())?;
-            changed.extend(out.stdout.split('\0').filter(|f| !f.is_empty()).map(str::to_string));
+        let mut files = Vec::new();
+        for args in [["diff", "-z", "--name-only", &base, theirs], ["diff", "-z", "--name-only", &base, "HEAD"], ["diff", "-z", "--name-only", "HEAD", "--"]] {
+            let out = self.run(&args)?;
+            files.extend(out.stdout.split('\0').filter(|f| !f.is_empty()).map(str::to_string));
         }
-        Ok(open.into_iter().filter(|(f, o)| changed.contains(f) || changed.contains(o)).collect())
+        files.sort();
+        files.dedup();
+        Ok(files)
+    }
+
+    /// The files a rebase onto `theirs` would rewrite that another program holds: file and owner file,
+    /// the owner empty when the file is locked without one.
+    fn held(&self, theirs: &str) -> Result<Vec<(String, String)>, GitError> {
+        let files = self.rewritten(theirs)?;
+        if files.is_empty() {
+            return Ok(Vec::new());
+        }
+        let open = self.open_files()?;
+        let mut held = Vec::new();
+        for f in &files {
+            // An owner file that was committed counts too: the pull deletes it.
+            if let Some(pair) = open.iter().find(|(file, owner)| file == f || owner == f) {
+                held.push(pair.clone());
+            } else if (self.probe)(&self.dir.join(f)) {
+                held.push((f.clone(), String::new()));
+            }
+        }
+        held.sort();
+        held.dedup();
+        Ok(held)
     }
 
     /// Makes sure `.gitignore` and `.gitattributes` hold syspad's lines, and commits them.
@@ -624,12 +668,9 @@ impl Git {
         let theirs = format!("refs/remotes/{}/{}", up.remote, up.branch);
         let behind = self.run(&["rev-list", "--count", &format!("HEAD..{theirs}")])?.stdout.trim() != "0";
         if behind {
-            let open = self.open_files()?;
-            if !open.is_empty() {
-                let touched = self.touched(&theirs, open)?;
-                if !touched.is_empty() {
-                    return Err(GitError::Open(touched));
-                }
+            let held = self.held(&theirs)?;
+            if !held.is_empty() {
+                return Err(GitError::Open(held));
             }
         }
         let before = self.head()?;
@@ -1432,6 +1473,43 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read_to_string(r.notes.join("20261201_090000-infra.md")).unwrap(), "edited\n");
         let server_log = r.git_in(&server).run(&["log", "-1", "--format=%s", "main"]).unwrap().stdout;
         assert_eq!(server_log, "here\n");
+    }
+
+    #[test]
+    fn locked_file_stops_before_pull() {
+        let r = repo();
+        let (_server, other) = open_tracker(&r);
+        // Excel is closed, but another program holds the changed file: no owner file.
+        std::fs::remove_file(r.notes.join("~$Tracker.xlsx")).unwrap();
+        push_from(&r, &other, "20261202_090000-web.md", "from the other machine");
+        std::fs::write(r.notes.join("Tracker.xlsx"), "edited").unwrap();
+        let mut git = r.git();
+        git.probe = |p| p.ends_with("Tracker.xlsx");
+        git.log.borrow_mut().clear();
+        let err = git.sync(now()).unwrap_err();
+        assert_eq!(err, GitError::Open(vec![("Tracker.xlsx".into(), String::new())]));
+        assert!(!writes(&git), "{:?}", git.log.borrow());
+        let report = git.report(&err);
+        assert_eq!(report.title, "Tracker.xlsx is open in another program");
+        assert!(!steps(&report).contains("delete"), "{}", steps(&report));
+        // A file the rebase does not rewrite is never probed into a stop.
+        let r = repo();
+        let (_server, other) = open_tracker(&r);
+        std::fs::remove_file(r.notes.join("~$Tracker.xlsx")).unwrap();
+        push_from(&r, &other, "20261202_090000-web.md", "from the other machine");
+        let mut git = r.git();
+        git.probe = |p| p.ends_with("Tracker.xlsx");
+        git.sync(now()).unwrap();
+    }
+
+    #[test]
+    fn sharing_violation_is_a_lock() {
+        assert!(sharing_violation(Some(32), true) && sharing_violation(Some(33), true));
+        assert!(!sharing_violation(Some(5), true) && !sharing_violation(Some(2), true) && !sharing_violation(None, true));
+        assert!(!sharing_violation(Some(32), false) && !sharing_violation(Some(33), false));
+        // On Linux and macOS nothing is locked.
+        #[cfg(not(windows))]
+        assert!(!locked(&std::env::temp_dir()));
     }
 
     #[test]
