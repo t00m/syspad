@@ -8,6 +8,11 @@ use egui_extras::syntax_highlighting::{code_view_ui, CodeTheme};
 use crate::attachments::Kind;
 use crate::markdown::{block_at, copy_source, parse, Block, Span};
 
+/// Widest column of text, in body text heights: about 90 characters.
+const COLUMN: f32 = 46.0;
+/// Space after each block, in body text heights.
+const GAP: f32 = 0.6;
+
 fn source_id() -> egui::Id {
     egui::Id::unique("preview-source")
 }
@@ -104,91 +109,98 @@ pub(super) fn show(
     let body = ui.text_style_height(&egui::TextStyle::Body);
     let area = egui::ScrollArea::vertical().id_salt(("preview", tab)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        let blocks = parse(text);
-        let marked = mark.and_then(|(byte, _)| block_at(&blocks, byte));
-        let target = goto.and_then(|byte| block_at(&blocks, byte));
-        for (i, (block, range)) in blocks.into_iter().enumerate() {
-            let top = ui.cursor().top();
-            match block {
-                Block::Heading(level, spans) => {
-                    // Relative to body text, so they follow the font size.
-                    let size = body * match level {
-                        1 => 1.9,
-                        2 => 1.6,
-                        3 => 1.35,
-                        _ => 1.2,
-                    };
-                    ui.add_space(6.0);
-                    inline(ui, &spans, Some(size));
-                }
-                Block::Paragraph(spans) => inline(ui, &spans, None),
-                Block::Item { depth, marker, task, spans } => {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.add_space(16.0 * depth as f32);
-                        // Later text of an item has no marker and lines up with its first line.
-                        if let Some(task) = task {
-                            let mut done = task.done;
-                            let tip = if done { "Mark as not done" } else { "Mark as done" };
-                            if ui.checkbox(&mut done, "").on_hover_text(tip).clicked() {
-                                toggled = Some(task.at);
+        // A centred column of readable width; a narrow preview uses all of it.
+        let width = ui.available_width().min(COLUMN * body);
+        let left = ui.max_rect().left() + (ui.available_width() - width) / 2.0;
+        let column = egui::Rect::from_min_size(egui::pos2(left, ui.cursor().top()), egui::vec2(width, f32::INFINITY));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(column), |ui| {
+            ui.set_width(width);
+            let blocks = parse(text);
+            let marked = mark.and_then(|(byte, _)| block_at(&blocks, byte));
+            let target = goto.and_then(|byte| block_at(&blocks, byte));
+            for (i, (block, range)) in blocks.into_iter().enumerate() {
+                let top = ui.cursor().top();
+                match block {
+                    Block::Heading(level, spans) => {
+                        // Relative to body text, so they follow the font size.
+                        let size = body * match level {
+                            1 => 1.9,
+                            2 => 1.6,
+                            3 => 1.35,
+                            _ => 1.2,
+                        };
+                        ui.add_space(6.0);
+                        inline(ui, &spans, Some(size));
+                    }
+                    Block::Paragraph(spans) => inline(ui, &spans, None),
+                    Block::Item { depth, marker, task, spans } => {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add_space(16.0 * depth as f32);
+                            // Later text of an item has no marker and lines up with its first line.
+                            if let Some(task) = task {
+                                let mut done = task.done;
+                                let tip = if done { "Mark as not done" } else { "Mark as done" };
+                                if ui.checkbox(&mut done, "").on_hover_text(tip).clicked() {
+                                    toggled = Some(task.at);
+                                }
+                            } else if marker.is_empty() {
+                                ui.add_space(16.0);
+                            } else {
+                                ui.label(marker);
                             }
-                        } else if marker.is_empty() {
-                            ui.add_space(16.0);
-                        } else {
-                            ui.label(marker);
-                        }
-                        spans_ui(ui, &spans, None);
-                    });
-                }
-                Block::Quote(spans) => {
-                    egui::Frame::new()
-                        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
-                        .inner_margin(6.0)
-                        .show(ui, |ui| inline(ui, &spans, None));
-                }
-                Block::Code { lang, text } => {
-                    let frame = egui::Frame::new()
-                        .fill(ui.visuals().extreme_bg_color)
-                        .inner_margin(6.0)
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            code_view_ui(ui, &theme, &text, &lang);
+                            spans_ui(ui, &spans, None);
                         });
-                    // A small button in the top right corner copies the code as it is, ready to paste in a shell.
-                    let corner = frame.response.rect.right_top() + egui::vec2(-4.0, 4.0);
-                    let button = egui::Button::new(egui::RichText::new("Copy").small()).small();
-                    let size = egui::vec2(48.0, body);
-                    let at = egui::Rect::from_min_size(corner - egui::vec2(size.x, 0.0), size);
-                    let copy = crate::markdown::code_to_copy(&lang, &text);
-                    let tip = if copy == text { "Copy this code block" } else { "Copy the commands, without prompts and output" };
-                    if ui.place(at, button).on_hover_text(tip).clicked() {
-                        ui.ctx().copy_text(copy);
+                    }
+                    Block::Quote(spans) => {
+                        egui::Frame::new()
+                            .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+                            .inner_margin(6.0)
+                            .show(ui, |ui| inline(ui, &spans, None));
+                    }
+                    Block::Code { lang, text } => {
+                        let frame = egui::Frame::new()
+                            .fill(ui.visuals().extreme_bg_color)
+                            .inner_margin(6.0)
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                code_view_ui(ui, &theme, &text, &lang);
+                            });
+                        // A small button in the top right corner copies the code as it is, ready to paste in a shell.
+                        let corner = frame.response.rect.right_top() + egui::vec2(-4.0, 4.0);
+                        let button = egui::Button::new(egui::RichText::new("Copy").small()).small();
+                        let size = egui::vec2(48.0, body);
+                        let at = egui::Rect::from_min_size(corner - egui::vec2(size.x, 0.0), size);
+                        let copy = crate::markdown::code_to_copy(&lang, &text);
+                        let tip = if copy == text { "Copy this code block" } else { "Copy the commands, without prompts and output" };
+                        if ui.place(at, button).on_hover_text(tip).clicked() {
+                            ui.ctx().copy_text(copy);
+                        }
+                    }
+                    Block::Table(rows) => table(ui, &rows, i),
+                    Block::Rule => {
+                        ui.separator();
+                    }
+                    Block::Properties(pairs) => properties(ui, &pairs, tab, marked == Some(i)),
+                }
+                if target == Some(i) {
+                    let rect = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.min_rect().bottom());
+                    ui.scroll_to_rect(rect, Some(egui::Align::Min));
+                }
+                if marked == Some(i) {
+                    let rect = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.min_rect().bottom());
+                    ui.painter().rect_filled(rect, 2.0, super::find::mark_color(ui, false));
+                    if let Some((byte, true)) = mark {
+                        // Long blocks, such as logs, need the line too. Wrapped lines make it approximate.
+                        let before = text[range.start.min(byte)..byte].matches('\n').count() as f32;
+                        let lines = text[range].trim_end().matches('\n').count() as f32 + 1.0;
+                        let y = egui::lerp(rect.y_range(), (before + 0.5) / lines);
+                        let line = egui::Rect::from_x_y_ranges(rect.x_range(), y..=y);
+                        ui.scroll_to_rect(line.expand2(egui::vec2(0.0, body / 2.0)), Some(egui::Align::Center));
                     }
                 }
-                Block::Table(rows) => table(ui, &rows, i),
-                Block::Rule => {
-                    ui.separator();
-                }
-                Block::Properties(pairs) => properties(ui, &pairs, tab, marked == Some(i)),
+                ui.add_space(GAP * body);
             }
-            if target == Some(i) {
-                let rect = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.min_rect().bottom());
-                ui.scroll_to_rect(rect, Some(egui::Align::Min));
-            }
-            if marked == Some(i) {
-                let rect = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.min_rect().bottom());
-                ui.painter().rect_filled(rect, 2.0, super::find::mark_color(ui, false));
-                if let Some((byte, true)) = mark {
-                    // Long blocks, such as logs, need the line too. Wrapped lines make it approximate.
-                    let before = text[range.start.min(byte)..byte].matches('\n').count() as f32;
-                    let lines = text[range].trim_end().matches('\n').count() as f32 + 1.0;
-                    let y = egui::lerp(rect.y_range(), (before + 0.5) / lines);
-                    let line = egui::Rect::from_x_y_ranges(rect.x_range(), y..=y);
-                    ui.scroll_to_rect(line.expand2(egui::vec2(0.0, body / 2.0)), Some(egui::Align::Center));
-                }
-            }
-            ui.add_space(4.0);
-        }
+        });
     });
     (area.inner_rect, toggled)
 }
@@ -306,6 +318,54 @@ mod tests {
         });
         h.run();
         assert!(labels(&h).iter().any(|l| l == "Completed"), "{:?}", labels(&h));
+    }
+
+    /// Rect of the first label that starts with `start`.
+    fn label_rect(h: &egui_kittest::Harness<'_>, start: &str) -> egui::Rect {
+        h.query_all_by_role(egui::accesskit::Role::Label)
+            .find(|n| n.accesskit_node().value().or(n.accesskit_node().label()).is_some_and(|s| s.starts_with(start)))
+            .unwrap_or_else(|| panic!("no label starting with {start:?}"))
+            .rect()
+    }
+
+    /// Shows `text` in a preview of this width. Returns the harness, the body text height and the preview's rect.
+    fn shown(text: &str, width: f32) -> (egui_kittest::Harness<'static>, f32, egui::Rect) {
+        let text = text.to_string();
+        let out = std::rc::Rc::new(std::cell::Cell::new((0.0, egui::Rect::NOTHING)));
+        let keep = out.clone();
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(width, 900.0)).build_ui(move |ui| {
+            let body = ui.text_style_height(&egui::TextStyle::Body);
+            let (rect, _) = super::show(ui, &text, 1, None, None);
+            keep.set((body, rect));
+        });
+        h.run();
+        let (body, rect) = out.get();
+        (h, body, rect)
+    }
+
+    const LONG: &str = "Patch the web servers one at a time, drain each node from the load balancer first, check the health endpoint, then put it back and wait five minutes before the next one so the cache warms up again.";
+
+    #[test]
+    fn wide_preview_centres_a_column() {
+        let (h, body, area) = shown(&format!("{LONG} {LONG}\n"), 1600.0);
+        let p = label_rect(&h, "Patch the web");
+        assert!(p.width() <= 46.0 * body + 1.0, "paragraph {} wide, column {}", p.width(), 46.0 * body);
+        let (left, right) = (p.left() - area.left(), area.right() - p.right());
+        assert!((left - right).abs() <= 16.0, "column not centred: {left} left, {right} right");
+    }
+
+    #[test]
+    fn narrow_preview_uses_full_width() {
+        let (h, _, area) = shown(&format!("{LONG} {LONG}\n"), 400.0);
+        let p = label_rect(&h, "Patch the web");
+        assert!(p.width() >= area.width() - 24.0, "paragraph {} wide in {}", p.width(), area.width());
+    }
+
+    #[test]
+    fn blocks_have_room_between_them() {
+        let (h, body, _) = shown("First paragraph.\n\nSecond paragraph.\n", 700.0);
+        let (a, b) = (label_rect(&h, "First"), label_rect(&h, "Second"));
+        assert!(b.top() - a.bottom() >= 0.6 * body, "gap {} for body {body}", b.top() - a.bottom());
     }
 
     /// The copy button of a code block must not pull the next block up over the code.
