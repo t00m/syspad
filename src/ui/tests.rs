@@ -6472,3 +6472,35 @@ fn expanded_days_reset_at_start() {
     h.get_by_label(&day_label("2026-12-15", 1, false));
     assert!(!conf(tmp.path()).contains("2026-12-15"));
 }
+
+#[test]
+fn shift_range_skips_collapsed_days() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_on_two_days(tmp.path());
+    fs::write(tmp.path().join("20261216_120000-web.md"), "Charlie").unwrap();
+    let mut h = harness(tmp.path());
+    open_day(&mut h, "2026-12-15");
+    click_row(&mut h, "Bravo", Modifiers::NONE);
+    h.state_mut().sidebar.selection.paths.clear();
+    click_row(&mut h, "Bravo", Modifiers::COMMAND);
+    click_row(&mut h, "Delta", Modifiers::SHIFT);
+    assert_eq!(selected(&h), ["20261215_080000-db.md", "20261217_090500-web.md", "20261217_100000-db.md"]);
+}
+
+#[test]
+fn collapsing_a_day_drops_its_selection() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_on_two_days(tmp.path());
+    let mut h = harness(tmp.path());
+    open_day(&mut h, "2026-12-15");
+    click_row(&mut h, "Alpha", Modifiers::COMMAND);
+    click_row(&mut h, "Bravo", Modifiers::COMMAND);
+    h.get_by_label("2 selected");
+    h.get_by_label(&day_label("2026-12-17", 2, true)).click();
+    h.run();
+    h.run();
+    assert!(selected(&h).is_empty());
+    // An action on a row now reaches that row only.
+    row_menu(&mut h, 0, "Move to trash");
+    h.get_by_label_contains("20261215_080000-db.md to the trash?");
+}

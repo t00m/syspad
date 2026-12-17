@@ -734,12 +734,8 @@ fn note_list(
     open: &OpenNotes,
     mut days: Option<(&mut Days, &str)>,
 ) -> Option<RowAction> {
-    if !selection.paths.is_empty() {
-        // Drop notes a filter hides, so no action reaches a note that is not on screen.
-        let shown: BTreeSet<&Path> = list.iter().map(|(n, _)| n.path.as_path()).collect();
-        selection.paths.retain(|p| shown.contains(p.as_path()));
-    }
     if list.is_empty() {
+        selection.paths.clear();
         ui.weak("No notes");
         return None;
     }
@@ -763,6 +759,12 @@ fn note_list(
             rows
         }
     };
+    // Notes on screen: those of open days. Only they can be selected, so no action reaches a note the user can't see.
+    let shown: Vec<(&NoteMeta, &str)> = rows.iter().filter_map(|r| if let Row::Note(i) = r { Some(list[*i]) } else { None }).collect();
+    if !selection.paths.is_empty() {
+        let paths: BTreeSet<&Path> = shown.iter().map(|(n, _)| n.path.as_path()).collect();
+        selection.paths.retain(|p| paths.contains(p.as_path()));
+    }
     let grouped = days.is_some();
     let time_format = if grouped { DAY_TIME_FORMAT } else { TIME_FORMAT };
     let mut clicked = None;
@@ -808,7 +810,7 @@ fn note_list(
                 if resp.clicked() {
                     let modifiers = ui.input(|i| i.modifiers);
                     if modifiers.command || modifiers.shift {
-                        selection.select(list, &n.path, modifiers);
+                        selection.select(&shown, &n.path, modifiers);
                     } else {
                         clicked = Some(RowAction::Open((*n).clone()));
                     }
