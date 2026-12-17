@@ -224,7 +224,7 @@ The left panel starts with the ☰ menu (backup, restore, notes folder, import, 
 
 **Attachments** lists the files you keep next to your notes, and **Images** the pictures. See [Attachments and images](#attachments-and-images).
 
-Each row shows the time, the project in blue, then the title. Click a row to open the note in a tab. Change its project and save to rename the file.
+Each row shows the time, the project in blue, then the title. Click a row to open the note in a tab, in the preview. A note with nothing after its metadata opens in the editor. Change its project and save to rename the file.
 
 The lists follow the notes folder: a note that another program, or another syspad, adds, renames or removes shows up within two seconds. F5 reads the folder at once.
 
@@ -234,7 +234,7 @@ The left panel takes at most a third of the window.
 
 Click a note to open it. The ••• button, or a right click on the note, opens a menu with all actions: **Open**, **Edit**, **Duplicate**, **Bookmark**, **Export…** and **Move to trash**.
 
-- **Edit** opens the note and leaves the preview.
+- **Edit** opens the note in the editor.
 - **Duplicate** saves a copy of the note as a new note, with the current time and the same project, and opens it. If the note is open with unsaved changes, syspad asks first.
 - **Bookmark** marks the note; **Remove bookmark** takes the mark away. Bookmarks are kept in `notes/.bookmarks`.
 - **Move to trash** moves the note to `notes/.trash` after you confirm. Restore it with your file manager.
@@ -424,7 +424,9 @@ git_timeout = 60
 
 Each note you open gets its own tab above the editor. A note is open only once: click its row again to go to its tab. In the notes list, notes open in a tab have a light tint, and the note of the active tab also has an outline.
 
-- Every tab keeps its own undo history and its own preview setting.
+- A note you open shows in the preview, unless it has nothing after its metadata. New notes, notes from a template, duplicates and restored drafts open in the editor.
+- Every tab keeps its own undo history and its own preview setting, also when syspad loads a newer version of its file.
+- The tab of a note with unsaved changes is red; the active one also has a blue line at its bottom. Hover it to see the file name and `not saved`.
 - Close a tab with the × at its right end, a middle click or Ctrl+W. If the note has unsaved changes, syspad asks first.
 - ➕, left of the tabs, and Ctrl+N start a new note. They use a tab that is still empty, if there is one.
 - When you go to a tab whose file was changed by another program, syspad loads the new text.
@@ -439,7 +441,7 @@ Each button shows an icon and its name; hover it to see its shortcut. In a windo
 - **Preview** shows the preview, and shows as pressed while it is on (Ctrl+P).
 - **Find** finds text in the note (Ctrl+G).
 - **Run** runs a command and inserts its output (Ctrl+R). See [Run a command](#run-a-command).
-- **Metadata** opens the Note's metadata editor at the right of the note (Ctrl+M). See [Note's metadata](#notes-metadata).
+- **Metadata** opens the Note's metadata editor at the right of the note (Ctrl+M); in the preview, the metadata shows there to read. See [Note's metadata](#notes-metadata).
 - **Outline** shows or hides the list of headings at the right of the note. Click a heading to go to it, in the editor or the preview. Drag the panel edge to make it wider, or to close it.
 - **Aa** opens a menu with **A-** and **A+** for the text size, the theme, and a list of all fonts installed on your computer for the editor and preview. **Theme** is **System** (light or dark, as your system), **Light** or **Dark**. Both themes use high-contrast text, near black or near white, on soft grey panels, with blue for selections and links. **Default font** goes back to the built-in fonts.
 
@@ -480,7 +482,11 @@ There is no terminal. The command gets no input, pagers and colors are turned of
 
 ## Preview
 
-Ctrl+P shows the note as Markdown. Text you copy from the preview goes to the clipboard as Markdown source, so links and formatting are kept:
+Ctrl+P switches between the editor and the preview. A note you open starts in the preview (see [Tabs](#tabs)).
+
+The preview shows the note in a centred column of about 90 characters, with room between blocks. Headings get larger by level, with a line under the first two levels. Quotes have a bar on their left, code blocks a grey background, and list items line up their text, also on wrapped lines.
+
+Text you copy from the preview goes to the clipboard as Markdown source, so links and formatting are kept:
 
 - Plain words inside one paragraph are copied as they are.
 - Otherwise, every block your selection touches is copied whole, from its source.
@@ -489,7 +495,7 @@ Task lists such as `- [ ] drain web01` show a check box. A click ticks it and wr
 
 Each code block has a **Copy** button in its top right corner. It copies the code as it is, ready to paste in a terminal. In a `console` block, such as the ones `--run` writes, it copies only the commands: the lines after a `$ ` or `# ` prompt, without the prompt and without the output. A line that ends with `\` takes the next line with it.
 
-Tables show as a grid with a bold header row. A table wider than the preview scrolls sideways. Column alignment (`:---:`) is not shown.
+Tables show as a grid with a bold header row on a grey band, and padded cells. A table wider than the preview scrolls sideways. Column alignment (`:---:`) is not shown.
 
 ## Note's metadata
 
@@ -537,7 +543,7 @@ What needs judgement stays with you: the Product, Scope and Topic of the note, i
 
 syspad keeps the values your notes use in `.syspad-metadata.json` in the notes folder: for each property, how many notes have it and how many use each value. It is written each time syspad reads or saves notes, and only when it changed. It is made from the notes, so a lost file costs nothing, and git sync leaves it out with a line in `.gitignore`.
 
-The preview shows the metadata closed, as **Note's metadata**, above the note.
+In the preview, the metadata is not part of the note. With **Metadata** on, it shows at the right, in the place of the editor, to read and copy. A note without metadata says `This note has no metadata.`: switch off the preview to add it. When Find matches a metadata value, the pane shows while that match is current, with its row marked.
 
 ## Command palette and quick open
 

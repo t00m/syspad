@@ -51,7 +51,9 @@ Each note you open gets its own tab above the editor.
 - ➕ and Ctrl+N start a new note.
 - Close a tab with its ×, a middle click or Ctrl+W.
 - Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous tab.
+- A note you open shows in the preview, unless it has nothing after its metadata. New notes, notes from a template and duplicates open in the editor.
 - Every tab keeps its own undo history and preview setting.
+- The tab of a note with unsaved changes is red. Hover it to see the file name and `not saved`.
 - Tabs are not remembered: syspad starts with one empty note.
 
 ## Editor top bar
@@ -89,12 +91,12 @@ The bottom bar sums up the note: its kind, then its lines, words and characters,
 
 ## Preview
 
-Ctrl+P shows the note as Markdown.
+Ctrl+P switches between the editor and the preview. The note shows in a centred column, with larger headings, a bar left of quotes and a grey background for code.
 
 - Task lists such as `- [ ] drain web01` show a check box. A click ticks it and writes `[x]` in the note; Ctrl+S saves it. The status bar then shows how many are ticked, such as `3/7 done`.
 - Each code block has a **Copy** button. In a `console` block it copies only the commands, without the prompt and the output.
 - Text copied from the preview goes to the clipboard as Markdown.
-- Tables show as a grid. A wide table scrolls sideways.
+- Tables show as a grid with a grey header row. A wide table scrolls sideways.
 
 ## Note's metadata
 
@@ -113,7 +115,7 @@ A note can start with metadata: lines such as `Author: Tomás Vírseda` between 
 
 syspad keeps the values your notes use in `.syspad-metadata.json` in the notes folder, and updates it each time it reads or saves notes. It is made from the notes, so git sync leaves it out.
 
-The preview shows the metadata closed, as **Note's metadata**, above the note.
+In the preview, the metadata is not part of the note. With **Metadata** on, it shows at the right to read and copy. To change it, switch off the preview. When Find matches a metadata value, it shows there with its row marked.
 
 ## Find in a note
 
