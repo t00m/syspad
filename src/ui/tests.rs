@@ -1345,6 +1345,63 @@ fn unsaved_tab_hover_says_not_saved() {
 }
 
 #[test]
+fn closing_an_unsaved_background_tab_shows_it_and_asks() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    edit_note(&mut h, "ALPHA");
+    type_text(&mut h, "x");
+    open_note(&mut h, "BRAVO");
+    click_nth(&mut h, "×", 0);
+    assert_eq!(h.state().active, 0);
+    assert_eq!(h.state().session.text, "ALPHAx");
+    answer(&mut h, "Discard");
+    assert_eq!(tabs(&h), (vec!["BRAVO".into()], 0));
+    assert_eq!(read(tmp.path(), "20261203_090000-aaa.md"), "ALPHA");
+}
+
+/// Asks the window to close, as its close button does.
+fn quit(h: &mut Harness<'_, SyspadApp>) {
+    let id = eframe::egui::ViewportId::ROOT;
+    h.input_mut().viewports.entry(id).or_default().events.push(eframe::egui::ViewportEvent::Close);
+    h.step();
+    h.run();
+}
+
+#[test]
+fn quitting_asks_for_each_unsaved_tab() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    edit_note(&mut h, "ALPHA");
+    type_text(&mut h, "x");
+    edit_note(&mut h, "BRAVO");
+    type_text(&mut h, "y");
+    press(&mut h, Modifiers::COMMAND, Key::N);
+    quit(&mut h);
+    assert_eq!(h.state().active, 0);
+    answer(&mut h, "Save");
+    assert_eq!(read(tmp.path(), "20261203_090000-aaa.md"), "ALPHAx");
+    assert!(!h.state().allow_close);
+    assert_eq!(h.state().active, 1);
+    answer(&mut h, "Discard");
+    assert_eq!(read(tmp.path(), "20261203_100000-bbb.md"), "BRAVO");
+    assert!(h.state().allow_close);
+    // Cancel stops the quit and leaves both tabs as they are.
+    let mut h = harness(tmp.path());
+    edit_note(&mut h, "ALPHA");
+    type_text(&mut h, "x");
+    edit_note(&mut h, "BRAVO");
+    type_text(&mut h, "y");
+    quit(&mut h);
+    answer(&mut h, "Cancel");
+    assert!(!h.state().allow_close);
+    assert!(h.query_by_label("Unsaved changes").is_none());
+    let looks = h.state().tab_looks(&h.ctx.global_style().visuals);
+    assert!(looks.iter().all(|l| l.fill == Some(unsaved_fill(&h))));
+}
+
+#[test]
 fn closing_with_unsaved_text_asks() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
@@ -2116,6 +2173,31 @@ fn backup_errors_stay_in_the_dialog() {
     h.get_by_label_contains("Can't restore");
     press(&mut h, Modifiers::NONE, Key::Escape);
     assert!(h.state().files.is_none());
+}
+
+#[test]
+fn folder_change_asks_for_each_unsaved_tab() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (a, b) = (tmp.path().join("notes"), tmp.path().join("b"));
+    for d in [&a, &b] {
+        fs::create_dir_all(d).unwrap();
+    }
+    two_notes(&a);
+    let mut h = harness(&a);
+    edit_note(&mut h, "ALPHA");
+    type_text(&mut h, "x");
+    open_note(&mut h, "BRAVO");
+    assert_eq!(tabs(&h), (vec!["ALPHAx".into(), "BRAVO".into()], 1));
+    h.state_mut().folders = Some(crate::folder::FolderConfig::portable(tmp.path().to_path_buf(), None));
+    h.run();
+    files_dialog(&mut h, "Notes folder…", &b);
+    h.get_by_label("Use this folder").click();
+    h.run();
+    assert_eq!(h.state().active, 0);
+    answer(&mut h, "Cancel");
+    assert_eq!(h.state().store.dir(), a.as_path());
+    assert_eq!(tabs(&h).0, ["ALPHAx", "BRAVO"]);
+    assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, Some(unsaved_fill(&h)));
 }
 
 #[test]

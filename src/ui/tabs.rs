@@ -42,7 +42,7 @@ fn holds(s: &Session, path: &Path) -> bool {
 }
 
 impl SyspadApp {
-    fn tab_session(&self, i: usize) -> &Session {
+    pub(super) fn tab_session(&self, i: usize) -> &Session {
         if i == self.active { &self.session } else { &self.tabs[i].parked.session }
     }
 
@@ -169,6 +169,18 @@ impl SyspadApp {
             }
             Err(e) => self.status = Some(format!("Can't open {}: {e}", meta.path.display())),
         }
+    }
+
+    /// Shows the first tab with text worth saving and holds `action` until the user answers.
+    /// False when no tab has such text.
+    pub(super) fn ask_next(&mut self, action: Action) -> bool {
+        self.sync_project();
+        let Some(i) = (0..self.tabs.len()).find(|&i| self.tab_session(i).needs_save()) else { return false };
+        if i != self.active {
+            self.activate(i);
+        }
+        self.session.pending = Some(action);
+        true
     }
 
     /// Closes a tab without saving. The last one becomes an empty note.

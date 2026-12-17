@@ -673,15 +673,26 @@ impl SyspadApp {
             }
             return;
         }
-        // Closing another tab doesn't touch the active one.
+        // Closing another tab doesn't touch the active one, but its own text is shown before it is asked about.
+        if let Action::CloseTab(id) = action
+            && id != self.tabs[self.active].id
+            && let Some(i) = self.tab_index(id)
+            && self.tab_session(i).needs_save()
+        {
+            self.activate(i);
+            self.session.pending = Some(action);
+            return;
+        }
         let other = matches!(action, Action::CloseTab(id) if id != self.tabs[self.active].id);
         // Saving may rename the open note, so a copy of it takes the name it has after the save.
         let copy_open = matches!(&action, Action::Duplicate(meta) if self.is_open(meta));
         // These keep the unsaved text in its tab, which stays red.
         let keeps = match &action {
             Action::Open { .. } | Action::New | Action::Template(_) | Action::Switch(_) => true,
+            // These ask for each tab with unsaved text when they run.
+            Action::UseFolder(_) | Action::Close => true,
             Action::Duplicate(_) => !copy_open,
-            Action::UseFolder(_) | Action::CloseTab(_) | Action::Close => false,
+            Action::CloseTab(_) => false,
         };
         if keeps || other || self.may_leave() {
             let action = match (copy_open, &self.session.meta) {
@@ -706,7 +717,11 @@ impl SyspadApp {
             }
             Action::Template(name) => self.new_from_template(&name),
             Action::Duplicate(meta) => self.duplicate(&meta),
-            Action::UseFolder(dir) => self.use_folder(dir),
+            Action::UseFolder(dir) => {
+                if !self.ask_next(Action::UseFolder(dir.clone())) {
+                    self.use_folder(dir);
+                }
+            }
             Action::Switch(id) => {
                 if let Some(i) = self.tab_index(id) {
                     self.activate(i);
@@ -718,8 +733,10 @@ impl SyspadApp {
                 }
             }
             Action::Close => {
-                self.allow_close = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                if !self.ask_next(Action::Close) {
+                    self.allow_close = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
             }
         }
     }
@@ -833,11 +850,9 @@ impl SyspadApp {
     fn handle_close(&mut self, ctx: &egui::Context) {
         let asked = ctx.input(|i| i.viewport().close_requested());
         self.sync_project();
-        if asked && !self.allow_close && self.template_blocks_close() {
+        // An open template waits first; then each tab with unsaved text is asked about in turn.
+        if asked && !self.allow_close && (self.template_blocks_close() || self.ask_next(Action::Close)) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-        } else if asked && !self.allow_close && !self.may_leave() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.session.pending = Some(Action::Close);
         }
     }
 }
