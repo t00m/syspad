@@ -133,7 +133,9 @@ The left panel has five views. Pick one in the dropdown next to the ☰ menu, or
 
 **Notes** starts with the notes of this month and last month: the **Recent** period. The last row says how many older notes are hidden; click **Show all** to see them all.
 
-In **Notes**:
+In **Notes**, the notes sit under one row per day, such as `2026-12-17 (3)`. Click a day to show or hide its notes; each note shows its time, project and title. The newest day starts open. A search opens every day with a match. A note you open from elsewhere, such as quick open, opens its day.
+
+Narrow the list down with:
 
 - **Search** finds notes that contain all the words, in the text, the project or the filename. Put a phrase in quotes to match it exactly. Case and accents don't matter. Ctrl+F jumps to the search field.
 - **Project** shows one project, with its number of notes.
@@ -143,9 +145,9 @@ In **Notes**:
 The ••• button or a right click on a note opens its actions: **Open**, **Edit**, **Duplicate**, **Bookmark**, **Export…** and **Move to trash**.
 
 - **Move to trash** moves the file to the `.trash` folder of the notes folder after you confirm. Restore it with your file manager.
-- Bookmarked notes have a ★ and are listed in **Bookmarks**.
+- Bookmarked notes have a ★ and are listed in **Bookmarks**, one row per note with its date and time.
 
-Select several notes with Ctrl+click and Shift+click. The buttons below the list then export, bookmark or trash them all. Esc clears the selection.
+Select several notes with Ctrl+click and Shift+click. Only notes of open days are selected; closing a day drops its notes from the selection. The buttons below the list then export, bookmark or trash them all. Esc clears the selection.
 
 The list follows the notes folder: a note another program adds, renames or removes shows up within two seconds. F5 reads the folder at once.
 

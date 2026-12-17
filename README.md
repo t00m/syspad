@@ -218,13 +218,15 @@ The left panel starts with the ☰ menu (backup, restore, notes folder, import, 
 - **Metadata**: notes whose metadata gives a value to a property, such as Product is RHEL. Pick the property, then the value; each shows how many notes use it. The filter shows once a note has metadata.
 - **Period**, next to Project: Recent, All, Year, Month, Week (Monday to Sunday) or Day. syspad starts at Recent, and so does another notes folder. A search looks in every note while the period is Recent; Year, Month, Week and Day still narrow it. Use `<` and `>` to step to the previous or next period. For Month, Week and Day a calendar shows; days with notes are underlined, and a click shows that day (or its week, in week view).
 
-**Bookmarks** lists the notes you bookmarked, newest first. They have a ★ in every list.
+**Bookmarks** lists the notes you bookmarked, newest first, one row per note with its date and time. They have a ★ in every list.
 
 **Templates** lists the texts a new note can start with. See below.
 
 **Attachments** lists the files you keep next to your notes, and **Images** the pictures. See [Attachments and images](#attachments-and-images).
 
-Each row shows the time, the project in blue, then the title. Click a row to open the note in a tab, in the preview. A note with nothing after its metadata opens in the editor. Change its project and save to rename the file.
+In **Notes**, the notes sit under one row per day, such as `2026-12-17 (3)`: the date and how many notes it has. Click a day to show or hide its notes. The newest day starts open and the others closed; syspad keeps your choice while you change filters, until you quit it. A search opens every day with a match, and clearing it brings the days back as they were. A note you open from elsewhere, such as quick open, opens its day. Ctrl+click and Shift+click select only notes you can see: closing a day drops its notes from the selection.
+
+Each note row shows the time (with the date in **Bookmarks**), the project in blue, then the title. Click a row to open the note in a tab, in the preview. A note with nothing after its metadata opens in the editor. Change its project and save to rename the file.
 
 The lists follow the notes folder: a note that another program, or another syspad, adds, renames or removes shows up within two seconds. F5 reads the folder at once.
 
