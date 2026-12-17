@@ -3812,6 +3812,69 @@ fn ctrl_m_opens_the_metadata_editor_and_remembers_it() {
     assert!(!h.state().settings.metadata);
 }
 
+const PANE_NOTE: &str = "---\nAuthor: Tomás\nStatus: Completed\n---\n\n# Disk full\n\nClean the logs.\n";
+
+/// A note with front matter, open in the preview, with the Metadata setting as given.
+fn preview_harness(tmp: &Path, note: &str, metadata: bool) -> Harness<'static, SyspadApp> {
+    fs::write(tmp.join("20261201_090000-infra.md"), note).unwrap();
+    fs::write(crate::settings::path(tmp), format!("metadata = {metadata}\noutline = false\n")).unwrap();
+    let mut h = harness(tmp);
+    open_note(&mut h, "infra");
+    h.state_mut().preview = true;
+    h.run();
+    h
+}
+
+#[test]
+fn preview_shows_metadata_pane() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = preview_harness(tmp.path(), PANE_NOTE, true);
+    h.get_by_label(super::metadata::TITLE);
+    let y = |t: &str| h.get_by_label(t).rect().top();
+    assert!(y("Author") < y("Status"), "rows out of order");
+    assert_eq!(y("Author"), y("Tomás"));
+    assert_eq!(y("Status"), y("Completed"));
+    assert!(h.query_by_role_and_label(Role::TextInput, "Author").is_none(), "the pane can edit");
+}
+
+#[test]
+fn ctrl_m_toggles_preview_metadata_pane() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = preview_harness(tmp.path(), PANE_NOTE, false);
+    assert!(h.query_by_label("Completed").is_none());
+    press(&mut h, Modifiers::COMMAND, Key::M);
+    h.get_by_label(super::metadata::TITLE);
+    h.get_by_label("Completed");
+    press(&mut h, Modifiers::COMMAND, Key::M);
+    assert!(h.query_by_label("Completed").is_none());
+}
+
+#[test]
+fn preview_pane_without_metadata() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = preview_harness(tmp.path(), "# Disk full\n\nClean the logs.\n", true);
+    h.get_by_label("This note has no metadata.");
+    h.get_by_label("Switch off Preview to add it.");
+    let tmp = tempfile::tempdir().unwrap();
+    let h = preview_harness(tmp.path(), "---\nAuthor: Tomás\n\n# Disk full\n", true);
+    h.get_by_label("This note has no metadata.");
+    assert!(h.query_all_by_role(Role::Label).any(|n| n.value().is_some_and(|v| v.contains("Author: Tomás"))), "the unclosed block is not in the body");
+}
+
+#[test]
+fn metadata_setting_is_shared_by_both_modes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = preview_harness(tmp.path(), PANE_NOTE, true);
+    h.get_by_label("Completed");
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    assert!(!h.state().preview);
+    field(&h, "Author");
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    assert!(h.state().preview);
+    h.get_by_label("Completed");
+    assert!(h.query_by_role_and_label(Role::TextInput, "Author").is_none(), "the pane can edit");
+}
+
 #[test]
 fn add_metadata_uses_the_author_of_other_notes() {
     let tmp = tempfile::tempdir().unwrap();

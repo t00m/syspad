@@ -197,7 +197,8 @@ pub(super) fn show(
                     Block::Rule => {
                         ui.separator();
                     }
-                    Block::Properties(pairs) => properties(ui, &pairs, tab, marked == Some(i)),
+                    // The front matter shows in the metadata pane, not in the note.
+                    Block::Properties(_) => continue,
                 }
                 if target == Some(i) {
                     let rect = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.min_rect().bottom());
@@ -220,25 +221,6 @@ pub(super) fn show(
         });
     });
     (area.inner_rect, toggled)
-}
-
-/// Front matter: closed by default, so the note itself comes first. A find match inside opens it.
-fn properties(ui: &mut egui::Ui, pairs: &[(String, String)], tab: u64, found: bool) {
-    let weak = ui.visuals().weak_text_color();
-    let title = egui::RichText::new(format!("{} ({})", super::metadata::TITLE, pairs.len())).small().color(weak);
-    egui::CollapsingHeader::new(title)
-        .id_salt(("properties", tab))
-        .default_open(false)
-        .open(found.then_some(true))
-        .show(ui, |ui| {
-            egui::Grid::new(("properties grid", tab)).num_columns(2).spacing([12.0, 2.0]).show(ui, |ui| {
-                for (key, value) in pairs {
-                    ui.label(egui::RichText::new(key).small().color(weak));
-                    ui.add(egui::Label::new(egui::RichText::new(value).small()).wrap());
-                    ui.end_row();
-                }
-            });
-        });
 }
 
 /// A grid with a bold header row. A wide table scrolls sideways instead of squeezing the note.
@@ -329,30 +311,7 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn front_matter_is_a_closed_properties_section() {
-        let text = "---\nAuthor: Tomás\nStatus: Completed\n---\n# Title\n".to_string();
-        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(700.0, 400.0)).build_ui(move |ui| {
-            super::show(ui, &text, 1, None, None);
-        });
-        h.run();
-        assert!(h.query_by_label("Note's metadata (2)").is_some());
-        assert!(!labels(&h).iter().any(|l| l.contains("Completed")), "{:?}", labels(&h));
-        h.get_by_label("Note's metadata (2)").click();
-        h.run();
-        assert!(labels(&h).iter().any(|l| l == "Completed"), "{:?}", labels(&h));
-    }
 
-    #[test]
-    fn a_find_match_in_front_matter_opens_it() {
-        let text = "---\nAuthor: Tomás\nStatus: Completed\n---\n# Title\n".to_string();
-        let at = text.find("Completed").unwrap();
-        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(700.0, 400.0)).build_ui(move |ui| {
-            super::show(ui, &text, 1, Some((at, false)), None);
-        });
-        h.run();
-        assert!(labels(&h).iter().any(|l| l == "Completed"), "{:?}", labels(&h));
-    }
 
     /// Rect of the first label that starts with `start`.
     fn label_rect(h: &egui_kittest::Harness<'_>, start: &str) -> egui::Rect {
@@ -502,6 +461,14 @@ mod tests {
         let (short, long) = (label_rect(&h, "short"), label_rect(&h, "Patch the web"));
         assert!(long.height() > 2.0 * body, "the item did not wrap: {long:?}");
         assert_eq!(long.left(), short.left(), "wrapped lines start at {} instead of {}", long.left(), short.left());
+    }
+
+    #[test]
+    fn front_matter_is_not_in_the_body() {
+        let (h, _, _) = shown("---\nAuthor: Tomás\nStatus: Completed\n---\n# Title\n", 700.0);
+        label_rect(&h, "Title");
+        let all = labels(&h);
+        assert!(!all.iter().any(|l| l.contains("Completed") || l.contains("Tomás") || l.contains("Note's metadata")), "{all:?}");
     }
 
     /// The copy button of a code block must not pull the next block up over the code.

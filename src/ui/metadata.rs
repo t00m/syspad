@@ -11,6 +11,7 @@ const WIDTH: f32 = 380.0;
 /// Most suggestions shown under a field.
 const SUGGESTIONS: usize = 10;
 pub(super) const TITLE: &str = "Note's metadata";
+const NO_METADATA: &str = "This note has no metadata.";
 
 #[derive(Default)]
 pub(super) struct Panel {
@@ -33,15 +34,39 @@ pub(super) fn toggle(app: &mut SyspadApp) {
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let mut open = app.settings.metadata;
     let panel = egui::Panel::right("metadata").resizable(true).default_size(WIDTH).min_size(220.0);
+    let preview = app.preview;
     panel.show_collapsible(ui, &mut open, |ui| {
         ui.heading(TITLE);
-        egui::ScrollArea::vertical().id_salt("metadata").show(ui, |ui| body(app, ui));
+        egui::ScrollArea::vertical().id_salt("metadata").show(ui, |ui| {
+            if preview {
+                read_only(ui, &app.session.text);
+            } else {
+                body(app, ui);
+            }
+        });
     });
     // Dragging the edge can close or open it too.
     if open != app.settings.metadata {
         app.settings.metadata = open;
         app.save_settings();
     }
+}
+
+/// The preview's pane: the front matter as the preview reads it, to read and copy, not to edit.
+fn read_only(ui: &mut egui::Ui, text: &str) {
+    let Some((pairs, _)) = crate::markdown::front_matter(text) else {
+        ui.label(NO_METADATA);
+        ui.weak("Switch off Preview to add it.");
+        return;
+    };
+    let weak = ui.visuals().weak_text_color();
+    egui::Grid::new("metadata-read-only").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+        for (key, value) in &pairs {
+            ui.label(egui::RichText::new(key).color(weak));
+            ui.add(egui::Label::new(value).wrap());
+            ui.end_row();
+        }
+    });
 }
 
 /// Changes the note text, and counts it as typing.
@@ -66,7 +91,7 @@ fn body(app: &mut SyspadApp, ui: &mut egui::Ui) {
 }
 
 fn add_metadata(app: &mut SyspadApp, ui: &mut egui::Ui) {
-    ui.label("This note has no metadata.");
+    ui.label(NO_METADATA);
     ui.label("Metadata describes the note with properties such as Author, Category, Product and Tag. syspad follows the rules of KB4IT for them.");
     ui.add_space(4.0);
     let kind = app.meta_panel.kind.unwrap_or(Kind::Procedure);

@@ -245,6 +245,22 @@ pub fn block_at(blocks: &[(Block, Range<usize>)], byte: usize) -> Option<usize> 
     inside.or_else(|| blocks.iter().rposition(|(_, r)| r.start <= byte)).or(if blocks.is_empty() { None } else { Some(0) })
 }
 
+/// Key and value pairs of a front matter.
+pub type Pairs = Vec<(String, String)>;
+
+/// The front matter's key and value pairs and its bytes, from the first `---` to the end of the last, as the preview reads it.
+pub fn front_matter(text: &str) -> Option<(Pairs, Range<usize>)> {
+    match parse(text).into_iter().next() {
+        Some((Block::Properties(pairs), range)) => Some((pairs, range)),
+        _ => None,
+    }
+}
+
+/// Whether the note has text to read after its front matter.
+pub fn has_body(text: &str) -> bool {
+    parse(text).iter().any(|(b, _)| !matches!(b, Block::Properties(_)))
+}
+
 /// Blocks with the source range each one comes from.
 pub fn parse(markdown: &str) -> Vec<(Block, Range<usize>)> {
     let mut b = Builder::default();
@@ -704,6 +720,26 @@ mod tests {
         assert_eq!(shown_at("deep"), "•deep");
         assert_eq!(shown_at("code"), "code");
         assert_eq!(block_at(&[], 3), None);
+    }
+
+    #[test]
+    fn front_matter_gives_pairs_and_range() {
+        let md = "---\nAuthor: Tomás\nStatus: Completed\n---\n# Title\n";
+        let (pairs, range) = front_matter(md).unwrap();
+        assert_eq!(pairs, [("Author".to_string(), "Tomás".to_string()), ("Status".to_string(), "Completed".to_string())]);
+        assert_eq!(&md[range], "---\nAuthor: Tomás\nStatus: Completed\n---");
+        assert_eq!(front_matter("# Title\n"), None);
+        assert_eq!(front_matter("---\nAuthor: Tomás\n\n# Title\n"), None);
+    }
+
+    #[test]
+    fn body_is_text_after_the_front_matter() {
+        assert!(!has_body(""));
+        assert!(!has_body("  \n\n"));
+        assert!(!has_body("---\nAuthor: Tomás\n---\n\n  \n"));
+        assert!(has_body("---\nAuthor: Tomás\n---\n# Title\n"));
+        assert!(has_body("df -h\n"));
+        assert!(has_body("---\nAuthor: Tomás\n"), "a front matter without its closing line is text");
     }
 
     fn props(pairs: &[(&str, &str)]) -> Block {
