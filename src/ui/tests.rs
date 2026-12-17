@@ -6504,3 +6504,62 @@ fn collapsing_a_day_drops_its_selection() {
     row_menu(&mut h, 0, "Move to trash");
     h.get_by_label_contains("20261215_080000-db.md to the trash?");
 }
+
+#[test]
+fn newest_day_follows_the_filter() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_on_two_days(tmp.path());
+    fs::write(tmp.path().join("20261215_090000-ops.md"), "Echo").unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().sidebar.project = Some("ops".into());
+    h.run();
+    h.get_by_label(&day_label("2026-12-15", 1, true));
+    h.state_mut().sidebar.project = None;
+    h.run();
+    h.get_by_label(&day_label("2026-12-17", 2, true));
+    h.get_by_label(&day_label("2026-12-15", 2, false));
+}
+
+#[test]
+fn collapsed_newest_day_stays_collapsed() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_on_two_days(tmp.path());
+    let mut h = harness(tmp.path());
+    h.get_by_label(&day_label("2026-12-17", 2, true)).click();
+    h.run();
+    h.state_mut().sidebar.project = Some("db".into());
+    h.run();
+    h.state_mut().sidebar.project = None;
+    h.run();
+    h.get_by_label(&day_label("2026-12-17", 2, false));
+}
+
+/// Types a search into the Notes view.
+fn search_notes(h: &mut Harness<'_, SyspadApp>, text: &str) {
+    h.state_mut().sidebar.query = text.into();
+    h.run();
+}
+
+#[test]
+fn search_expands_every_day() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_on_two_days(tmp.path());
+    let mut h = harness(tmp.path());
+    search_notes(&mut h, "a");
+    h.get_by_label(&day_label("2026-12-15", 1, true));
+    h.get_by_label_contains("Delta");
+}
+
+#[test]
+fn clearing_the_search_brings_back_the_days() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_on_two_days(tmp.path());
+    let mut h = harness(tmp.path());
+    search_notes(&mut h, "a");
+    h.get_by_label(&day_label("2026-12-15", 1, true)).click();
+    h.run();
+    assert!(h.query_by_label_contains("Delta").is_none());
+    search_notes(&mut h, "");
+    h.get_by_label(&day_label("2026-12-17", 2, true));
+    h.get_by_label(&day_label("2026-12-15", 1, false));
+}
