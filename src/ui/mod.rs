@@ -677,7 +677,13 @@ impl SyspadApp {
         let other = matches!(action, Action::CloseTab(id) if id != self.tabs[self.active].id);
         // Saving may rename the open note, so a copy of it takes the name it has after the save.
         let copy_open = matches!(&action, Action::Duplicate(meta) if self.is_open(meta));
-        if other || self.may_leave() {
+        // These keep the unsaved text in its tab, which stays red.
+        let keeps = match &action {
+            Action::Open { .. } | Action::New | Action::Template(_) | Action::Switch(_) => true,
+            Action::Duplicate(_) => !copy_open,
+            Action::UseFolder(_) | Action::CloseTab(_) | Action::Close => false,
+        };
+        if keeps || other || self.may_leave() {
             let action = match (copy_open, &self.session.meta) {
                 (true, Some(meta)) => Action::Duplicate(meta.clone()),
                 _ => action,

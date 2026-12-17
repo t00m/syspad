@@ -91,13 +91,13 @@ fn new_project_name_is_used_on_save() {
 }
 
 #[test]
-fn ctrl_n_after_failed_save_asks_and_cancel_keeps_text() {
+fn ctrl_w_after_failed_save_asks_and_cancel_keeps_text() {
     let tmp = tempfile::tempdir().unwrap();
     let file = tmp.path().join("notes");
     fs::write(&file, "x").unwrap();
     let mut h = harness(&file);
     type_text(&mut h, "keep me");
-    press(&mut h, Modifiers::COMMAND, Key::N);
+    press(&mut h, Modifiers::COMMAND, Key::W);
     h.get_by_label("Unsaved changes");
     h.get_by_label("Cancel").click();
     h.run();
@@ -444,22 +444,22 @@ fn icon_glyphs_are_in_fonts() {
 }
 
 #[test]
-fn edit_action_cancel_keeps_preview() {
+fn edit_action_on_another_note_keeps_the_emptied_one() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
     let mut h = harness(tmp.path());
     at_dec_2026(&mut h);
     h.get_by_label_contains("Disk full on db01").click();
     h.run();
-    // An emptied note is never saved, so leaving it asks.
+    // An emptied note is never saved; it stays in its tab while another one opens.
     h.state_mut().session.text.clear();
     h.state_mut().preview = true;
     h.run();
     row_menu(&mut h, 0, "Edit");
-    h.get_by_label("Cancel").click();
-    h.run();
-    assert!(h.state().preview);
-    assert_eq!(h.state().session.text, "");
+    assert!(h.query_by_label("Unsaved changes").is_none());
+    assert!(!h.state().preview);
+    assert_eq!(h.state().tabs.len(), 2);
+    assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, Some(unsaved_fill(&h)));
 }
 
 #[test]
@@ -1241,33 +1241,45 @@ fn picker_stays_empty_for_a_note_without_project() {
 }
 
 #[test]
-fn leaving_an_unsaved_note_asks_and_save_keeps_the_text() {
+fn opening_another_note_keeps_the_unsaved_one() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());
     let mut h = harness(tmp.path());
     edit_note(&mut h, "ALPHA");
     type_text(&mut h, "x");
-    edit_note(&mut h, "BRAVO");
-    h.get_by_label("Unsaved changes");
-    assert!(h.state().session.text.contains('x'));
-    assert_eq!(read(tmp.path(), "20261203_090000-aaa.md"), "ALPHA");
-    answer(&mut h, "Save");
+    open_note(&mut h, "BRAVO");
+    assert!(h.query_by_label("Unsaved changes").is_none());
     assert_eq!(h.state().session.text, "BRAVO");
-    assert!(read(tmp.path(), "20261203_090000-aaa.md").contains('x'));
+    assert_eq!(tabs(&h), (vec!["ALPHAx".into(), "BRAVO".into()], 1));
+    let looks = h.state().tab_looks(&h.ctx.global_style().visuals);
+    assert_eq!(looks[0].fill, Some(unsaved_fill(&h)));
+    assert_eq!(looks[1].fill, None);
+    assert_eq!(read(tmp.path(), "20261203_090000-aaa.md"), "ALPHA");
 }
 
 #[test]
-fn leaving_an_unsaved_note_and_discarding_keeps_the_file() {
+fn new_note_and_tab_switch_never_ask() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());
+    template(tmp.path(), "Check.md", "# Check\n");
     let mut h = harness(tmp.path());
     edit_note(&mut h, "ALPHA");
     type_text(&mut h, "x");
-    edit_note(&mut h, "BRAVO");
-    answer(&mut h, "Discard");
-    assert_eq!(h.state().session.text, "BRAVO");
-    assert_eq!(read(tmp.path(), "20261203_090000-aaa.md"), "ALPHA");
+    press(&mut h, Modifiers::COMMAND, Key::N);
     assert!(h.query_by_label("Unsaved changes").is_none());
+    assert_eq!(tabs(&h), (vec!["ALPHAx".into(), "New note".into()], 1));
+    press(&mut h, Modifiers::COMMAND, Key::Tab);
+    assert_eq!(h.state().session.text, "ALPHAx");
+    press(&mut h, Modifiers::COMMAND, Key::Tab);
+    assert!(h.query_by_label("Unsaved changes").is_none());
+    assert_eq!(tabs(&h).1, 1);
+    press(&mut h, Modifiers::COMMAND, Key::Tab);
+    pick_view(&mut h, "Templates");
+    h.get_by_label("Check").click();
+    h.run();
+    assert!(h.query_by_label("Unsaved changes").is_none());
+    assert!(h.state().session.text.starts_with("# Check"));
+    assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, Some(unsaved_fill(&h)));
 }
 
 /// The red fill the tab of a note with unsaved text gets, in the theme of the harness.
@@ -1301,7 +1313,7 @@ fn saved_tab_is_no_longer_red() {
     press(&mut h, Modifiers::COMMAND, Key::S);
     assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, None);
     type_text(&mut h, "y");
-    edit_note(&mut h, "BRAVO");
+    press(&mut h, Modifiers::COMMAND, Key::W);
     answer(&mut h, "Discard");
     assert!(h.state().tab_looks(&h.ctx.global_style().visuals).iter().all(|l| l.fill.is_none() && l.edge.is_none()));
 }
@@ -1418,7 +1430,7 @@ fn outside_change_can_keep_both() {
 }
 
 #[test]
-fn failed_save_keeps_text_and_asks_before_leaving() {
+fn failed_save_keeps_text_in_its_red_tab() {
     let tmp = tempfile::tempdir().unwrap();
     let file = tmp.path().join("notes");
     fs::write(&file, "x").unwrap();
@@ -1427,8 +1439,8 @@ fn failed_save_keeps_text_and_asks_before_leaving() {
     press(&mut h, Modifiers::COMMAND, Key::S);
     assert!(h.state().status.as_ref().unwrap().contains("Can't save"));
     press(&mut h, Modifiers::COMMAND, Key::N);
-    assert_eq!(h.state().session.text, "df -h");
-    h.get_by_label("Discard");
+    assert_eq!(tabs(&h), (vec!["df -h".into(), "New note".into()], 1));
+    assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, Some(unsaved_fill(&h)));
 }
 
 #[test]
@@ -1528,15 +1540,14 @@ fn tabs_keep_their_own_undo_and_preview() {
     type_text(&mut h, "x");
     wait(&mut h);
     open_note(&mut h, "BRAVO");
-    answer(&mut h, "Save");
     // BRAVO opens in the preview.
     assert!(h.state().preview);
     press(&mut h, Modifiers::COMMAND, Key::Tab);
     assert!(!h.state().preview);
+    assert_eq!(h.state().session.text, "ALPHAx");
     press(&mut h, Modifiers::COMMAND, Key::Z);
     assert_eq!(h.state().session.text, "ALPHA");
     press(&mut h, Modifiers::COMMAND, Key::Tab);
-    answer(&mut h, "Save");
     assert!(h.state().preview);
     assert_eq!(h.state().session.text, "BRAVO");
     wait(&mut h);
@@ -1683,7 +1694,7 @@ fn reload_keeps_the_mode() {
 }
 
 #[test]
-fn failed_save_blocks_the_switch_and_discard_restores_the_tab() {
+fn emptied_note_stays_in_its_red_tab_on_switch() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());
     let mut h = harness(tmp.path());
@@ -1691,10 +1702,9 @@ fn failed_save_blocks_the_switch_and_discard_restores_the_tab() {
     open_note(&mut h, "BRAVO");
     h.state_mut().session.text.clear();
     press(&mut h, Modifiers::COMMAND, Key::Tab);
-    assert_eq!(tabs(&h).1, 1);
-    h.get_by_label("Discard").click();
-    h.run();
-    assert_eq!(tabs(&h), (vec!["ALPHA".into(), "BRAVO".into()], 0));
+    assert!(h.query_by_label("Unsaved changes").is_none());
+    assert_eq!(tabs(&h).1, 0);
+    assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[1].fill, Some(unsaved_fill(&h)));
     assert_eq!(read(tmp.path(), "20261203_100000-bbb.md"), "BRAVO");
 }
 
@@ -1779,7 +1789,6 @@ fn search_result_opens_at_the_matching_line() {
     h.state_mut().sidebar.query.clear();
     h.run();
     open_note(&mut h, "SHORT");
-    answer(&mut h, "Discard");
     assert!(!h.state().find.open);
 }
 
@@ -2551,7 +2560,7 @@ fn picked_files_use_project() {
 }
 
 #[test]
-fn picked_import_with_an_unsaved_note_saves_the_imports_but_does_not_open_them() {
+fn picked_import_with_an_unsaved_note_opens_the_imports_beside_it() {
     let tmp = tempfile::tempdir().unwrap();
     let (notes, files) = sources(tmp.path(), &[("a.txt", b"one")]);
     let mut h = harness(&notes);
@@ -2560,9 +2569,9 @@ fn picked_import_with_an_unsaved_note_saves_the_imports_but_does_not_open_them()
     menu_import(&mut h);
     assert_eq!(names(&notes).len(), 1);
     assert_eq!(h.state().notes.len(), 1);
-    assert_eq!(h.state().tab_titles(), ["draft"]);
-    assert_eq!(h.state().session.text, "draft");
-    assert!(h.state().import_reports.iter().any(|r| r == super::import::NOT_OPEN));
+    assert_eq!(h.state().tab_titles(), ["draft", "a.txt"]);
+    assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, Some(unsaved_fill(&h)));
+    assert!(h.state().import_reports.iter().all(|r| !r.contains("not open")));
 }
 
 #[test]
@@ -2577,9 +2586,7 @@ fn picked_import_keeps_unsaved_tab() {
     menu_import(&mut h);
     assert_eq!(h.state().tab_titles(), ["draft"]);
     assert!(h.state().session.is_dirty());
-    let reports = &h.state().import_reports;
-    assert_eq!(reports.last().map(String::as_str), Some("Imported notes are not open: the open note is not saved"));
-    h.get_by_label("Imported notes are not open: the open note is not saved");
+    assert!(h.state().import_reports.iter().all(|r| !r.contains("not open")));
 }
 
 #[test]
@@ -2846,24 +2853,19 @@ fn notes_from_a_later_start_open_as_tabs() {
 }
 
 #[test]
-fn notes_from_a_later_start_wait_for_an_unsaved_note() {
+fn notes_from_a_later_start_open_beside_an_unsaved_note() {
     use crate::instance::Message;
     let tmp = tempfile::tempdir().unwrap();
     let (notes, files) = sources(tmp.path(), &[("a.txt", b"one")]);
     let (mut h, tx) = listening(&notes);
     let out = crate::import::run(&crate::store::NoteStore::new(notes.clone()), super::now(), "", &files);
-    // The notes folder turns into a file, so the open note can't be saved.
-    let blocked = tmp.path().join("blocked");
-    fs::write(&blocked, "x").unwrap();
-    h.state_mut().store = crate::store::NoteStore::new(blocked);
-    no_watch(&mut h);
     type_text(&mut h, "draft");
     let names = out.saved.iter().map(|m| m.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
     tx.send(Message::Open { notes: names, reports: vec![] }).unwrap();
     h.run();
-    assert_eq!(h.state().session.text, "draft");
-    assert_eq!(h.state().tab_titles().len(), 1);
-    assert_eq!(h.state().import_reports, [super::import::NOT_OPEN]);
+    assert_eq!(h.state().tab_titles(), ["draft", "a.txt"]);
+    assert!(h.state().session.text.contains("one"));
+    assert!(h.state().import_reports.is_empty());
 }
 
 #[test]
@@ -4887,7 +4889,7 @@ fn discarding_deletes_the_draft() {
     let mut h = with_drafts(notes.path(), root.path());
     type_text(&mut h, "x");
     write_draft(&mut h);
-    press(&mut h, Modifiers::COMMAND, Key::N);
+    press(&mut h, Modifiers::COMMAND, Key::W);
     h.get_by_label("Discard").click();
     h.run();
     assert!(draft_texts(&h).is_empty());

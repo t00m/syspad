@@ -42,9 +42,6 @@ impl FileTypes {
     }
 }
 
-/// Line added when the open note can't be saved before the imported notes open.
-pub(super) const NOT_OPEN: &str = "Imported notes are not open: the open note is not saved";
-
 /// Opens the system file picker in a thread, so the window stays alive.
 pub(super) fn pick_files(ctx: &egui::Context) -> Picked {
     pick(ctx, "Import files")
@@ -117,12 +114,7 @@ impl SyspadApp {
         saved.sort_by_key(|n| names.iter().position(|m| n.path.file_name().is_some_and(|f| f == m.as_str())));
         self.commit_imported(&saved);
         let outcome = Outcome { saved, reports: reports.into_iter().map(|line| import::Report { line, failed: true }).collect() };
-        if self.may_leave() {
-            self.show_imported(outcome);
-        } else {
-            self.import_reports.extend(outcome.reports.into_iter().map(|r| r.line));
-            self.import_reports.push(NOT_OPEN.into());
-        }
+        self.show_imported(outcome);
     }
 
     /// Opens the file picker; the notes get this project.
@@ -150,17 +142,11 @@ impl SyspadApp {
         self.finish_import(outcome);
     }
 
-    /// Commits and lists the notes of an import, and opens them if the open note allows it.
+    /// Commits and lists the notes of an import, and opens them, each in a new tab.
     pub(super) fn finish_import(&mut self, outcome: Outcome) {
         self.commit_imported(&outcome.saved);
         self.rescan();
-        // Only the active tab may hold unsaved text, so others open only when it has none.
-        if self.may_leave() {
-            self.show_imported(outcome);
-        } else {
-            self.import_reports.extend(outcome.reports.into_iter().map(|r| r.line));
-            self.import_reports.push(NOT_OPEN.into());
-        }
+        self.show_imported(outcome);
     }
 
     /// Opens each new note in its own tab, in order, and keeps the reports for the dialog.
