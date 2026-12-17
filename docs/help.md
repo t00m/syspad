@@ -255,7 +255,7 @@ In a terminal, `git ls-remote ADDRESS` must work without questions. If Connect f
 ### What happens
 
 - Each save, rename, duplicate, import, move to the trash, bookmark change, template change and attachment change is committed at once. Commits stay on this computer until the next sync.
-- A sync pulls the changes of the server, then pushes yours. It runs when syspad starts, every few minutes (5 by default), and when you click **Sync now** in the sync window.
+- A sync fetches the changes of the server, pulls them only when there are new ones, then pushes yours. It runs when syspad starts, every few minutes (5 by default), and when you click **Sync now** in the sync window.
 - Before each commit, syspad looks for secrets in notes, templates and text attachments. If a file may hold one, it asks: **Redact and commit**, **Commit anyway** or **Keep local**.
 - syspad never force-pushes, deletes branches or changes a remote you set up.
 - Per-computer files stay out of git: `.syspad.conf`, `.syspad-metadata.json` and the `.trash` folder.
@@ -294,7 +294,7 @@ Buttons under the report:
 
 Each fix shows its exact command and runs only after you click **Run fix**.
 
-**Tracker.xlsx is open in another program** means the sync would change a file that Excel, Word, PowerPoint or LibreOffice has open, and those programs lock it. syspad stopped before the pull, so nothing is half done. Close the file and click **Sync now**. If it is not open anywhere, delete the owner file the steps name (`~$Tracker.xlsx`); a program left it behind. The timed syncs keep trying, so the sync goes on by itself once the file is closed.
+**Tracker.xlsx is open in another program** means the pull would change a file that a program, such as Excel, Word or LibreOffice, has open, and Windows locks it. That includes a file you changed and did not commit: the pull puts it aside and back. syspad stopped before the pull, so nothing is half done. Close the file and click **Sync now**. If the steps name an owner file (`~$Tracker.xlsx`) and the file is not open anywhere, delete it; a program left it behind. The timed syncs keep trying, so the sync goes on by itself once the file is closed. The **Git output** section shows what the check found, such as `Before the pull: rewrites Tracker.xlsx; locked: Tracker.xlsx`.
 
 For a problem only you can fix, such as an unfinished rebase, the timed syncs pause until you click **Sync now**, **Retry sync** or a fix. Network and login problems keep retrying.
 
