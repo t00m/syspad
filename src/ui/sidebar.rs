@@ -105,54 +105,100 @@ impl Selection {
     }
 }
 
-/// Which days of the notes list are open. Kept in memory only, so each start shows the newest day open.
+/// A year, month or day row of the notes list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) enum Node {
+    Year(i32),
+    Month(i32, u32),
+    Day(NaiveDate),
+}
+
+impl Node {
+    /// True if the date falls in this year, month or day.
+    fn holds(self, date: NaiveDate) -> bool {
+        match self {
+            Node::Year(y) => date.year() == y,
+            Node::Month(y, m) => date.year() == y && date.month() == m,
+            Node::Day(d) => date == d,
+        }
+    }
+
+    /// The year, month and day rows a date sits under.
+    fn path(date: NaiveDate) -> [Node; 3] {
+        [Node::Year(date.year()), Node::Month(date.year(), date.month()), Node::Day(date)]
+    }
+
+    /// How many steps in the row sits: 0 for a year.
+    fn depth(self) -> usize {
+        match self {
+            Node::Year(_) => 0,
+            Node::Month(..) => 1,
+            Node::Day(_) => 2,
+        }
+    }
+
+    /// `2026`, `12 December` or `17 Thu`. English, as the rest of the interface.
+    fn label(self) -> String {
+        match self {
+            Node::Year(y) => y.to_string(),
+            Node::Month(y, m) => NaiveDate::from_ymd_opt(y, m, 1).map(|d| d.format("%m %B").to_string()).unwrap_or_default(),
+            Node::Day(d) => d.format("%d %a").to_string(),
+        }
+    }
+}
+
+/// Which years, months and days of the notes list are open. Kept in memory only, so each start shows the path to
+/// the newest day open.
 #[derive(Default)]
 pub(super) struct Days {
-    opened: BTreeSet<NaiveDate>,
-    closed: BTreeSet<NaiveDate>,
-    /// Days closed during the search for `search_for`.
-    search_closed: BTreeSet<NaiveDate>,
+    opened: BTreeSet<Node>,
+    closed: BTreeSet<Node>,
+    /// Rows closed during the search for `search_for`.
+    search_closed: BTreeSet<Node>,
     search_for: String,
 }
 
 impl Days {
-    /// True if the day shows its notes. `newest` is the newest day of the list, open unless the user closed it.
-    /// While searching, every day is open unless closed during this search.
-    pub fn is_open(&mut self, day: NaiveDate, newest: NaiveDate, query: &str) -> bool {
+    /// True if the row shows what is under it. `newest` is the date of the newest note in the list: its year, month
+    /// and day are open unless the user closed them. While searching, every row is open unless closed during this
+    /// search.
+    pub fn is_open(&mut self, node: Node, newest: NaiveDate, query: &str) -> bool {
         let query = query.trim();
         if self.search_for != query {
             self.search_for = query.to_string();
             self.search_closed.clear();
         }
         if !query.is_empty() {
-            return !self.search_closed.contains(&day);
+            return !self.search_closed.contains(&node);
         }
-        self.opened.contains(&day) || (day == newest && !self.closed.contains(&day))
+        self.opened.contains(&node) || (node.holds(newest) && !self.closed.contains(&node))
     }
 
-    /// Opens a closed day, closes an open one.
-    pub fn toggle(&mut self, day: NaiveDate, newest: NaiveDate, query: &str) {
-        let open = self.is_open(day, newest, query);
+    /// Opens a closed row, closes an open one. What is open under it stays so.
+    pub fn toggle(&mut self, node: Node, newest: NaiveDate, query: &str) {
+        let open = self.is_open(node, newest, query);
         if !query.trim().is_empty() {
             if open {
-                self.search_closed.insert(day);
+                self.search_closed.insert(node);
             } else {
-                self.search_closed.remove(&day);
+                self.search_closed.remove(&node);
             }
         } else if open {
-            self.opened.remove(&day);
-            self.closed.insert(day);
+            self.opened.remove(&node);
+            self.closed.insert(node);
         } else {
-            self.closed.remove(&day);
-            self.opened.insert(day);
+            self.closed.remove(&node);
+            self.opened.insert(node);
         }
     }
 
-    /// Opens the day of a note that was opened from outside the list.
+    /// Opens the year, month and day of a note that was opened from outside the list.
     pub fn reveal(&mut self, day: NaiveDate) {
-        self.closed.remove(&day);
-        self.search_closed.remove(&day);
-        self.opened.insert(day);
+        for node in Node::path(day) {
+            self.closed.remove(&node);
+            self.search_closed.remove(&node);
+            self.opened.insert(node);
+        }
     }
 }
 
@@ -727,7 +773,8 @@ fn note_menu(ui: &mut egui::Ui, note: &NoteMeta, marked: bool, clicked: &mut Opt
 
 /// A row of the notes list: a day with its note count and whether it is open, or the note at this index.
 enum Row {
-    Day(NaiveDate, usize, bool),
+    /// A year, month or day, its number of notes in the list, and whether it is open.
+    Group(Node, usize, bool),
     Note(usize),
 }
 
@@ -750,19 +797,8 @@ fn note_list(
     let rows: Vec<Row> = match &mut days {
         None => (0..list.len()).map(Row::Note).collect(),
         Some((days, query)) => {
-            // The list is newest first, so the notes of a day follow each other.
             let mut rows = Vec::new();
-            let mut start = 0;
-            while start < list.len() {
-                let day = list[start].0.timestamp.date();
-                let end = start + list[start..].iter().take_while(|(n, _)| n.timestamp.date() == day).count();
-                let is_open = days.is_open(day, newest, query);
-                rows.push(Row::Day(day, end - start, is_open));
-                if is_open {
-                    rows.extend((start..end).map(Row::Note));
-                }
-                start = end;
-            }
+            tree_rows(list, 0, days, newest, query, &mut rows);
             rows
         }
     };
@@ -782,9 +818,9 @@ fn note_list(
         for row in &rows[range] {
             let (n, text) = match *row {
                 Row::Note(i) => list[i],
-                Row::Day(day, count, is_open) => {
-                    if day_row(ui, day, count, is_open, row_height) {
-                        toggled = Some(day);
+                Row::Group(node, count, is_open) => {
+                    if group_row(ui, node, count, is_open, row_height) {
+                        toggled = Some(node);
                     }
                     continue;
                 }
@@ -792,7 +828,8 @@ fn note_list(
             let marked = bookmarks.contains(&n.path);
             let row = |ui: &mut egui::Ui| {
                 if grouped {
-                    ui.add_space(DAY_INDENT);
+                    // Under its day: three steps in.
+                    ui.add_space(3.0 * DAY_INDENT);
                 }
                 let dots = egui::Button::new("•••").small().frame(false);
                 egui::containers::menu::MenuButton::from_button(dots).ui(ui, |ui| note_menu(ui, n, marked, &mut clicked));
@@ -828,21 +865,59 @@ fn note_list(
             ui.scope_builder(egui::UiBuilder::new().scope_id(id), |ui| ui.horizontal(row));
         }
     });
-    if let (Some(day), Some((days, query))) = (toggled, days) {
-        days.toggle(day, newest, query);
+    if let (Some(node), Some((days, query))) = (toggled, days) {
+        days.toggle(node, newest, query);
     }
     clicked
 }
 
-/// A day of the notes list: an arrow, the date and its number of notes, one row high and as wide as the list.
-/// True on a click.
-fn day_row(ui: &mut egui::Ui, day: NaiveDate, count: usize, is_open: bool, height: f32) -> bool {
+/// Rows of the notes list from `depth` down: a year, then if open its months, then if open their days, then if open
+/// their notes. The list is newest first, so the notes of a year, month or day follow each other.
+fn tree_rows(list: &[(&NoteMeta, &str)], start: usize, days: &mut Days, newest: NaiveDate, query: &str, rows: &mut Vec<Row>) {
+    tree_level(list, start, list.len(), 0, days, newest, query, rows);
+}
+
+/// Rows for the notes `start..end`, grouped at `depth`: 0 years, 1 months, 2 days.
+#[allow(clippy::too_many_arguments)]
+fn tree_level(
+    list: &[(&NoteMeta, &str)],
+    mut start: usize,
+    end: usize,
+    depth: usize,
+    days: &mut Days,
+    newest: NaiveDate,
+    query: &str,
+    rows: &mut Vec<Row>,
+) {
+    if depth == 3 {
+        rows.extend((start..end).map(Row::Note));
+        return;
+    }
+    while start < end {
+        let node = Node::path(list[start].0.timestamp.date())[depth];
+        let stop = start + list[start..end].iter().take_while(|(n, _)| node.holds(n.timestamp.date())).count();
+        let is_open = days.is_open(node, newest, query);
+        rows.push(Row::Group(node, stop - start, is_open));
+        if is_open {
+            tree_level(list, start, stop, depth + 1, days, newest, query, rows);
+        }
+        start = stop;
+    }
+}
+
+/// A year, month or day of the notes list: a step in per level, an arrow, the label and its number of notes, one row
+/// high and as wide as the list. True on a click.
+fn group_row(ui: &mut egui::Ui, node: Node, count: usize, is_open: bool, height: f32) -> bool {
     use egui_phosphor::regular as ph;
     let arrow = if is_open { ph::CARET_DOWN } else { ph::CARET_RIGHT };
-    let text = format!("{arrow} {} ({count})", day.format("%Y-%m-%d"));
+    let text = format!("{arrow} {} ({count})", node.label());
+    let indent = node.depth() as f32 * DAY_INDENT;
     // A fixed size, so the row is as high as a note row and never pushes the panel wider.
     let size = egui::vec2(ui.available_width(), height);
-    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    // The row starts at its step in, so the hover and the click area line up with the label.
+    let rect = rect.with_min_x(rect.left() + indent);
+    let resp = ui.interact(rect, egui::Id::unique(("group-row", node)), egui::Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &text));
     if ui.is_rect_visible(rect) {
         let visuals = ui.style().interact(&resp);
@@ -860,59 +935,101 @@ fn day_row(ui: &mut egui::Ui, day: NaiveDate, count: usize, is_open: bool, heigh
 mod tests {
     use super::*;
 
-    fn day(d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 12, d).unwrap()
+    fn date(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    fn day(d: u32) -> Node {
+        Node::Day(date(2026, 12, d))
+    }
+
+    const YEAR: Node = Node::Year(2026);
+    const DECEMBER: Node = Node::Month(2026, 12);
+
+    #[test]
+    fn the_path_to_the_newest_day_starts_open() {
+        let mut days = Days::default();
+        let newest = date(2026, 12, 17);
+        for node in [YEAR, DECEMBER, day(17)] {
+            assert!(days.is_open(node, newest, ""), "{node:?}");
+        }
+        for node in [day(15), Node::Month(2026, 11), Node::Year(2025), Node::Month(2025, 12)] {
+            assert!(!days.is_open(node, newest, ""), "{node:?}");
+        }
     }
 
     #[test]
-    fn only_the_newest_day_starts_open() {
+    fn a_click_opens_and_closes_every_level() {
         let mut days = Days::default();
-        assert!(days.is_open(day(17), day(17), ""));
-        assert!(!days.is_open(day(15), day(17), ""));
+        let newest = date(2026, 12, 17);
+        for node in [YEAR, DECEMBER, day(17), day(15), Node::Year(2025)] {
+            let open = days.is_open(node, newest, "");
+            days.toggle(node, newest, "");
+            assert_eq!(days.is_open(node, newest, ""), !open, "{node:?}");
+            days.toggle(node, newest, "");
+            assert_eq!(days.is_open(node, newest, ""), open, "{node:?}");
+        }
     }
 
     #[test]
-    fn reveal_opens_a_closed_day() {
+    fn closing_a_year_keeps_what_is_open_under_it() {
         let mut days = Days::default();
-        days.toggle(day(17), day(17), "");
-        days.reveal(day(17));
-        days.reveal(day(15));
-        assert!(days.is_open(day(17), day(17), ""));
-        assert!(days.is_open(day(15), day(17), ""));
+        let newest = date(2026, 12, 17);
+        days.toggle(day(15), newest, "");
+        days.toggle(YEAR, newest, "");
+        assert!(!days.is_open(YEAR, newest, ""));
+        days.toggle(YEAR, newest, "");
+        for node in [YEAR, DECEMBER, day(17), day(15)] {
+            assert!(days.is_open(node, newest, ""), "{node:?}");
+        }
     }
 
     #[test]
-    fn a_click_opens_and_closes_a_day() {
+    fn rows_hold_while_the_newest_day_changes() {
         let mut days = Days::default();
-        days.toggle(day(15), day(17), "");
-        assert!(days.is_open(day(15), day(17), ""));
-        days.toggle(day(15), day(17), "");
-        assert!(!days.is_open(day(15), day(17), ""));
-        days.toggle(day(17), day(17), "");
-        assert!(!days.is_open(day(17), day(17), ""));
+        days.toggle(DECEMBER, date(2026, 12, 17), "");
+        // A filter leaves a November note as the newest; its month opens. Then the filter goes.
+        assert!(days.is_open(Node::Month(2026, 11), date(2026, 11, 30), ""));
+        assert!(!days.is_open(DECEMBER, date(2026, 12, 17), ""));
+        assert!(!days.is_open(Node::Month(2026, 11), date(2026, 12, 17), ""));
     }
 
     #[test]
-    fn days_hold_while_the_newest_day_changes() {
+    fn a_search_opens_every_level_until_the_user_closes_one() {
         let mut days = Days::default();
-        days.toggle(day(17), day(17), "");
-        // A filter leaves 2026-12-15 as the newest day, which opens; then the filter goes.
-        assert!(days.is_open(day(15), day(15), ""));
-        assert!(!days.is_open(day(17), day(17), ""));
-        assert!(!days.is_open(day(15), day(17), ""));
+        let newest = date(2026, 12, 17);
+        let old = Node::Year(2025);
+        assert!(days.is_open(old, newest, "disk"));
+        assert!(days.is_open(day(15), newest, "disk"));
+        days.toggle(old, newest, "disk");
+        assert!(!days.is_open(old, newest, "disk"));
+        assert!(days.is_open(old, newest, "disk full"), "new text, every row opens again");
+        days.toggle(old, newest, "disk full");
+        // Clearing the search brings back the rows as they were.
+        assert!(!days.is_open(old, newest, ""));
+        assert!(!days.is_open(day(15), newest, ""));
+        assert!(days.is_open(day(17), newest, ""));
     }
 
     #[test]
-    fn a_search_opens_every_day_until_the_user_closes_one() {
+    fn reveal_opens_the_whole_path() {
         let mut days = Days::default();
-        assert!(days.is_open(day(15), day(17), "disk"));
-        days.toggle(day(15), day(17), "disk");
-        assert!(!days.is_open(day(15), day(17), "disk"));
-        assert!(days.is_open(day(15), day(17), "disk full"), "new text, every day opens again");
-        days.toggle(day(15), day(17), "disk full");
-        // Clearing the search brings back the days as they were.
-        assert!(!days.is_open(day(15), day(17), ""));
-        assert!(days.is_open(day(17), day(17), ""));
-        assert!(days.is_open(day(15), day(17), "disk full"));
+        let newest = date(2026, 12, 17);
+        days.toggle(YEAR, newest, "");
+        days.reveal(date(2025, 6, 1));
+        days.reveal(date(2026, 12, 15));
+        for node in [Node::Year(2025), Node::Month(2025, 6), Node::Day(date(2025, 6, 1)), YEAR, DECEMBER, day(15)] {
+            assert!(days.is_open(node, newest, ""), "{node:?}");
+        }
+    }
+
+    #[test]
+    fn group_labels_read_year_month_and_day() {
+        let d = date(2026, 12, 17);
+        assert_eq!(Node::Year(2026).label(), "2026");
+        assert_eq!(Node::Month(2026, 12).label(), "12 December");
+        assert_eq!(Node::Day(d).label(), "17 Thu");
+        assert_eq!(Node::Month(2026, 6).label(), "06 June");
+        assert_eq!([Node::Year(2026).depth(), Node::Month(2026, 12).depth(), Node::Day(d).depth()], [0, 1, 2]);
     }
 }

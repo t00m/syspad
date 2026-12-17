@@ -6349,16 +6349,40 @@ fn notes_on_two_days(dir: &Path) {
     fs::write(dir.join("20261215_080000-db.md"), "Delta").unwrap();
 }
 
-/// Label of a day row, open or closed.
-fn day_label(day: &str, count: usize, open: bool) -> String {
+/// Label of a year, month or day row, open or closed: `2026`, `12 December` or `17 Thu`, then the count.
+fn group_label(text: &str, count: usize, open: bool) -> String {
     use egui_phosphor::regular as ph;
-    format!("{} {day} ({count})", if open { ph::CARET_DOWN } else { ph::CARET_RIGHT })
+    format!("{} {text} ({count})", if open { ph::CARET_DOWN } else { ph::CARET_RIGHT })
 }
 
-/// Opens a day of the notes list that starts closed.
+/// Label of the day row of a `YYYY-MM-DD` date, open or closed.
+fn day_label(day: &str, count: usize, open: bool) -> String {
+    let date = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").unwrap();
+    group_label(&date.format("%d %a").to_string(), count, open)
+}
+
+/// Opens the year, month and day of a `YYYY-MM-DD` date in the notes list, each one that is closed.
 fn open_day(h: &mut Harness<'_, SyspadApp>, day: &str) {
-    h.get_by_label_contains(&format!("{day} (")).click();
-    h.run();
+    use egui_phosphor::regular as ph;
+    let date = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").unwrap();
+    let mut top = f32::MIN;
+    for text in [date.format("%Y "), date.format("%m %B "), date.format("%d %a ")].map(|f| f.to_string()) {
+        // The first row with this label below its parent: a month or day label can repeat in another year.
+        let row = |caret: &str| {
+            h.query_all_by_label_contains(&format!("{caret} {text}(")).map(|n| n.rect().top()).filter(|t| *t > top).reduce(f32::min)
+        };
+        let (open, closed) = (row(ph::CARET_DOWN), row(ph::CARET_RIGHT));
+        match (open, closed) {
+            (Some(o), Some(c)) if o < c => top = o,
+            (_, Some(c)) => {
+                top = c;
+                h.query_all_by_label_contains(&format!("{} {text}(", ph::CARET_RIGHT)).find(|n| n.rect().top() == c).unwrap().click();
+                h.run();
+            }
+            (Some(o), None) => top = o,
+            (None, None) => panic!("no row {text}"),
+        }
+    }
 }
 
 #[test]
@@ -6450,7 +6474,8 @@ fn bookmarks_stay_a_flat_list() {
     pick_view(&mut h, "Bookmarks");
     h.get_by_label_contains("2026-12-17 10:00");
     h.get_by_label_contains("2026-12-17 09:05");
-    assert!(h.query_by_label_contains("2026-12-17 (").is_none());
+    assert!(h.query_by_label_contains("17 Thu (").is_none());
+    assert!(h.query_by_label_contains("2026 (").is_none());
 }
 
 #[test]
@@ -6597,4 +6622,156 @@ fn every_outside_open_expands_its_day() {
     h.get_by_label("Restore").click();
     h.run();
     h.get_by_label(&day_label("2026-12-15", 1, true));
+}
+
+/// Notes over two years: 2026-12-17 (two), 2026-12-15, 2026-11-30 and 2025-06-01.
+fn notes_tree(dir: &Path) {
+    notes_on_two_days(dir);
+    fs::write(dir.join("20261130_120000-ops.md"), "Echo").unwrap();
+    fs::write(dir.join("20250601_070000-web.md"), "Foxtrot").unwrap();
+}
+
+/// Top of the row with this exact label.
+fn top_of(h: &Harness<'_, SyspadApp>, label: &str) -> f32 {
+    h.get_by_label(label).rect().top()
+}
+
+#[test]
+fn tree_lists_year_month_day_then_notes() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_tree(tmp.path());
+    let h = harness(tmp.path());
+    let tops = [
+        top_of(&h, &group_label("2026", 4, true)),
+        top_of(&h, &group_label("12 December", 3, true)),
+        top_of(&h, &group_label("17 Thu", 2, true)),
+        h.get_by_label_contains("Bravo").rect().top(),
+        h.get_by_label_contains("Alpha").rect().top(),
+        top_of(&h, &group_label("15 Tue", 1, false)),
+        top_of(&h, &group_label("11 November", 1, false)),
+        top_of(&h, &group_label("2025", 1, false)),
+    ];
+    assert!(tops.windows(2).all(|w| w[0] < w[1]), "{tops:?}");
+    assert!(h.query_by_label_contains("June").is_none());
+    assert!(h.query_by_label_contains("Delta").is_none());
+}
+
+#[test]
+fn each_level_sits_one_step_in() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_tree(tmp.path());
+    let h = harness(tmp.path());
+    let left = |label: &str| h.get_by_label(label).rect().left();
+    let lefts = [
+        left(&group_label("2026", 4, true)),
+        left(&group_label("12 December", 3, true)),
+        left(&group_label("17 Thu", 2, true)),
+        h.get_by_label("09:05 web Alpha").rect().left(),
+    ];
+    assert!(lefts.windows(2).all(|w| w[0] < w[1]), "{lefts:?}");
+    let height = |label: &str| h.get_by_label(label).rect().height();
+    assert_eq!(height(&group_label("2026", 4, true)), height(&group_label("12 December", 3, true)));
+}
+
+#[test]
+fn a_month_filtered_empty_has_no_row() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_tree(tmp.path());
+    let mut h = harness(tmp.path());
+    h.state_mut().sidebar.project = Some("db".into());
+    h.run();
+    h.get_by_label(&group_label("2026", 2, true));
+    assert!(h.query_by_label_contains("November").is_none());
+    assert!(h.query_by_label_contains("2025 (").is_none());
+}
+
+#[test]
+fn year_row_click_opens_and_closes() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_tree(tmp.path());
+    let mut h = harness(tmp.path());
+    h.get_by_label(&group_label("2025", 1, false)).click();
+    h.run();
+    h.get_by_label(&group_label("06 June", 1, false));
+    h.get_by_label(&group_label("2025", 1, true)).click();
+    h.run();
+    assert!(h.query_by_label_contains("June").is_none());
+}
+
+#[test]
+fn closing_a_year_keeps_what_is_open_under_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_tree(tmp.path());
+    let mut h = harness(tmp.path());
+    open_day(&mut h, "2026-12-15");
+    h.get_by_label(&group_label("2026", 4, true)).click();
+    h.run();
+    assert!(h.query_by_label_contains("December").is_none());
+    h.get_by_label(&group_label("2026", 4, false)).click();
+    h.run();
+    h.get_by_label(&group_label("17 Thu", 2, true));
+    h.get_by_label(&group_label("15 Tue", 1, true));
+    h.get_by_label(&group_label("11 November", 1, false));
+}
+
+#[test]
+fn shift_range_skips_closed_months() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_tree(tmp.path());
+    let mut h = harness(tmp.path());
+    open_day(&mut h, "2025-06-01");
+    click_row(&mut h, "Bravo", Modifiers::COMMAND);
+    click_row(&mut h, "Foxtrot", Modifiers::SHIFT);
+    assert_eq!(selected(&h), ["20250601_070000-web.md", "20261217_090500-web.md", "20261217_100000-db.md"]);
+}
+
+#[test]
+fn closing_a_year_drops_its_selection() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_tree(tmp.path());
+    let mut h = harness(tmp.path());
+    click_row(&mut h, "Alpha", Modifiers::COMMAND);
+    click_row(&mut h, "Bravo", Modifiers::COMMAND);
+    h.get_by_label("2 selected");
+    h.get_by_label(&group_label("2026", 4, true)).click();
+    h.run();
+    h.run();
+    assert!(selected(&h).is_empty());
+}
+
+#[test]
+fn quick_open_opens_the_whole_path() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_tree(tmp.path());
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::O);
+    type_text(&mut h, "Foxtrot");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.text, "Foxtrot");
+    h.get_by_label(&group_label("2025", 1, true));
+    h.get_by_label(&group_label("06 June", 1, true));
+    h.get_by_label(&group_label("01 Sun", 1, true));
+    h.get_by_label("07:00 web Foxtrot");
+}
+
+#[test]
+fn search_opens_every_level() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_tree(tmp.path());
+    let mut h = harness(tmp.path());
+    search_notes(&mut h, "t");
+    h.get_by_label(&group_label("2025", 1, true));
+    h.get_by_label(&group_label("06 June", 1, true));
+    h.get_by_label(&group_label("01 Sun", 1, true));
+    h.get_by_label(&group_label("15 Tue", 1, true));
+    h.get_by_label_contains("Foxtrot");
+    h.get_by_label_contains("Delta");
+    // Closed during the search, back as before once it is cleared.
+    h.get_by_label(&group_label("2025", 1, true)).click();
+    h.run();
+    assert!(h.query_by_label_contains("Foxtrot").is_none());
+    search_notes(&mut h, "");
+    h.get_by_label(&group_label("2025", 1, false));
+    h.get_by_label(&group_label("15 Tue", 1, false));
+    h.get_by_label(&group_label("17 Thu", 2, true));
 }
