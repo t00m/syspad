@@ -5721,3 +5721,79 @@ fn identity_refuses_bad_email() {
     let _ = h.try_run();
     settle(&mut h, |_| git.output(&["config", "--local", "user.email"]).unwrap().stdout.trim() == "ana@example.com");
 }
+
+const TRACKER_OPEN: &str = "Tracker.xlsx is open in another program";
+
+/// A synced window over `notes` with a tracked `Tracker.xlsx` open in Excel, which the server changed.
+fn tracker_open_harness(r: &TestRepo) -> Harness<'static, SyspadApp> {
+    let server = with_upstream(r);
+    let git = r.git();
+    fs::write(r.notes.join("Tracker.xlsx"), "v1").unwrap();
+    git.run(&["add", "Tracker.xlsx"]).unwrap();
+    git.run(&["commit", "-q", "-m", "tracker"]).unwrap();
+    git.run(&["push", "-q"]).unwrap();
+    let mut h = synced_harness(r);
+    let other = crate::git::tests::clone(r, &server, "other");
+    fs::write(other.join("Tracker.xlsx"), "v2").unwrap();
+    let og = r.git_in(&other);
+    og.run(&["commit", "-q", "-am", "other tracker"]).unwrap();
+    og.run(&["push", "-q"]).unwrap();
+    fs::write(r.notes.join("~$Tracker.xlsx"), "owner").unwrap();
+    let before = h.state().sync.syncs;
+    sync_now(&mut h);
+    settle(&mut h, |a| a.sync.syncs > before && !a.sync.running && a.sync.report.is_some());
+    h.run();
+    h
+}
+
+#[test]
+fn file_open_in_status() {
+    let r = repo();
+    let h = tracker_open_harness(&r);
+    let report = h.state().sync.report.clone().unwrap();
+    assert_eq!((report.kind, report.title.as_str()), (crate::problem::Kind::FileOpen, TRACKER_OPEN));
+    assert_eq!(h.state().sync.error.as_deref(), Some(TRACKER_OPEN));
+    h.get_by_label("⚠ Not synced");
+    assert_eq!(fs::read_to_string(r.notes.join("Tracker.xlsx")).unwrap(), "v1");
+}
+
+#[test]
+fn file_open_timer() {
+    let r = repo();
+    let mut h = tracker_open_harness(&r);
+    let before = h.state().sync.syncs;
+    h.state_mut().sync.next_sync = 0.0;
+    h.run();
+    settle(&mut h, |a| a.sync.syncs > before && !a.sync.running);
+    assert_eq!(h.state().sync.error.as_deref(), Some(TRACKER_OPEN));
+}
+
+#[test]
+fn file_open_clears() {
+    let r = repo();
+    let mut h = tracker_open_harness(&r);
+    // Excel closed: its owner file is gone.
+    fs::remove_file(r.notes.join("~$Tracker.xlsx")).unwrap();
+    let before = h.state().sync.syncs;
+    sync_now(&mut h);
+    settle(&mut h, |a| a.sync.syncs > before && !a.sync.running);
+    h.run();
+    assert!(h.state().sync.report.is_none());
+    assert!(h.state().sync.error.is_none());
+    h.get_by_label_contains("✔ Synced");
+    assert_eq!(fs::read_to_string(r.notes.join("Tracker.xlsx")).unwrap(), "v2");
+}
+
+#[test]
+fn file_open_is_logged() {
+    let r = repo();
+    let program = r.tmp.path().join("program");
+    fs::create_dir_all(&program).unwrap();
+    let folders = crate::folder::FolderConfig::portable(program.clone(), None);
+    let mut app = SyspadApp::with_folders(r.notes.clone(), folders);
+    let error = crate::git::GitError::Open(vec![("Tracker.xlsx".into(), "~$Tracker.xlsx".into())]);
+    let report = crate::problem::classify(&error, &[], &Default::default(), false);
+    app.on_sync_event(crate::git::Event::Problem(Box::new(report)));
+    let log = fs::read_to_string(program.join("sync.log")).unwrap();
+    assert!(log.contains("Problem: file-open") && log.contains(TRACKER_OPEN) && log.contains("~$Tracker.xlsx"), "{log}");
+}
