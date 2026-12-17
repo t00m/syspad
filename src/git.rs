@@ -106,6 +106,8 @@ pub struct Git {
     batch_ssh: std::cell::OnceCell<bool>,
     /// Commands that failed since the last `report`, with all they printed.
     trail: std::cell::RefCell<Vec<crate::problem::Ran>>,
+    /// An index file to use in place of the repository's (`GIT_INDEX_FILE`).
+    index: std::cell::RefCell<Option<String>>,
     /// Every argument list run, for the tests.
     #[cfg(test)]
     log: std::cell::RefCell<Vec<Vec<String>>>,
@@ -119,6 +121,7 @@ impl Git {
             timeout,
             batch_ssh: Default::default(),
             trail: Default::default(),
+            index: Default::default(),
             #[cfg(test)]
             log: Default::default(),
         }
@@ -137,6 +140,9 @@ impl Git {
         c.env("LC_ALL", "C").env("LANGUAGE", "C");
         if batch_ssh {
             c.env("GIT_SSH_COMMAND", BATCH_SSH);
+        }
+        if let Some(index) = &*self.index.borrow() {
+            c.env("GIT_INDEX_FILE", index);
         }
         for (k, v) in &self.options.env {
             c.env(k, v);
@@ -474,6 +480,36 @@ impl Git {
         Ok(())
     }
 
+    /// Untracks committed temporary files (`TEMP`) and commits that alone; the files stay on disk.
+    /// The commit goes through a temporary index, so what the user staged stays staged.
+    pub fn untrack_temp(&self) -> Result<bool, GitError> {
+        let mut args = vec!["ls-files", "-z", "-c", "-i"];
+        for pattern in TEMP {
+            args.extend(["-x", pattern]);
+        }
+        let out = self.run(&args)?;
+        let files: Vec<&str> = out.stdout.split('\0').filter(|f| !f.is_empty()).collect();
+        if files.is_empty() || self.head()?.is_none() {
+            return Ok(false);
+        }
+        let index = self.run(&["rev-parse", "--git-path", "syspad-index"])?.stdout.trim().to_string();
+        *self.index.borrow_mut() = Some(index.clone());
+        let done = (|| {
+            self.run(&["read-tree", "HEAD"])?;
+            for chunk in files.chunks(100) {
+                self.run(&[&["rm", "-q", "--cached", "--"], chunk].concat())?;
+            }
+            self.run(&["commit", "-q", "-m", "syspad: stop tracking temporary files"])
+        })();
+        *self.index.borrow_mut() = None;
+        let _ = std::fs::remove_file(self.dir.join(&index));
+        done?;
+        for chunk in files.chunks(100) {
+            self.run(&[&["reset", "-q", "--"], chunk].concat())?;
+        }
+        Ok(true)
+    }
+
     /// Makes sure `.gitignore` and `.gitattributes` hold syspad's lines, and commits them.
     pub fn setup(&self) -> Result<(), GitError> {
         for (name, lines) in [(".gitignore", IGNORE), (".gitattributes", ATTRIBUTES)] {
@@ -527,6 +563,7 @@ impl Git {
         let branch = self.run(&["symbolic-ref", "--short", "HEAD"])?.stdout.trim().to_string();
         let up = self.upstream(&branch)?.ok_or(GitError::NoUpstream(branch))?;
         self.ignore()?;
+        self.untrack_temp()?;
         let before = self.head()?;
         let pull = ["pull", "-q", "--rebase", "--autostash", up.remote.as_str(), up.branch.as_str()];
         let out = self.output(&pull)?;
@@ -1145,6 +1182,45 @@ pub(crate) mod tests {
         assert!(server_log.starts_with("syspad: set up sync\nother\n"), "{server_log}");
         assert_eq!(git.run(&["diff", "--cached", "--name-only"]).unwrap().stdout, "staged.txt\n");
         // A second sync adds nothing.
+        let head = git.run(&["rev-parse", "HEAD"]).unwrap().stdout;
+        git.sync(now()).unwrap();
+        assert_eq!(git.run(&["rev-parse", "HEAD"]).unwrap().stdout, head);
+    }
+
+    #[test]
+    fn tracked_temp_files_are_untracked() {
+        let r = repo();
+        let server = with_upstream(&r);
+        let git = r.git();
+        let temp = ["resources/attachments/~$Tracker.xlsx", "Thumbs.db", "note.md~"];
+        std::fs::create_dir_all(r.notes.join("resources/attachments")).unwrap();
+        for f in temp.iter().chain(&["note.md", "keep.log"]) {
+            std::fs::write(r.notes.join(f), "x").unwrap();
+        }
+        // The user's own ignore line never untracks a file the user added.
+        let mut ignore = std::fs::read_to_string(r.notes.join(".gitignore")).unwrap();
+        ignore.push_str("*.log\n");
+        std::fs::write(r.notes.join(".gitignore"), ignore).unwrap();
+        git.run(&[&["add", "-f", "--", ".gitignore", "note.md", "keep.log"][..], &temp[..]].concat()).unwrap();
+        git.run(&["commit", "-q", "-m", "temp files"]).unwrap();
+        git.run(&["push", "-q"]).unwrap();
+        // Something the user staged stays staged.
+        std::fs::write(r.notes.join("staged.txt"), "mine").unwrap();
+        git.run(&["add", "staged.txt"]).unwrap();
+        git.sync(now()).unwrap();
+        let (subject, mut files) = last_commit(&git);
+        files.sort();
+        let mut want: Vec<String> = temp.iter().map(|f| f.to_string()).collect();
+        want.sort();
+        assert_eq!((subject.as_str(), files), ("syspad: stop tracking temporary files", want));
+        for f in temp {
+            assert!(r.notes.join(f).exists(), "{f} is gone");
+            assert!(!server_files(&r, &server).contains(&f.to_string()), "{f} is still on the server");
+        }
+        assert_eq!(git.run(&["ls-files", "--", "note.md", "keep.log"]).unwrap().stdout, "keep.log\nnote.md\n");
+        assert_eq!(git.run(&["diff", "--cached", "--name-only"]).unwrap().stdout, "staged.txt\n");
+        assert_eq!(git.run(&["status", "--porcelain", "--", "Thumbs.db"]).unwrap().stdout, "");
+        // A second sync has nothing to untrack.
         let head = git.run(&["rev-parse", "HEAD"]).unwrap().stdout;
         git.sync(now()).unwrap();
         assert_eq!(git.run(&["rev-parse", "HEAD"]).unwrap().stdout, head);
