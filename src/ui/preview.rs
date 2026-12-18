@@ -18,6 +18,8 @@ const ITEM_GAP: f32 = 0.15;
 const QUOTE_INDENT: f32 = 15.0;
 /// Width of a list marker, and of each level of indent, in body text heights.
 const LIST_GUTTER: f32 = 2.0;
+/// Width of the bar at the left of an admonition box.
+const BAR: f32 = 4.0;
 /// Space around the text of a table cell.
 const CELL_PADDING: f32 = 6.0;
 
@@ -231,9 +233,26 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
             Block::Rule => {
                 ui.separator();
             }
-            // Drawn as a box from task T-10 of spec 026; until then its title only.
-            Block::Admonition { title, .. } => {
-                ui.strong(title.unwrap_or_default());
+            // A tinted box with a bar on the left, its title in upper case, then its own blocks.
+            Block::Admonition { kind, title, depth, body: inner } => {
+                let (bar, fill, title_color) = super::theme::admonition(&kind, ui.visuals().dark_mode);
+                ui.horizontal_top(|ui| {
+                    ui.add_space(LIST_GUTTER * body * depth as f32);
+                    let margin = egui::Margin { left: (BAR + 10.0) as i8, right: 10, top: 8, bottom: 4 };
+                    let frame = egui::Frame::new().fill(fill).corner_radius(3.0).inner_margin(margin).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.vertical(|ui| {
+                            if let Some(title) = title {
+                                ui.label(egui::RichText::new(title.to_uppercase()).strong().color(title_color));
+                            }
+                            let mut nested = Draw { theme: d.theme, body, text: d.text, mark: None, marked: None, target: None, toggled: None };
+                            blocks_ui(ui, inner, &mut nested);
+                            d.toggled = d.toggled.or(nested.toggled);
+                        });
+                    });
+                    let r = frame.response.rect;
+                    ui.painter().rect_filled(egui::Rect::from_min_size(r.min, egui::vec2(BAR, r.height())), 0.0, bar);
+                });
             }
             // The front matter shows in the metadata pane, not in the note.
             Block::Properties(_) => continue,
@@ -538,5 +557,33 @@ mod tests {
         let code = rect("line 1");
         let after = rect("After the block.");
         assert!(after.min.y >= code.max.y, "paragraph at {after:?} overlaps code block at {code:?}");
+    }
+
+    #[test]
+    fn admonition_box_has_bar_and_title() {
+        let (h, _, _) = shown("Text.\n\n!!! warning\n    Back up first.\n", 700.0);
+        let (title, body) = (label_rect(&h, "WARNING"), label_rect(&h, "Back up first."));
+        assert!(title.bottom() <= body.top(), "title {title:?} not above body {body:?}");
+        // A tinted box around the body, with a 4 px bar at its left edge.
+        let dark = h.ctx.global_style().visuals.dark_mode;
+        let (bar_color, tint, _) = crate::ui::theme::admonition("warning", dark);
+        let boxes = boxes_around(&h, body);
+        let frame = boxes.iter().find(|(_, fill, _)| *fill == tint).unwrap_or_else(|| panic!("no tinted box: {boxes:?}")).0;
+        assert!(frame.contains_rect(title), "title outside the box");
+        let bar = h.output().shapes.iter().any(|c| match &c.shape {
+            egui::Shape::Rect(r) => (r.rect.width() - 4.0).abs() < 0.5 && (r.rect.left() - frame.left()).abs() < 0.5 && r.fill == bar_color,
+            _ => false,
+        });
+        assert!(bar, "no 4 px bar at the left of {frame:?}");
+    }
+
+    #[test]
+    fn preview_draws_admonition_body_inside() {
+        let (h, _, _) = shown("!!! note\n    - one\n\n    ```sh\n    df -h\n    ```\n\nAfter.\n", 700.0);
+        let tint = crate::ui::theme::admonition("note", h.ctx.global_style().visuals.dark_mode).1;
+        let one = label_rect(&h, "one");
+        let frame = boxes_around(&h, one).into_iter().find(|(_, fill, _)| *fill == tint).expect("no note box").0;
+        assert!(frame.contains_rect(label_rect(&h, "df -h")), "code outside the box");
+        assert!(label_rect(&h, "After.").top() >= frame.bottom(), "text after the box is inside it");
     }
 }

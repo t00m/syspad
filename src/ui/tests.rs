@@ -6955,3 +6955,15 @@ fn table_dialog_refuses_bad_size() {
         type_text(&mut h, "2");
     }
 }
+
+#[test]
+fn task_inside_admonition_toggles() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().session.text = "!!! note\n    - [ ] check backups\n".into();
+    h.state_mut().preview = true;
+    h.run();
+    h.get_by_role(Role::CheckBox).click();
+    h.run();
+    assert_eq!(h.state().session.text, "!!! note\n    - [x] check backups\n");
+}

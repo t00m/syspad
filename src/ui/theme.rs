@@ -79,7 +79,6 @@ pub(super) fn unsaved(_dark: bool) -> (Color32, Color32) {
 
 /// Bar, background and title colours of an admonition box of this type.
 /// The light colours are those of the KB4IT techdoc theme; other types get its grey base box.
-#[cfg_attr(not(test), expect(dead_code, reason = "the preview draws admonitions from task T-10 of spec 026"))]
 pub(super) fn admonition(kind: &str, dark: bool) -> (Color32, Color32, Color32) {
     let rgb = |v: u32| Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
     let (bar, bg, title) = match kind {
@@ -100,7 +99,6 @@ pub(super) fn admonition(kind: &str, dark: bool) -> (Color32, Color32, Color32) 
 }
 
 /// The colour `t` of the way from `a` to `b`.
-#[cfg_attr(not(test), expect(dead_code, reason = "used by admonition"))]
 fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     let ch = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
     Color32::from_rgb(ch(a.r(), b.r()), ch(a.g(), b.g()), ch(a.b(), b.b()))
