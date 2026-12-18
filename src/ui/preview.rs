@@ -243,7 +243,7 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
                         ui.set_width(ui.available_width());
                         ui.vertical(|ui| {
                             if let Some(title) = title {
-                                ui.label(egui::RichText::new(title.to_uppercase()).strong().color(title_color));
+                                ui.label(bold(egui::RichText::new(title.to_uppercase()), has_bold(ui), false).color(title_color));
                             }
                             let mut nested = Draw { theme: d.theme, body, text: d.text, mark: None, marked: None, target: None, toggled: None };
                             blocks_ui(ui, inner, &mut nested);
@@ -317,8 +317,20 @@ fn inline(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>) {
     ui.horizontal_wrapped(|ui| spans_ui(ui, spans, size));
 }
 
+/// True when syspad's bold families are loaded; egui panics on a family it does not have.
+fn has_bold(ui: &egui::Ui) -> bool {
+    ui.ctx().fonts(|f| f.families().contains(&crate::fonts::bold_family(false)))
+}
+
+/// Strong text: the strong colour, and the bold face when it is loaded.
+fn bold(t: egui::RichText, loaded: bool, mono: bool) -> egui::RichText {
+    let t = t.strong();
+    if loaded { t.family(crate::fonts::bold_family(mono)) } else { t }
+}
+
 fn spans_ui(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>) {
     ui.spacing_mut().item_spacing.x = 0.0;
+    let loaded = has_bold(ui);
     for span in spans {
         if span.text == "\n" {
             ui.end_row();
@@ -326,10 +338,10 @@ fn spans_ui(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>) {
         }
         let mut t = egui::RichText::new(&span.text);
         if let Some(size) = size {
-            t = t.size(size).strong();
+            t = t.size(size);
         }
-        if span.strong {
-            t = t.strong();
+        if size.is_some() || span.strong {
+            t = bold(t, loaded, span.code);
         }
         if span.italic {
             t = t.italics();
@@ -585,5 +597,47 @@ mod tests {
         let frame = boxes_around(&h, one).into_iter().find(|(_, fill, _)| *fill == tint).expect("no note box").0;
         assert!(frame.contains_rect(label_rect(&h, "df -h")), "code outside the box");
         assert!(label_rect(&h, "After.").top() >= frame.bottom(), "text after the box is inside it");
+    }
+
+    /// Like `shown`, with syspad's fonts loaded, as in the window.
+    fn shown_with_fonts(text: &str) -> egui_kittest::Harness<'static> {
+        let text = text.to_string();
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(700.0, 900.0)).build_ui(move |ui| {
+            if ui.ctx().fonts(|f| f.families().contains(&crate::fonts::editor_family(false))) {
+                crate::fonts::editor_style(ui.style_mut(), 14.0);
+            }
+            super::show(ui, &text, 1, None, None);
+        });
+        h.ctx.set_fonts(crate::fonts::definitions(None, None));
+        h.run();
+        h
+    }
+
+    /// Font family of the drawn text that is exactly `text`.
+    fn family_of(h: &egui_kittest::Harness<'_>, text: &str) -> egui::FontFamily {
+        h.output()
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.text() == text => Some(t.galley.job.sections[0].format.font_id.family.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no text {text:?}"))
+    }
+
+    #[test]
+    fn strong_text_uses_the_bold_face() {
+        let h = shown_with_fonts("Some **bold** and plain.\n");
+        assert_eq!(family_of(&h, "bold"), crate::fonts::bold_family(false));
+        assert_eq!(family_of(&h, " and plain."), crate::fonts::editor_family(false));
+    }
+
+    #[test]
+    fn headings_and_headers_are_bold() {
+        let h = shown_with_fonts("# Title\n\n| Host | Disk |\n|---|---|\n| db01 | 80% |\n\n!!! note\n    Body.\n");
+        for text in ["Title", "Host", "Disk", "NOTE"] {
+            assert_eq!(family_of(&h, text), crate::fonts::bold_family(false), "{text}");
+        }
+        assert_eq!(family_of(&h, "db01"), crate::fonts::editor_family(false));
     }
 }
