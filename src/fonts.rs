@@ -268,5 +268,7 @@ mod tests {
             assert!(dir.join(file).is_file(), "{file} is missing");
         }
         assert!(usable(UBUNTU_BOLD, 0) && usable(HACK_BOLD, 0));
+        let readme = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md")).unwrap();
+        assert!(readme.contains("Ubuntu Bold") && readme.contains("Hack Bold"), "README names the bundled fonts");
     }
 }

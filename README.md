@@ -452,7 +452,7 @@ Each button shows an icon and its name; hover it to see its shortcut. In a windo
 - **Run** runs a command and inserts its output (Ctrl+R). See [Run a command](#run-a-command).
 - **Metadata** opens the Note's metadata editor at the right of the note (Ctrl+M); in the preview, the metadata shows there to read. See [Note's metadata](#notes-metadata).
 - **Outline** shows or hides the list of headings at the right of the note. Click a heading to go to it, in the editor or the preview. Drag the panel edge to make it wider, or to close it.
-- **Aa** opens a menu with **A-** and **A+** for the text size, the theme, and a list of all fonts installed on your computer for the editor and preview. **Theme** is **System** (light or dark, as your system), **Light** or **Dark**. Both themes use high-contrast text, near black or near white, on soft grey panels, with blue for selections and links. **Default font** goes back to the built-in fonts.
+- **Aa** opens a menu with **A-** and **A+** for the text size, the theme, and a list of all fonts installed on your computer for the editor and preview. **Theme** is **System** (light or dark, as your system), **Light** or **Dark**. Both themes use high-contrast text, near black or near white, on soft grey panels, with blue for selections and links. **Default font** goes back to the built-in fonts. Bold text and headings use a real bold face, in the editor and the preview: the bold of the chosen font if it has one, else the bold fonts built into syspad.
 
 Copy and Paste are in the editor's right-click menu, on Ctrl+C and Ctrl+V, and in the command palette. **Copy** with nothing selected copies the whole note; in the preview, the palette's **Copy** copies the whole note as Markdown.
 
@@ -645,3 +645,8 @@ Pushing a tag such as `v0.1.0` runs `.github/workflows/release.yml`. It tests an
 ## License
 
 GPL-3.0. See `LICENSE`.
+
+syspad includes two bold fonts in `assets/fonts/`:
+
+- Ubuntu Bold, by Canonical, under the Ubuntu Font Licence 1.0 (`UFL.txt`).
+- Hack Bold, by Source Foundry, under the MIT license and the Bitstream Vera license (`Hack-LICENSE.md`).

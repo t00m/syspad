@@ -357,7 +357,7 @@ syspad has a light and a dark theme, both with high-contrast text: near black on
 
 **This computer** is the look of the window, the same for every notes folder. It is kept in `syspad.conf`, next to the program or in your user config folder (`~/.config/syspad` on Linux, `%APPDATA%\syspad` on Windows):
 
-- **Text size** and **Font** of the editor and the preview. The **Aa** button changes them too.
+- **Text size** and **Font** of the editor and the preview. The **Aa** button changes them too. Bold text and headings use the bold face of the font. A font with no bold face uses the bold fonts built into syspad.
 - **Theme**: **System**, **Light** or **Dark**. The **Aa** button changes it too.
 - **TOC**: the list of headings at the right of the note, shown by **Outline** in the top bar.
 - **Line numbers**: numbers at the left of the editor. **Aa > Line numbers** changes it too.
