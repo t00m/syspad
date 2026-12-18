@@ -77,6 +77,35 @@ pub(super) fn unsaved(_dark: bool) -> (Color32, Color32) {
     (Color32::from_rgb(0xd3, 0x2f, 0x2f), Color32::from_rgb(0xc6, 0x28, 0x28))
 }
 
+/// Bar, background and title colours of an admonition box of this type.
+/// The light colours are those of the KB4IT techdoc theme; other types get its grey base box.
+#[cfg_attr(not(test), expect(dead_code, reason = "the preview draws admonitions from task T-10 of spec 026"))]
+pub(super) fn admonition(kind: &str, dark: bool) -> (Color32, Color32, Color32) {
+    let rgb = |v: u32| Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
+    let (bar, bg, title) = match kind {
+        "note" => (0x5bc0de, 0xf0f8ff, Some(0x31708f)),
+        "tip" => (0x5cb85c, 0xf0fff0, Some(0x3c763d)),
+        "warning" => (0xf0ad4e, 0xfffdf0, Some(0x8a6d3b)),
+        "important" | "caution" => (0xd9534f, 0xfff5f5, Some(0xa94442)),
+        _ => (0xaaaaaa, 0xf8f8f8, None),
+    };
+    let bar = rgb(bar);
+    if !dark {
+        return (bar, rgb(bg), title.map_or(LIGHT.text, rgb));
+    }
+    // Dark: a faint tint of the bar over the panel, and a light version of the bar for the title.
+    let bg = mix(DARK.panel, bar, 0.15);
+    let title = if title.is_some() { mix(bar, Color32::WHITE, 0.35) } else { DARK.text };
+    (bar, bg, title)
+}
+
+/// The colour `t` of the way from `a` to `b`.
+#[cfg_attr(not(test), expect(dead_code, reason = "used by admonition"))]
+fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    let ch = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgb(ch(a.r(), b.r()), ch(a.g(), b.g()), ch(a.b(), b.b()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,6 +179,45 @@ mod tests {
             assert_ne!(fill, hover, "hover shows no change, dark {dark}");
             let panel = visuals(dark).panel_fill;
             assert!(contrast(fill, panel) >= 3.0, "red on the panel, dark {dark}: {}", contrast(fill, panel));
+        }
+    }
+
+    const KINDS: [&str; 13] = ["note", "info", "tip", "success", "question", "warning", "failure", "danger", "bug", "example", "quote", "important", "caution"];
+
+    #[test]
+    fn admonition_colours_read() {
+        for dark in [false, true] {
+            for kind in KINDS {
+                let (_, bg, title) = admonition(kind, dark);
+                assert!(contrast(title, bg) >= 4.5, "{kind}, dark {dark}: {}", contrast(title, bg));
+                // Body text is drawn in the normal text colour on the same tint.
+                let text = visuals(dark).widgets.noninteractive.fg_stroke.color;
+                assert!(contrast(text, bg) >= 4.5, "{kind} body, dark {dark}: {}", contrast(text, bg));
+            }
+        }
+    }
+
+    #[test]
+    fn admonition_colours_match_techdoc() {
+        for (kind, bar, bg, title) in [
+            ("note", 0x5bc0de, 0xf0f8ff, 0x31708f),
+            ("tip", 0x5cb85c, 0xf0fff0, 0x3c763d),
+            ("warning", 0xf0ad4e, 0xfffdf0, 0x8a6d3b),
+            ("important", 0xd9534f, 0xfff5f5, 0xa94442),
+            ("caution", 0xd9534f, 0xfff5f5, 0xa94442),
+        ] {
+            assert_eq!(admonition(kind, false), (hex(bar), hex(bg), hex(title)), "{kind}");
+            // The dark theme keeps the bar.
+            assert_eq!(admonition(kind, true).0, hex(bar), "{kind} dark");
+        }
+    }
+
+    #[test]
+    fn other_admonitions_use_the_base_box() {
+        for kind in ["bug", "custom", "info", "danger"] {
+            let (bar, bg, title) = admonition(kind, false);
+            assert_eq!((bar, bg), (hex(0xaaaaaa), hex(0xf8f8f8)), "{kind}");
+            assert_eq!(title, visuals(false).widgets.noninteractive.fg_stroke.color, "{kind}");
         }
     }
 }
