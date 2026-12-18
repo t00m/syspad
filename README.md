@@ -266,6 +266,8 @@ A template is a `.md` file in the `resources/templates` folder inside the notes 
 In the **Templates** view:
 
 - Click a template to start a new note with its text. Templates never change an existing note.
+
+A new note always asks first. The blue ➕, Ctrl+N and **New note** in the command palette open **Choose a template**, with **Free style** (an empty note) at the top and the templates below it. Click one, or move with the Up and Down keys and press Enter. Esc or **Cancel** starts nothing. A notes folder without templates starts an empty note at once.
 - **New template** creates one. ✏ edits its name and text. 🗑 moves it to `.trash`.
 - Files you copy into `resources/templates` show up after F5.
 

@@ -50,7 +50,7 @@ Drafts are plain text and keep secrets as they are typed.
 Each note you open gets its own tab above the editor.
 
 - A note opens only once: clicking its row again goes to its tab.
-- The blue ➕ left of the tabs and Ctrl+N start a new note.
+- The blue ➕ left of the tabs and Ctrl+N start a new note. First they ask for a template: see [Templates](#templates).
 - Close a tab with its ×, a middle click or Ctrl+W.
 - Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous tab.
 - A note you open shows in the preview, unless it has nothing after its metadata. New notes, notes from a template and duplicates open in the editor.
@@ -186,6 +186,7 @@ The list follows the notes folder: a note another program adds, renames or remov
 
 A template is the text a new note can start with. Templates are `.md` files in the `resources/templates` folder of the notes folder.
 
+- A new note from the blue ➕, Ctrl+N or the command palette opens **Choose a template**. **Free style**, at the top and selected, is an empty note; below it are the templates. Click one, or use Up, Down and Enter. Esc or **Cancel** starts nothing. With no templates, the note starts empty at once.
 - In **Templates**, click a template to start a new note with its text.
 - **New template** creates one, ✏ edits it, 🗑 moves it to the trash.
 

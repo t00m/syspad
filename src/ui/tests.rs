@@ -7165,3 +7165,11 @@ fn gone_template_shows_an_error() {
     assert!(status.starts_with("Can't open template Check: "), "{status}");
     assert_eq!(h.state().session.text, "ALPHA");
 }
+
+#[test]
+fn help_describes_the_template_chooser() {
+    let help = super::help::HELP;
+    for text in ["**Choose a template**", "**Free style**", "With no templates"] {
+        assert!(help.contains(text), "the help does not say {text:?}");
+    }
+}
