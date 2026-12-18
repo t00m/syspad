@@ -6775,3 +6775,16 @@ fn search_opens_every_level() {
     h.get_by_label(&group_label("15 Tue", 1, false));
     h.get_by_label(&group_label("17 Thu", 2, true));
 }
+
+#[test]
+fn menu_sits_left_of_the_repository_picker() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (h, _, _) = harness_repos(tmp.path());
+    let menu = h.get_by_label("Menu").rect();
+    let repo = h.get_by_role_and_label(Role::ComboBox, "Repository").rect();
+    let view = h.get_by_role_and_label(Role::ComboBox, "View").rect();
+    assert!(menu.right() <= repo.left(), "{menu:?} {repo:?}");
+    assert!((menu.center().y - repo.center().y).abs() < 2.0, "{menu:?} {repo:?}");
+    assert!(view.top() >= repo.bottom(), "{view:?} {repo:?}");
+    assert!((view.left() - menu.left()).abs() < 1.0, "{view:?} {menu:?}");
+}

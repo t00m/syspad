@@ -229,50 +229,30 @@ const PROJECT_WIDTH: f32 = 76.0;
 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
+    // With several repositories the menu shares their row and the view dropdown gets its own.
     if app.folders.is_some() {
-        repo_picker(app, ui);
-    }
-    // The menu, then the view dropdown in the rest of the row.
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        ui.spacing_mut().button_padding.x = 4.0;
-        let menu = egui::containers::menu::MenuButton::new(icon_text(ui, egui_phosphor::regular::LIST, ""));
-        let (menu, _) = menu.ui(ui, |ui| {
-            for (label, kind) in
-                [("Back up…", files::Kind::Backup), ("Restore…", files::Kind::Restore), ("Notes folder…", files::Kind::Folder)]
-            {
-                if ui.button(label).clicked() {
-                    app.open_files(kind);
-                    ui.close();
-                }
-            }
-            if ui.button("Import files…").clicked() {
-                app.pick_import(String::new(), &ctx);
-                ui.close();
-            }
-            super::import::file_types_item(app, ui);
-            super::sync::menu_item(app, ui);
-            ui.separator();
-            if ui.button("Settings…").on_hover_text("The look of syspad on this computer, and git sync of this notes folder").clicked() {
-                app.show_settings = true;
-                ui.close();
-            }
-            ui.separator();
-            if ui.button("Help…").on_hover_text("How to work with syspad (F1)").clicked() {
-                app.help.open = true;
-                ui.close();
-            }
-            if ui.button("About syspad…").clicked() {
-                app.show_about = true;
-                ui.close();
-            }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            menu(app, ui);
+            repo_picker(app, ui);
         });
-        menu.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Menu"));
-        menu.on_hover_text("Backup, restore, notes folder, import, git sync, settings and help");
-        if let Some(tab) = view_picker(ui, app.sidebar.tab) {
+        let picked = ui.scope(|ui| {
+            ui.spacing_mut().button_padding.x = 4.0;
+            view_picker(ui, app.sidebar.tab)
+        });
+        if let Some(tab) = picked.inner {
             show_view(app, tab);
         }
-    });
+    } else {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            menu(app, ui);
+            ui.spacing_mut().button_padding.x = 4.0;
+            if let Some(tab) = view_picker(ui, app.sidebar.tab) {
+                show_view(app, tab);
+            }
+        });
+    }
     ui.separator();
     if matches!(app.sidebar.tab, Tab::Templates | Tab::Attachments | Tab::Images) {
         app.sidebar.selection.paths.clear();
@@ -312,6 +292,47 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         Some(RowAction::Export(meta)) => app.open_export(vec![meta.path]),
         None => {}
     }
+}
+
+/// The ☰ menu: files, import, git sync, settings and help.
+fn menu(app: &mut SyspadApp, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
+    ui.scope(|ui| {
+        ui.spacing_mut().button_padding.x = 4.0;
+        let menu = egui::containers::menu::MenuButton::new(icon_text(ui, egui_phosphor::regular::LIST, ""));
+        let (menu, _) = menu.ui(ui, |ui| {
+            for (label, kind) in
+                [("Back up…", files::Kind::Backup), ("Restore…", files::Kind::Restore), ("Notes folder…", files::Kind::Folder)]
+            {
+                if ui.button(label).clicked() {
+                    app.open_files(kind);
+                    ui.close();
+                }
+            }
+            if ui.button("Import files…").clicked() {
+                app.pick_import(String::new(), &ctx);
+                ui.close();
+            }
+            super::import::file_types_item(app, ui);
+            super::sync::menu_item(app, ui);
+            ui.separator();
+            if ui.button("Settings…").on_hover_text("The look of syspad on this computer, and git sync of this notes folder").clicked() {
+                app.show_settings = true;
+                ui.close();
+            }
+            ui.separator();
+            if ui.button("Help…").on_hover_text("How to work with syspad (F1)").clicked() {
+                app.help.open = true;
+                ui.close();
+            }
+            if ui.button("About syspad…").clicked() {
+                app.show_about = true;
+                ui.close();
+            }
+        });
+        menu.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Menu"));
+        menu.on_hover_text("Backup, restore, notes folder, import, git sync, settings and help");
+    });
 }
 
 /// Actions for the selected notes. It sits below the list, so rows don't move when it shows up.
