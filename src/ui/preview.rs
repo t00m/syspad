@@ -259,7 +259,8 @@ fn heading_size(level: u8, body: f32) -> f32 {
         1 => 2.0,
         2 => 1.6,
         3 => 1.3,
-        _ => 1.15,
+        4 => 1.15,
+        _ => 1.05,
     }
 }
 
@@ -388,9 +389,11 @@ mod tests {
         for pair in rects[1..].windows(2) {
             assert!(pair[0].height() > pair[1].height(), "{:?} is not taller than {:?}", pair[0], pair[1]);
         }
-        for (level, want) in [(1, 20.0), (2, 16.0), (3, 13.0), (4, 11.5), (5, 11.5)] {
+        for (level, want) in [(1, 20.0), (2, 16.0), (3, 13.0), (4, 11.5), (5, 10.5)] {
             assert_eq!(super::heading_size(level, 10.0), want, "H{level}");
         }
+        // H5 is smaller than H4 and larger than body text; rows of 20 px hide this in the label sizes.
+        assert!(super::heading_size(5, 10.0) < super::heading_size(4, 10.0) && super::heading_size(5, 10.0) > 10.0);
         for pair in rects.windows(2) {
             assert!(pair[1].top() - pair[0].bottom() >= body, "only {} above a heading", pair[1].top() - pair[0].bottom());
         }
