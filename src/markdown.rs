@@ -33,6 +33,8 @@ pub enum Block {
     /// Rows of cells, the header row first. A cell holds its spans.
     Table(Vec<Vec<Vec<Span>>>),
     Rule,
+    /// A KB4IT `!!! kind "title"` box. No title for `""`. `depth` is that of the list item it sits in.
+    Admonition { kind: String, title: Option<String>, depth: usize, body: Vec<(Block, Range<usize>)> },
     /// YAML front matter as key and value pairs. A line that is not `key: value` has an empty key.
     Properties(Vec<(String, String)>),
 }
@@ -268,6 +270,146 @@ pub fn has_body(text: &str) -> bool {
 
 /// Blocks with the source range each one comes from.
 pub fn parse(markdown: &str) -> Vec<(Block, Range<usize>)> {
+    let found = admonitions(markdown);
+    if found.is_empty() {
+        return parse_plain(markdown);
+    }
+    // pulldown-cmark reads the note with each admonition blanked out, so byte offsets stay the same.
+    let mut masked = markdown.as_bytes().to_vec();
+    for a in &found {
+        for b in &mut masked[a.range.clone()] {
+            if *b != b'\n' {
+                *b = b' ';
+            }
+        }
+    }
+    let masked = String::from_utf8(masked).unwrap_or_default();
+    let mut out = parse_plain(&masked);
+    for a in found {
+        let at = out.iter().position(|(_, r)| r.start >= a.range.start).unwrap_or(out.len());
+        let block = Block::Admonition { kind: a.kind, title: a.title, depth: 0, body: parse(&a.body) };
+        out.insert(at, (block, a.range));
+    }
+    out
+}
+
+/// An admonition found in the source: its bytes, type, title and body with the indent removed.
+struct Found {
+    range: Range<usize>,
+    kind: String,
+    title: Option<String>,
+    body: String,
+}
+
+/// Width of the leading spaces and tabs of a line; a tab counts as four.
+fn indent_width(line: &str) -> usize {
+    line.chars().take_while(|c| *c == ' ' || *c == '\t').map(|c| if c == '\t' { 4 } else { 1 }).sum()
+}
+
+/// The line without its first `width` columns of indent.
+fn strip_indent(line: &str, width: usize) -> &str {
+    let mut cols = 0;
+    for (i, c) in line.char_indices() {
+        if cols >= width || (c != ' ' && c != '\t') {
+            return &line[i..];
+        }
+        cols += if c == '\t' { 4 } else { 1 };
+    }
+    ""
+}
+
+/// Type and title of a `!!! type "title"` line, as python-markdown reads it. None if it is not one.
+fn admonition_head(line: &str) -> Option<(String, Option<String>)> {
+    let rest = line.strip_prefix("!!!")?;
+    let rest = rest.strip_prefix(' ').unwrap_or(rest).trim_end();
+    let (words, title) = match rest.find('"') {
+        Some(q) => {
+            let quoted = &rest[q + 1..];
+            let close = quoted.find('"')?;
+            if !quoted[close + 1..].trim().is_empty() {
+                return None;
+            }
+            (&rest[..q], Some(quoted[..close].to_string()))
+        }
+        None => (rest, None),
+    };
+    let word = |w: &str| !w.is_empty() && w.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-');
+    let words: Vec<&str> = words.split(' ').filter(|w| !w.is_empty()).collect();
+    if words.is_empty() || !words.iter().all(|w| word(w)) || rest.starts_with(' ') {
+        return None;
+    }
+    let kind = words[0].to_lowercase();
+    let title = match title {
+        Some(t) if t.is_empty() => None,
+        Some(t) => Some(t),
+        None => {
+            let mut c = kind.chars();
+            c.next().map(|f| f.to_uppercase().chain(c).collect())
+        }
+    };
+    Some((kind, title))
+}
+
+/// The admonitions of a text at the top level, outside fenced code.
+fn admonitions(text: &str) -> Vec<Found> {
+    let mut lines = Vec::new();
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        lines.push((at, line.trim_end_matches(['\n', '\r'])));
+        at += line.len();
+    }
+    let mut found = Vec::new();
+    let mut fence: Option<(char, usize)> = None;
+    let mut i = 0;
+    while i < lines.len() {
+        let (start, line) = lines[i];
+        i += 1;
+        let width = indent_width(line);
+        let rest = line.trim_start_matches([' ', '\t']);
+        let run = |c: char| rest.chars().take_while(|&x| x == c).count();
+        if width <= 3 {
+            match fence {
+                Some((c, n)) if run(c) >= n && rest.trim_start_matches(c).trim().is_empty() => {
+                    fence = None;
+                    continue;
+                }
+                Some(_) => continue,
+                None if run('`') >= 3 => {
+                    fence = Some(('`', run('`')));
+                    continue;
+                }
+                None if run('~') >= 3 => {
+                    fence = Some(('~', run('~')));
+                    continue;
+                }
+                None => {}
+            }
+        } else if fence.is_some() {
+            continue;
+        }
+        if width > 3 {
+            continue;
+        }
+        let Some((kind, title)) = admonition_head(rest) else { continue };
+        // The body: following lines that are blank or indented four more, without trailing blank lines.
+        let mut last = i;
+        let mut j = i;
+        while j < lines.len() && (lines[j].1.trim().is_empty() || indent_width(lines[j].1) >= width + 4) {
+            if !lines[j].1.trim().is_empty() {
+                last = j + 1;
+            }
+            j += 1;
+        }
+        let body: Vec<&str> = lines[i..last].iter().map(|(_, l)| strip_indent(l, width + 4)).collect();
+        let end = if last > i { lines[last - 1].0 + lines[last - 1].1.len() } else { start + line.len() };
+        found.push(Found { range: start..end, kind, title, body: body.join("\n") });
+        i = last;
+    }
+    found
+}
+
+/// Blocks of Markdown with no admonitions, with the source range each one comes from.
+fn parse_plain(markdown: &str) -> Vec<(Block, Range<usize>)> {
     let mut b = Builder::default();
     let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
     for (event, range) in Parser::new_ext(markdown, options).into_offset_iter() {
@@ -407,6 +549,10 @@ fn shown(block: &Block) -> String {
             rows.iter().map(row).collect::<Vec<_>>().join("\n")
         }
         Block::Rule => String::new(),
+        Block::Admonition { title, body, .. } => {
+            let inner = body.iter().map(|(b, _)| shown(b)).collect::<Vec<_>>().join("\n");
+            format!("{}\n{inner}", title.clone().unwrap_or_default())
+        }
         Block::Properties(pairs) => pairs.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join("\n"),
     }
 }
@@ -447,7 +593,7 @@ pub fn copy_source(markdown: &str, copied: &str) -> String {
                 let links = rows.iter().flatten().any(|c| has_link(c));
                 markdown[range.clone()].contains(wanted) && !links
             }
-            Block::Rule => false,
+            Block::Rule | Block::Admonition { .. } => false,
         };
         if keep {
             return copied.to_string();
@@ -647,6 +793,7 @@ mod tests {
                 Block::Quote(_) => format!("Q {}", shown(b)),
                 Block::Table(_) => format!("T {}", shown(b)),
                 Block::Rule => "R".into(),
+                Block::Admonition { kind, .. } => format!("A {kind}"),
                 Block::Properties(_) => format!("M {}", shown(b)),
             })
             .collect()
@@ -777,5 +924,66 @@ mod tests {
             other => panic!("{other:?}"),
         };
         assert_eq!(spans[1], Span { text: "old".into(), strike: true, ..Span::default() });
+    }
+
+    /// Type, title and body blocks of the admonition at `i`, or a panic.
+    fn adm(blocks: &[Block], i: usize) -> (String, Option<String>, Vec<Block>) {
+        match &blocks[i] {
+            Block::Admonition { kind, title, body, .. } => (kind.clone(), title.clone(), body.iter().map(|(b, _)| b.clone()).collect()),
+            other => panic!("not an admonition: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn admonition_with_default_title() {
+        let b = blocks("!!! note\n    Body.\n");
+        assert_eq!(b.len(), 1);
+        assert_eq!(adm(&b, 0), ("note".into(), Some("Note".into()), vec![Block::Paragraph(vec![plain("Body.")])]));
+    }
+
+    #[test]
+    fn admonition_body_after_blank_line() {
+        let b = blocks("!!! tip\n\n    Body.\n");
+        assert_eq!(adm(&b, 0).2, vec![Block::Paragraph(vec![plain("Body.")])]);
+    }
+
+    #[test]
+    fn admonition_ends_at_unindented_line() {
+        let b = blocks("Before.\n\n!!! note\n    Body.\n\nAfter.\n");
+        assert_eq!(b.len(), 3, "{b:?}");
+        assert_eq!(b[0], Block::Paragraph(vec![plain("Before.")]));
+        assert_eq!(adm(&b, 1).2, vec![Block::Paragraph(vec![plain("Body.")])]);
+        assert_eq!(b[2], Block::Paragraph(vec![plain("After.")]));
+        // The block covers its own lines only.
+        let parsed = parse("Before.\n\n!!! note\n    Body.\n\nAfter.\n");
+        assert_eq!(parsed[1].1, 9..27);
+    }
+
+    #[test]
+    fn admonition_custom_title() {
+        assert_eq!(adm(&blocks("!!! danger \"Do not run on prod\"\n    x\n"), 0).1, Some("Do not run on prod".into()));
+    }
+
+    #[test]
+    fn admonition_empty_title() {
+        assert_eq!(adm(&blocks("!!! note \"\"\n    x\n"), 0).1, None);
+    }
+
+    #[test]
+    fn admonition_ignores_extra_classes() {
+        let (kind, title, _) = adm(&blocks("!!! danger highlight \"Careful\"\n    x\n"), 0);
+        assert_eq!((kind.as_str(), title.as_deref()), ("danger", Some("Careful")));
+    }
+
+    #[test]
+    fn bare_bangs_stay_text() {
+        assert_eq!(blocks("!!!\n"), vec![Block::Paragraph(vec![plain("!!!")])]);
+        assert_eq!(blocks("!!! \"Title\"\n"), vec![Block::Paragraph(vec![plain("!!! \"Title\"")])]);
+    }
+
+    #[test]
+    fn admonition_lines_in_code_stay_code() {
+        let b = blocks("```\n!!! note\n    x\n```\n");
+        assert!(matches!(&b[0], Block::Code { text, .. } if text == "!!! note\n    x"), "{b:?}");
     }
 }

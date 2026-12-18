@@ -202,6 +202,10 @@ pub(super) fn show(
                     Block::Rule => {
                         ui.separator();
                     }
+                    // Drawn as a box from task T-10 of spec 026; until then its title only.
+                    Block::Admonition { title, .. } => {
+                        ui.strong(title.unwrap_or_default());
+                    }
                     // The front matter shows in the metadata pane, not in the note.
                     Block::Properties(_) => continue,
                 }
