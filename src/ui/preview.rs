@@ -124,112 +124,138 @@ pub(super) fn show(
         ui.scope_builder(egui::UiBuilder::new().max_rect(column), |ui| {
             ui.set_width(width);
             let blocks = parse(text);
-            let marked = mark.and_then(|(byte, _)| block_at(&blocks, byte));
-            let target = goto.and_then(|byte| block_at(&blocks, byte));
-            // Items of one list sit close; the gap of a block comes after the list.
-            let item = |b: Option<&(Block, std::ops::Range<usize>)>| matches!(b, Some((Block::Item { .. }, _)));
-            let in_list: Vec<bool> = (0..blocks.len()).map(|i| item(blocks.get(i)) && item(blocks.get(i + 1))).collect();
-            for (i, (block, range)) in blocks.into_iter().enumerate() {
-                let top = ui.cursor().top();
-                match block {
-                    Block::Heading(level, spans) => {
-                        if i > 0 {
-                            ui.add_space((1.0 - GAP) * body);
-                        }
-                        inline(ui, &spans, Some(heading_size(level, body)));
-                        if level <= 2 {
-                            let y = ui.min_rect().bottom() + 2.0;
-                            ui.painter().hline(ui.max_rect().x_range(), y, ui.visuals().widgets.noninteractive.bg_stroke);
-                            ui.add_space(4.0);
-                        }
-                    }
-                    Block::Paragraph(spans) => inline(ui, &spans, None),
-                    Block::Item { depth, marker, task, spans } => {
-                        // The marker sits right-aligned in a gutter, so the text of every item starts at one x,
-                        // and wrapped lines go back to that x, not under the marker.
-                        let gutter = LIST_GUTTER * body;
-                        ui.horizontal_top(|ui| {
-                            ui.add_space(gutter * depth as f32);
-                            let size = egui::vec2(gutter, ui.spacing().interact_size.y);
-                            ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.set_min_size(size);
-                                // Later text of an item has no marker and lines up with its first line.
-                                if let Some(task) = task {
-                                    let mut done = task.done;
-                                    let tip = if done { "Mark as not done" } else { "Mark as done" };
-                                    let check = egui::Checkbox::without_text(&mut done);
-                                    if ui.add(check).on_hover_text(tip).clicked() {
-                                        toggled = Some(task.at);
-                                    }
-                                } else if !marker.is_empty() {
-                                    ui.label(marker);
-                                }
-                            });
-                            ui.vertical(|ui| inline(ui, &spans, None));
-                        });
-                    }
-                    Block::Quote(spans) => {
-                        // A bar on the left, then the text 12 px right of it.
-                        let shown = ui.horizontal(|ui| {
-                            ui.add_space(QUOTE_INDENT);
-                            ui.vertical(|ui| inline(ui, &spans, None));
-                        });
-                        let r = shown.response.rect;
-                        let bar = egui::Rect::from_min_size(r.min, egui::vec2(3.0, r.height()));
-                        ui.painter().rect_filled(bar, 1.0, ui.visuals().weak_text_color());
-                    }
-                    Block::Code { lang, text } => {
-                        let frame = egui::Frame::new()
-                            .fill(ui.visuals().faint_bg_color)
-                            .corner_radius(6.0)
-                            .inner_margin(8.0)
-                            .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                code_view_ui(ui, &theme, &text, &lang);
-                            });
-                        // A small button in the top right corner copies the code as it is, ready to paste in a shell.
-                        let corner = frame.response.rect.right_top() + egui::vec2(-4.0, 4.0);
-                        let button = egui::Button::new(egui::RichText::new("Copy").small()).small();
-                        let size = egui::vec2(48.0, body);
-                        let at = egui::Rect::from_min_size(corner - egui::vec2(size.x, 0.0), size);
-                        let copy = crate::markdown::code_to_copy(&lang, &text);
-                        let tip = if copy == text { "Copy this code block" } else { "Copy the commands, without prompts and output" };
-                        if ui.place(at, button).on_hover_text(tip).clicked() {
-                            ui.ctx().copy_text(copy);
-                        }
-                    }
-                    Block::Table(rows) => table(ui, &rows, i),
-                    Block::Rule => {
-                        ui.separator();
-                    }
-                    // Drawn as a box from task T-10 of spec 026; until then its title only.
-                    Block::Admonition { title, .. } => {
-                        ui.strong(title.unwrap_or_default());
-                    }
-                    // The front matter shows in the metadata pane, not in the note.
-                    Block::Properties(_) => continue,
-                }
-                if target == Some(i) {
-                    let rect = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.min_rect().bottom());
-                    ui.scroll_to_rect(rect, Some(egui::Align::Min));
-                }
-                if marked == Some(i) {
-                    let rect = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.min_rect().bottom());
-                    ui.painter().rect_filled(rect, 2.0, super::find::mark_color(ui, false));
-                    if let Some((byte, true)) = mark {
-                        // Long blocks, such as logs, need the line too. Wrapped lines make it approximate.
-                        let before = text[range.start.min(byte)..byte].matches('\n').count() as f32;
-                        let lines = text[range].trim_end().matches('\n').count() as f32 + 1.0;
-                        let y = egui::lerp(rect.y_range(), (before + 0.5) / lines);
-                        let line = egui::Rect::from_x_y_ranges(rect.x_range(), y..=y);
-                        ui.scroll_to_rect(line.expand2(egui::vec2(0.0, body / 2.0)), Some(egui::Align::Center));
-                    }
-                }
-                ui.add_space(if in_list[i] { ITEM_GAP } else { GAP } * body);
-            }
+            let mut d = Draw {
+                theme: &theme,
+                body,
+                text,
+                mark,
+                marked: mark.and_then(|(byte, _)| block_at(&blocks, byte)),
+                target: goto.and_then(|byte| block_at(&blocks, byte)),
+                toggled: None,
+            };
+            blocks_ui(ui, blocks, &mut d);
+            toggled = d.toggled;
         });
     });
     (area.inner_rect, toggled)
+}
+
+/// What drawing the blocks needs and gives back: the note, the find mark, the goto target and a ticked box.
+struct Draw<'a> {
+    theme: &'a CodeTheme,
+    body: f32,
+    text: &'a str,
+    mark: Option<(usize, bool)>,
+    /// Index of the block to tint and of the one to scroll to, among the blocks drawn.
+    marked: Option<usize>,
+    target: Option<usize>,
+    toggled: Option<usize>,
+}
+
+/// Draws blocks one under the other, with the gaps between them.
+fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d: &mut Draw<'_>) {
+    let body = d.body;
+    // Items of one list sit close; the gap of a block comes after the list.
+    let item = |b: Option<&(Block, std::ops::Range<usize>)>| matches!(b, Some((Block::Item { .. }, _)));
+    let in_list: Vec<bool> = (0..blocks.len()).map(|i| item(blocks.get(i)) && item(blocks.get(i + 1))).collect();
+    for (i, (block, range)) in blocks.into_iter().enumerate() {
+        let top = ui.cursor().top();
+        match block {
+            Block::Heading(level, spans) => {
+                if i > 0 {
+                    ui.add_space((1.0 - GAP) * body);
+                }
+                inline(ui, &spans, Some(heading_size(level, body)));
+                if level <= 2 {
+                    let y = ui.min_rect().bottom() + 2.0;
+                    ui.painter().hline(ui.max_rect().x_range(), y, ui.visuals().widgets.noninteractive.bg_stroke);
+                    ui.add_space(4.0);
+                }
+            }
+            Block::Paragraph(spans) => inline(ui, &spans, None),
+            Block::Item { depth, marker, task, spans } => {
+                // The marker sits right-aligned in a gutter, so the text of every item starts at one x,
+                // and wrapped lines go back to that x, not under the marker.
+                let gutter = LIST_GUTTER * body;
+                ui.horizontal_top(|ui| {
+                    ui.add_space(gutter * depth as f32);
+                    let size = egui::vec2(gutter, ui.spacing().interact_size.y);
+                    ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.set_min_size(size);
+                        // Later text of an item has no marker and lines up with its first line.
+                        if let Some(task) = task {
+                            let mut done = task.done;
+                            let tip = if done { "Mark as not done" } else { "Mark as done" };
+                            let check = egui::Checkbox::without_text(&mut done);
+                            if ui.add(check).on_hover_text(tip).clicked() {
+                                d.toggled = Some(task.at);
+                            }
+                        } else if !marker.is_empty() {
+                            ui.label(marker);
+                        }
+                    });
+                    ui.vertical(|ui| inline(ui, &spans, None));
+                });
+            }
+            Block::Quote(spans) => {
+                // A bar on the left, then the text 12 px right of it.
+                let shown = ui.horizontal(|ui| {
+                    ui.add_space(QUOTE_INDENT);
+                    ui.vertical(|ui| inline(ui, &spans, None));
+                });
+                let r = shown.response.rect;
+                let bar = egui::Rect::from_min_size(r.min, egui::vec2(3.0, r.height()));
+                ui.painter().rect_filled(bar, 1.0, ui.visuals().weak_text_color());
+            }
+            Block::Code { lang, text } => {
+                let frame = egui::Frame::new()
+                    .fill(ui.visuals().faint_bg_color)
+                    .corner_radius(6.0)
+                    .inner_margin(8.0)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        code_view_ui(ui, d.theme, &text, &lang);
+                    });
+                // A small button in the top right corner copies the code as it is, ready to paste in a shell.
+                let corner = frame.response.rect.right_top() + egui::vec2(-4.0, 4.0);
+                let button = egui::Button::new(egui::RichText::new("Copy").small()).small();
+                let size = egui::vec2(48.0, body);
+                let at = egui::Rect::from_min_size(corner - egui::vec2(size.x, 0.0), size);
+                let copy = crate::markdown::code_to_copy(&lang, &text);
+                let tip = if copy == text { "Copy this code block" } else { "Copy the commands, without prompts and output" };
+                if ui.place(at, button).on_hover_text(tip).clicked() {
+                    ui.ctx().copy_text(copy);
+                }
+            }
+            Block::Table(rows) => table(ui, &rows, i),
+            Block::Rule => {
+                ui.separator();
+            }
+            // Drawn as a box from task T-10 of spec 026; until then its title only.
+            Block::Admonition { title, .. } => {
+                ui.strong(title.unwrap_or_default());
+            }
+            // The front matter shows in the metadata pane, not in the note.
+            Block::Properties(_) => continue,
+        }
+        if d.target == Some(i) {
+            let rect = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.min_rect().bottom());
+            ui.scroll_to_rect(rect, Some(egui::Align::Min));
+        }
+        if d.marked == Some(i) {
+            let rect = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.min_rect().bottom());
+            ui.painter().rect_filled(rect, 2.0, super::find::mark_color(ui, false));
+            if let Some((byte, true)) = d.mark {
+                // Long blocks, such as logs, need the line too. Wrapped lines make it approximate.
+                let before = d.text[range.start.min(byte)..byte].matches('\n').count() as f32;
+                let lines = d.text[range].trim_end().matches('\n').count() as f32 + 1.0;
+                let y = egui::lerp(rect.y_range(), (before + 0.5) / lines);
+                let line = egui::Rect::from_x_y_ranges(rect.x_range(), y..=y);
+                ui.scroll_to_rect(line.expand2(egui::vec2(0.0, body / 2.0)), Some(egui::Align::Center));
+            }
+        }
+        ui.add_space(if in_list[i] { ITEM_GAP } else { GAP } * body);
+    }
 }
 
 /// A grid with a bold header row. A wide table scrolls sideways instead of squeezing the note.
