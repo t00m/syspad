@@ -602,7 +602,8 @@ fn shown(block: &Block) -> String {
         Block::Rule => String::new(),
         Block::Admonition { title, body, .. } => {
             let inner = body.iter().map(|(b, _)| shown(b)).collect::<Vec<_>>().join("\n");
-            format!("{}\n{inner}", title.clone().unwrap_or_default())
+            // The preview shows the title in upper case.
+            format!("{}\n{inner}", title.as_deref().unwrap_or_default().to_uppercase())
         }
         Block::Properties(pairs) => pairs.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join("\n"),
     }
@@ -644,7 +645,9 @@ pub fn copy_source(markdown: &str, copied: &str) -> String {
                 let links = rows.iter().flatten().any(|c| has_link(c));
                 markdown[range.clone()].contains(wanted) && !links
             }
-            Block::Rule | Block::Admonition { .. } => false,
+            // As in a table; a link anywhere in the box keeps its source.
+            Block::Admonition { .. } => markdown[range.clone()].contains(wanted) && !markdown[range.clone()].contains("]("),
+            Block::Rule => false,
         };
         if keep {
             return copied.to_string();
@@ -1070,5 +1073,15 @@ mod tests {
         let Block::Admonition { depth, body, .. } = &parsed[1].0 else { panic!("{parsed:?}") };
         assert_eq!(*depth, 1);
         assert_eq!(body[0].0, Block::Paragraph(vec![plain("Body.")]));
+    }
+
+    #[test]
+    fn copy_source_of_admonition() {
+        let md = "Before.\n\n!!! warning\n    Back up **first**.\n";
+        // The preview shows the title in upper case.
+        assert_eq!(copy_source(md, "Before.\nWARNING\nBack up first."), md.trim_end());
+        assert_eq!(copy_source(md, "WARNING\nBack up first."), "!!! warning\n    Back up **first**.");
+        // Plain words inside it stay as they are, as in a table.
+        assert_eq!(copy_source(md, "Back up"), "Back up");
     }
 }
