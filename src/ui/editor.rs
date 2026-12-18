@@ -76,7 +76,7 @@ impl egui::cache::ComputerMut<(&str, &Look), egui::text::LayoutJob> for Highligh
 type HighlightCache = egui::cache::FrameCache<egui::text::LayoutJob, Highlighter>;
 
 /// A top bar button: icon and word, or the icon alone when `compact`. `selected` makes it a toggle. Its name is the word.
-fn bar_button(ui: &mut egui::Ui, icon: &str, word: &str, selected: Option<bool>, compact: bool) -> egui::Response {
+pub(super) fn bar_button(ui: &mut egui::Ui, icon: &str, word: &str, selected: Option<bool>, compact: bool) -> egui::Response {
     let text = super::sidebar::icon_text(ui, icon, if compact { "" } else { word });
     let resp = match selected {
         Some(on) => ui.add(egui::Button::selectable(on, text)),
@@ -90,7 +90,7 @@ fn bar_button(ui: &mut egui::Ui, icon: &str, word: &str, selected: Option<bool>,
 }
 
 /// A separator as high as one button, so the toolbar keeps its height.
-fn bar_separator(ui: &mut egui::Ui) -> egui::Response {
+pub(super) fn bar_separator(ui: &mut egui::Ui) -> egui::Response {
     let height = ui.spacing().interact_size.y;
     ui.add_sized([2.0, height], egui::Separator::default().vertical().spacing(2.0))
 }
@@ -171,6 +171,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         });
     });
     ui.separator();
+    super::format::toolbar(app, ui);
     super::find::show(app, ui);
     super::metadata::show(app, ui);
     outline(app, ui);

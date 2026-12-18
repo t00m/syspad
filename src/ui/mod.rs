@@ -6,6 +6,7 @@ mod drafts;
 mod editor;
 mod files;
 mod find;
+mod format;
 mod help;
 mod import;
 mod metadata;

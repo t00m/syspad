@@ -6806,3 +6806,103 @@ fn new_note_button_is_blue() {
         assert_eq!(super::tabs::new_button_fill(&v), v.selection.bg_fill);
     }
 }
+
+const TOOLBAR: [&str; 14] = [
+    "Bold", "Italic", "Strikethrough", "Inline code", "Heading", "Bullet list", "Numbered list", "Task list", "Quote", "Code block",
+    "Table", "Link", "Horizontal rule", "Admonition",
+];
+
+#[test]
+fn toolbar_lists_its_buttons_in_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    let rects: Vec<_> = TOOLBAR.iter().map(|name| h.get_by_role_and_label(Role::Button, name).rect()).collect();
+    for (pair, names) in rects.windows(2).zip(TOOLBAR.windows(2)) {
+        assert!(pair[0].right() <= pair[1].left(), "{} not left of {}", names[0], names[1]);
+        assert!((pair[0].center().y - pair[1].center().y).abs() < 2.0, "{} and {} on two rows", names[0], names[1]);
+    }
+    // Below the top bar.
+    let save = h.get_by_role_and_label(Role::Button, "Save").rect();
+    assert!(rects[0].top() >= save.bottom(), "{:?} {save:?}", rects[0]);
+}
+
+#[test]
+fn toolbar_wraps_in_a_narrow_window() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let mut h = Harness::builder().with_size(eframe::egui::vec2(500.0, 700.0)).build_eframe(move |_| SyspadApp::new(dir));
+    h.run();
+    let width = h.ctx.content_rect().right();
+    let rects: Vec<_> = TOOLBAR.iter().map(|name| h.get_by_role_and_label(Role::Button, name).rect()).collect();
+    for (i, r) in rects.iter().enumerate() {
+        assert!(r.right() <= width + 0.5, "{} past the window: {r:?}", TOOLBAR[i]);
+        for (j, o) in rects.iter().enumerate().skip(i + 1) {
+            assert!(!r.shrink(0.5).intersects(o.shrink(0.5)), "{} overlaps {}", TOOLBAR[i], TOOLBAR[j]);
+        }
+    }
+}
+
+#[test]
+fn toolbar_hides_in_preview() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().preview = true;
+    h.run();
+    for name in TOOLBAR {
+        assert!(h.query_by_role_and_label(Role::Button, name).is_none(), "{name} shows in preview");
+    }
+}
+
+/// Opens a toolbar menu and gives the y of each entry, which must be there.
+fn menu_rows(h: &mut Harness<'_, SyspadApp>, button: &str, entries: &[&str]) -> Vec<f32> {
+    h.get_by_role_and_label(Role::Button, button).click();
+    h.run();
+    entries.iter().map(|e| h.get_by_label(e).rect().center().y).collect()
+}
+
+#[test]
+fn heading_menu_lists_levels() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "Setup");
+    let ys = menu_rows(&mut h, "Heading", &["Normal text", "Heading 1", "Heading 2", "Heading 3", "Heading 4", "Heading 5"]);
+    assert!(ys.windows(2).all(|p| p[0] < p[1]), "{ys:?}");
+    h.get_by_label("Heading 2").click();
+    h.run();
+    assert_eq!(h.state().session.text, "## Setup");
+}
+
+#[test]
+fn code_menu_lists_languages() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let mut entries = vec!["Plain"];
+    entries.extend(crate::format::LANGUAGES);
+    let ys = menu_rows(&mut h, "Code block", &entries);
+    assert!(ys.windows(2).all(|p| p[0] < p[1]), "{ys:?}");
+}
+
+#[test]
+fn admonition_menu_lists_twelve_types() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let ys = menu_rows(&mut h, "Admonition", &crate::format::ADMONITIONS);
+    assert!(ys.windows(2).all(|p| p[0] < p[1]), "{ys:?}");
+    h.get_by_label("warning").click();
+    h.run();
+    assert_eq!(h.state().session.text, "!!! warning \"Warning\"\n    ");
+}
+
+#[test]
+fn toolbar_edit_undoes_in_one_step() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "ab");
+    wait(&mut h);
+    h.get_by_role_and_label(Role::Button, "Bold").click();
+    h.run();
+    assert_eq!(h.state().session.text, "ab****");
+    assert!(h.state().session.is_dirty());
+    press(&mut h, Modifiers::COMMAND, Key::Z);
+    assert_eq!(h.state().session.text, "ab");
+}
