@@ -24,6 +24,8 @@ pub(super) const TEXT: &str = "Aa";
 #[derive(Clone, PartialEq, Hash)]
 pub(super) struct Look {
     pub(super) font: egui::FontId,
+    /// Font of strong text and headings; the regular font until syspad's fonts are loaded.
+    pub(super) bold: egui::FontId,
     pub(super) text: egui::Color32,
     pub(super) strong: egui::Color32,
     pub(super) link: egui::Color32,
@@ -34,8 +36,16 @@ pub(super) struct Look {
 impl Look {
     pub(super) fn of(style: &egui::Style) -> Self {
         let v = &style.visuals;
+        let font = egui::TextStyle::Monospace.resolve(style);
+        // The editor family and the bold families are loaded together, so the bold one exists once the editor one is in use.
+        let bold = if font.family == crate::fonts::editor_family(true) {
+            egui::FontId::new(font.size, crate::fonts::bold_family(true))
+        } else {
+            font.clone()
+        };
         Self {
-            font: egui::TextStyle::Monospace.resolve(style),
+            font,
+            bold,
             text: v.text_color(),
             strong: v.strong_text_color(),
             link: v.hyperlink_color,
@@ -45,7 +55,7 @@ impl Look {
     }
 }
 
-/// The note as styled text for the editor. Only colours change, never the text.
+/// The note as styled text for the editor. Colours and weight change, never the text.
 pub(super) fn highlight_job(text: &str, look: &Look) -> egui::text::LayoutJob {
     use crate::highlight::Style;
     let mut job = egui::text::LayoutJob::default();
@@ -53,7 +63,10 @@ pub(super) fn highlight_job(text: &str, look: &Look) -> egui::text::LayoutJob {
         let mut format = egui::TextFormat::simple(look.font.clone(), look.text);
         match style {
             Style::Plain => {}
-            Style::Heading | Style::Strong => format.color = look.strong,
+            Style::Heading | Style::Strong => {
+                format.color = look.strong;
+                format.font_id = look.bold.clone();
+            }
             Style::Link => format.color = look.link,
             Style::Weak => format.color = look.weak,
             Style::Code => format.background = look.code_bg,

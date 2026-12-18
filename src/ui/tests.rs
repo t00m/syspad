@@ -5190,6 +5190,21 @@ fn highlight_job_keeps_the_text() {
 }
 
 #[test]
+fn strong_uses_the_bold_face() {
+    let look = look(true);
+    let job = super::editor::highlight_job("a **b** c\n# T\n", &look);
+    let family = |text: &str| {
+        let s = job.sections.iter().find(|s| job.text[s.byte_range.start.0..s.byte_range.end.0].starts_with(text)).expect(text);
+        s.format.font_id.family.clone()
+    };
+    assert_eq!(family("**b**"), crate::fonts::bold_family(true));
+    assert_eq!(family("# T"), crate::fonts::bold_family(true));
+    assert_eq!(family("a "), crate::fonts::editor_family(true));
+    // Only the family changes: the same size, so lines keep their height.
+    assert!(job.sections.iter().all(|s| s.format.font_id.size == look.font.size));
+}
+
+#[test]
 fn highlight_colours_follow_the_theme() {
     let (dark, light) = (look(true), look(false));
     assert_ne!(dark.code_bg, light.code_bg);
