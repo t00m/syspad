@@ -156,6 +156,8 @@ pub struct SyspadApp {
     found_drafts: Vec<(PathBuf, crate::drafts::Draft)>,
     /// The open "Go to line" box.
     go_to_line: Option<editor::GoToLine>,
+    /// The open Table dialog of the Markdown toolbar.
+    table: Option<format::TableDialog>,
     /// The open command palette.
     palette: Option<palette::Palette>,
 }
@@ -246,6 +248,7 @@ impl SyspadApp {
             draft_writers: std::collections::HashMap::new(),
             found_drafts: Vec::new(),
             go_to_line: None,
+            table: None,
             palette: None,
         };
         app.rescan();
@@ -940,6 +943,7 @@ impl eframe::App for SyspadApp {
         sync::show_secret(self, &ctx);
         drafts::show(self, &ctx);
         editor::show_go_to_line(self, &ctx);
+        format::show_table(self, &ctx);
         palette::show(self, &ctx);
         self.poll_import(&ctx);
         self.take_dropped(&ctx);

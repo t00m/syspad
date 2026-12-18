@@ -6906,3 +6906,52 @@ fn toolbar_edit_undoes_in_one_step() {
     press(&mut h, Modifiers::COMMAND, Key::Z);
     assert_eq!(h.state().session.text, "ab");
 }
+
+#[test]
+fn table_dialog_has_defaults() {
+    use egui_kittest::kittest::NodeT;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "text");
+    h.get_by_role_and_label(Role::Button, "Table").click();
+    h.run();
+    assert_eq!(h.get_by_role_and_label(Role::TextInput, "Columns").accesskit_node().value().as_deref(), Some("3"));
+    assert_eq!(h.get_by_role_and_label(Role::TextInput, "Rows").accesskit_node().value().as_deref(), Some("2"));
+    let horizontal = h.get_by_role_and_label(Role::RadioButton, "Horizontal").accesskit_node().toggled();
+    assert_eq!(horizontal, Some(eframe::egui::accesskit::Toggled::True));
+    // Esc closes it and changes nothing.
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.query_by_role_and_label(Role::TextInput, "Columns").is_none());
+    assert_eq!(h.state().session.text, "text");
+    // Enter inserts the table.
+    h.get_by_role_and_label(Role::Button, "Table").click();
+    h.run();
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.text, "text\n\n| Column 1 | Column 2 | Column 3 |\n|---|---|---|\n|  |  |  |\n|  |  |  |\n");
+    assert!(h.query_by_role_and_label(Role::TextInput, "Columns").is_none());
+}
+
+#[test]
+fn table_dialog_refuses_bad_size() {
+    use egui_kittest::kittest::NodeT;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_role_and_label(Role::Button, "Table").click();
+    h.run();
+    for (field, typed, error) in [("Columns", "0", "Columns: 1 to 20"), ("Rows", "abc", "Rows: 1 to 100")] {
+        h.get_by_role_and_label(Role::TextInput, field).click();
+        h.run();
+        press(&mut h, Modifiers::COMMAND, Key::A);
+        type_text(&mut h, typed);
+        h.get_by_label(error);
+        assert!(h.get_by_role_and_label(Role::Button, "Insert").accesskit_node().is_disabled());
+        press(&mut h, Modifiers::NONE, Key::Enter);
+        assert_eq!(h.state().session.text, "");
+        assert!(h.query_by_role_and_label(Role::TextInput, field).is_some(), "the dialog stays open");
+        // Put it right again for the next field.
+        h.get_by_role_and_label(Role::TextInput, field).click();
+        h.run();
+        press(&mut h, Modifiers::COMMAND, Key::A);
+        type_text(&mut h, "2");
+    }
+}
