@@ -287,7 +287,9 @@ pub fn parse(markdown: &str) -> Vec<(Block, Range<usize>)> {
     let mut out = parse_plain(&masked);
     for a in found {
         let at = out.iter().position(|(_, r)| r.start >= a.range.start).unwrap_or(out.len());
-        let block = Block::Admonition { kind: a.kind, title: a.title, depth: 0, body: parse(&a.body) };
+        let mut body = parse(&a.body);
+        shift(&mut body, &a.lines);
+        let block = Block::Admonition { kind: a.kind, title: a.title, depth: a.depth, body };
         out.insert(at, (block, a.range));
     }
     out
@@ -298,7 +300,33 @@ struct Found {
     range: Range<usize>,
     kind: String,
     title: Option<String>,
+    depth: usize,
     body: String,
+    /// Where each body line starts, in the body and in the source.
+    lines: Vec<(usize, usize)>,
+}
+
+/// Moves the ranges and task boxes of blocks parsed from a body to where they are in the source.
+fn shift(blocks: &mut [(Block, Range<usize>)], lines: &[(usize, usize)]) {
+    let to_source = |at: usize| {
+        let i = lines.partition_point(|&(body, _)| body <= at).saturating_sub(1);
+        lines.get(i).map_or(at, |&(body, source)| source + (at - body))
+    };
+    for (block, range) in blocks {
+        *range = to_source(range.start)..to_source(range.end);
+        match block {
+            Block::Item { task: Some(task), .. } => task.at = to_source(task.at),
+            Block::Admonition { body, .. } => shift(body, lines),
+            _ => {}
+        }
+    }
+}
+
+/// Whether a line, after its indent, starts with a list marker.
+fn is_item(rest: &str) -> bool {
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    (rest.starts_with(['-', '*', '+']) && rest[1..].starts_with(' '))
+        || ((1..=9).contains(&digits) && rest[digits..].starts_with(['.', ')']) && rest[digits + 1..].starts_with(' '))
 }
 
 /// Width of the leading spaces and tabs of a line; a tab counts as four.
@@ -367,30 +395,44 @@ fn admonitions(text: &str) -> Vec<Found> {
         let width = indent_width(line);
         let rest = line.trim_start_matches([' ', '\t']);
         let run = |c: char| rest.chars().take_while(|&x| x == c).count();
-        if width <= 3 {
-            match fence {
-                Some((c, n)) if run(c) >= n && rest.trim_start_matches(c).trim().is_empty() => {
-                    fence = None;
-                    continue;
-                }
-                Some(_) => continue,
-                None if run('`') >= 3 => {
-                    fence = Some(('`', run('`')));
-                    continue;
-                }
-                None if run('~') >= 3 => {
-                    fence = Some(('~', run('~')));
-                    continue;
-                }
-                None => {}
+        // Lines inside fenced code are never admonitions.
+        match fence {
+            Some((c, n)) if run(c) >= n && rest.trim_start_matches(c).trim().is_empty() => {
+                fence = None;
+                continue;
             }
-        } else if fence.is_some() {
-            continue;
-        }
-        if width > 3 {
-            continue;
+            Some(_) => continue,
+            None if run('`') >= 3 => {
+                fence = Some(('`', run('`')));
+                continue;
+            }
+            None if run('~') >= 3 => {
+                fence = Some(('~', run('~')));
+                continue;
+            }
+            None => {}
         }
         let Some((kind, title)) = admonition_head(rest) else { continue };
+        // Indented, it belongs to the list items above it, one level each; else it is not one.
+        let mut depth = 0;
+        let mut under = width;
+        for &(_, above) in lines[..i - 1].iter().rev() {
+            let w = indent_width(above);
+            if above.trim().is_empty() || w >= under {
+                continue;
+            }
+            if !is_item(above.trim_start_matches([' ', '\t'])) {
+                break;
+            }
+            depth += 1;
+            under = w;
+            if w == 0 {
+                break;
+            }
+        }
+        if width > 3 && depth == 0 {
+            continue;
+        }
         // The body: following lines that are blank or indented four more, without trailing blank lines.
         let mut last = i;
         let mut j = i;
@@ -400,9 +442,18 @@ fn admonitions(text: &str) -> Vec<Found> {
             }
             j += 1;
         }
-        let body: Vec<&str> = lines[i..last].iter().map(|(_, l)| strip_indent(l, width + 4)).collect();
+        let mut body = String::new();
+        let mut map = Vec::new();
+        for (k, &(at, l)) in lines[i..last].iter().enumerate() {
+            let kept = strip_indent(l, width + 4);
+            if k > 0 {
+                body.push('\n');
+            }
+            map.push((body.len(), at + (l.len() - kept.len())));
+            body.push_str(kept);
+        }
         let end = if last > i { lines[last - 1].0 + lines[last - 1].1.len() } else { start + line.len() };
-        found.push(Found { range: start..end, kind, title, body: body.join("\n") });
+        found.push(Found { range: start..end, kind, title, depth, body, lines: map });
         i = last;
     }
     found
@@ -985,5 +1036,39 @@ mod tests {
     fn admonition_lines_in_code_stay_code() {
         let b = blocks("```\n!!! note\n    x\n```\n");
         assert!(matches!(&b[0], Block::Code { text, .. } if text == "!!! note\n    x"), "{b:?}");
+    }
+
+    #[test]
+    fn admonition_body_is_markdown() {
+        let md = "!!! note\n    - [ ] check backups\n\n    ```sh\n    df -h\n    ```\n";
+        let parsed = parse(md);
+        let Block::Admonition { body, .. } = &parsed[0].0 else { panic!("{parsed:?}") };
+        assert!(matches!(&body[0].0, Block::Item { task: Some(_), .. }), "{body:?}");
+        assert_eq!(body[1].0, Block::Code { lang: "sh".into(), text: "df -h".into() });
+        // Ranges and task boxes point into the note itself.
+        let Block::Item { task: Some(task), .. } = &body[0].0 else { unreachable!() };
+        assert_eq!(&md[task.at..task.at + 3], "[ ]");
+        assert_eq!(&md[body[1].1.clone()], "```sh\n    df -h\n    ```");
+    }
+
+    #[test]
+    fn nested_admonition_ranges_point_into_the_note() {
+        let md = "!!! note\n    !!! tip\n        - [x] done\n";
+        let parsed = parse(md);
+        let Block::Admonition { body, .. } = &parsed[0].0 else { panic!() };
+        let Block::Admonition { kind, body: inner, .. } = &body[0].0 else { panic!("{body:?}") };
+        assert_eq!(kind, "tip");
+        let Block::Item { task: Some(task), .. } = &inner[0].0 else { panic!("{inner:?}") };
+        assert_eq!(&md[task.at..task.at + 3], "[x]");
+        assert_eq!(&md[body[0].1.clone()], "!!! tip\n        - [x] done");
+    }
+
+    #[test]
+    fn admonition_inside_list_item() {
+        let parsed = parse("- item\n    !!! note\n        Body.\n");
+        assert!(matches!(&parsed[0].0, Block::Item { depth: 0, .. }), "{parsed:?}");
+        let Block::Admonition { depth, body, .. } = &parsed[1].0 else { panic!("{parsed:?}") };
+        assert_eq!(*depth, 1);
+        assert_eq!(body[0].0, Block::Paragraph(vec![plain("Body.")]));
     }
 }
