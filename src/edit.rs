@@ -11,23 +11,23 @@ pub struct Edit {
 /// Indent added by Tab, enough for a nested Markdown list.
 const INDENT: &str = "  ";
 
-fn byte_at(text: &str, index: usize) -> usize {
+pub(crate) fn byte_at(text: &str, index: usize) -> usize {
     text.char_indices().nth(index).map_or(text.len(), |(i, _)| i)
 }
 
-fn chars(text: &str) -> usize {
+pub(crate) fn chars(text: &str) -> usize {
     text.chars().count()
 }
 
 /// Byte start and end of the line that holds a byte.
-fn line_bounds(text: &str, at: usize) -> (usize, usize) {
+pub(crate) fn line_bounds(text: &str, at: usize) -> (usize, usize) {
     let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
     let end = text[at..].find('\n').map_or(text.len(), |i| at + i);
     (start, end)
 }
 
 /// Byte span of the lines a char range touches. A range that ends at a line start leaves that line out.
-fn touched(text: &str, start: usize, end: usize) -> (usize, usize) {
+pub(crate) fn touched(text: &str, start: usize, end: usize) -> (usize, usize) {
     let from = byte_at(text, start);
     let mut to = byte_at(text, end);
     if end > start && text[..to].ends_with('\n') {
@@ -148,7 +148,7 @@ pub fn enter(text: &str, cursor: usize) -> Option<Edit> {
 }
 
 /// Rewrites each touched line. With no selection the cursor moves by the change on its line.
-fn change_lines(text: &str, start: usize, end: usize, change: impl Fn(&str) -> String) -> Edit {
+pub(crate) fn change_lines(text: &str, start: usize, end: usize, change: impl Fn(&str) -> String) -> Edit {
     let (first, last) = touched(text, start, end);
     let block: Vec<String> = text[first..last].split('\n').map(change).collect();
     let block = block.join("\n");
