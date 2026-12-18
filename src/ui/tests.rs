@@ -6788,3 +6788,21 @@ fn menu_sits_left_of_the_repository_picker() {
     assert!(view.top() >= repo.bottom(), "{view:?} {repo:?}");
     assert!((view.left() - menu.left()).abs() < 1.0, "{view:?} {menu:?}");
 }
+
+#[test]
+fn new_note_button_matches_the_tab_height() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    let new = h.get_by_label("➕").rect();
+    let tab = h.get_all_by_label("New note").next().unwrap().rect();
+    assert!((new.top() - tab.top()).abs() <= 1.0, "{new:?} {tab:?}");
+    assert!((new.bottom() - tab.bottom()).abs() <= 1.0, "{new:?} {tab:?}");
+}
+
+#[test]
+fn new_note_button_is_blue() {
+    for dark in [false, true] {
+        let v = super::theme::visuals(dark);
+        assert_eq!(super::tabs::new_button_fill(&v), v.selection.bg_fill);
+    }
+}

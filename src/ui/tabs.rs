@@ -254,8 +254,12 @@ pub(super) fn tab_look(dirty: bool, active: bool, v: &egui::Visuals) -> TabLook 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let mut action = None;
     let scroll_to_active = std::mem::take(&mut app.show_active_tab);
-    ui.horizontal(|ui| {
-        if ui.button("➕").on_hover_text("New note (Ctrl+N)").clicked() {
+    ui.horizontal_top(|ui| {
+        // Blue like the active tab, and as high as a tab.
+        let high = ui.spacing().interact_size.y + 2.0 * ui.spacing().button_padding.y;
+        let fill = new_button_fill(ui.visuals());
+        let plus = egui::Button::new(egui::RichText::new("➕").color(egui::Color32::WHITE)).fill(fill).min_size(egui::vec2(0.0, high));
+        if ui.add(plus).on_hover_text("New note (Ctrl+N)").clicked() {
             action = Some(Action::New);
         }
         egui::ScrollArea::horizontal().id_salt("tabs").show(ui, |ui| {
@@ -322,4 +326,9 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         app.request(action, &ctx);
     }
+}
+
+/// Fill of the new note button.
+pub(super) fn new_button_fill(v: &egui::Visuals) -> egui::Color32 {
+    v.selection.bg_fill
 }
