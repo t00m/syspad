@@ -5381,7 +5381,7 @@ fn palette_has_every_editor_menu_item() {
     right_click(&mut h, at);
     h.get_by_label("Lines").hover();
     h.run();
-    let names: Vec<&str> = super::palette::Command::ALL.iter().map(|c| c.name()).collect();
+    let names: Vec<String> = super::palette::Command::ALL.iter().map(|c| c.name().into_owned()).collect();
     let menu: Vec<String> = buttons(&h).into_iter().filter(|l| !before.contains(l) && l != "Lines").collect();
     // Copy, Paste and the rest of the editor menu, and the eight Lines commands.
     assert!(menu.len() >= 15, "{menu:?}");
@@ -5389,7 +5389,7 @@ fn palette_has_every_editor_menu_item() {
         // A button with a shortcut has it in its label.
         let label = label.split(" Ctrl+").next().unwrap_or(&label).split(" Alt+").next().unwrap_or(&label).to_string();
         let lines = format!("Lines: {label}");
-        assert!(names.contains(&label.as_str()) || names.contains(&lines.as_str()), "{label} is not in the palette");
+        assert!(names.contains(&label) || names.contains(&lines), "{label} is not in the palette");
     }
 }
 
@@ -6966,4 +6966,45 @@ fn task_inside_admonition_toggles() {
     h.get_by_role(Role::CheckBox).click();
     h.run();
     assert_eq!(h.state().session.text, "!!! note\n    - [x] check backups\n");
+}
+
+#[test]
+fn ctrl_b_makes_bold() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "one two");
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    press(&mut h, Modifiers::COMMAND, Key::B);
+    assert_eq!(h.state().session.text, "**one two**");
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    press(&mut h, Modifiers::COMMAND, Key::I);
+    assert_eq!(h.state().session.text, "***one two***");
+}
+
+#[test]
+fn ctrl_k_makes_link() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "docs");
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    press(&mut h, Modifiers::COMMAND, Key::K);
+    assert_eq!(h.state().session.text, "[docs](url)");
+    // The url is selected, so typing replaces it.
+    type_text(&mut h, "https://x");
+    assert_eq!(h.state().session.text, "[docs](https://x)");
+}
+
+#[test]
+fn palette_lists_format_actions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    palette(&mut h, "");
+    h.get_by_label("Format: Bold");
+    h.get_by_label("Ctrl+B");
+    h.get_by_label("Format: Table…");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    palette(&mut h, "format admonition warn");
+    h.get_by_label("Format: Admonition warning");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.text, "!!! warning \"Warning\"\n    ");
 }

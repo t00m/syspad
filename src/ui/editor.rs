@@ -211,6 +211,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     if ui.memory(|m| m.has_focus(editor_id)) {
         list_keys(app, ui.ctx());
         line_keys(app, ui.ctx());
+        super::format::format_keys(app, ui.ctx());
     }
     let look = Look::of(ui.style());
     let gutter = gutter_width(app, ui);

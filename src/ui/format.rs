@@ -85,10 +85,8 @@ pub(super) fn toolbar(app: &mut SyspadApp, ui: &mut egui::Ui) {
         picked = picked.or(chosen);
     });
     ui.separator();
-    match picked {
-        Some(Action::Table) => app.table = Some(TableDialog::default()),
-        Some(action) => run(app, &ctx, action),
-        None => {}
+    if let Some(action) = picked {
+        choose(app, &ctx, action);
     }
 }
 
@@ -147,5 +145,44 @@ pub(super) fn show_table(app: &mut SyspadApp, ctx: &egui::Context) {
         let (layout, cols, rows) = (state.layout, size(&state.cols, 20).unwrap_or(1), size(&state.rows, 100).unwrap_or(1));
         app.table = None;
         editor::line_edit(app, ctx, |t, s, _| Some(crate::format::table(t, s, layout, cols, rows)));
+    }
+}
+
+/// Ctrl+B, Ctrl+I and Ctrl+K, taken before the text box, which uses Ctrl+K itself.
+pub(super) fn format_keys(app: &mut SyspadApp, ctx: &egui::Context) {
+    use egui::{Key, Modifiers};
+    let action = ctx.input_mut(|i| {
+        if i.consume_key(Modifiers::COMMAND, Key::B) {
+            Some(Action::Bold)
+        } else if i.consume_key(Modifiers::COMMAND, Key::I) {
+            Some(Action::Italic)
+        } else if i.consume_key(Modifiers::COMMAND, Key::K) {
+            Some(Action::Link)
+        } else {
+            None
+        }
+    });
+    if let Some(action) = action {
+        run(app, ctx, action);
+    }
+}
+
+/// Every toolbar choice, as the palette lists them.
+pub(super) fn all() -> Vec<Action> {
+    let mut all = vec![Action::Bold, Action::Italic, Action::Strike, Action::Code];
+    all.extend((0..=5).map(Action::Heading));
+    all.extend([Prefix::Bullet, Prefix::Numbered, Prefix::Task, Prefix::Quote].map(Action::List));
+    all.push(Action::CodeBlock(""));
+    all.extend(LANGUAGES.map(Action::CodeBlock));
+    all.extend([Action::Table, Action::Link, Action::Rule]);
+    all.extend(ADMONITIONS.map(Action::Admonition));
+    all
+}
+
+/// What a palette entry does: the edit, or the table dialog.
+pub(super) fn choose(app: &mut SyspadApp, ctx: &egui::Context, action: Action) {
+    match action {
+        Action::Table => app.table = Some(TableDialog::default()),
+        _ => run(app, ctx, action),
     }
 }

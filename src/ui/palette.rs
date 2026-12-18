@@ -54,6 +54,8 @@ pub(super) enum Command {
     ViewTemplates,
     ViewAttachments,
     ViewImages,
+    /// A choice of the Markdown toolbar.
+    Format(crate::format::Action),
 }
 
 use Command::*;
@@ -66,7 +68,15 @@ impl Command {
         SyncWithGit, Settings, Help, About, Rescan, QuickOpen, ViewNotes, ViewBookmarks, ViewTemplates, ViewAttachments, ViewImages,
     ];
 
-    pub(super) fn name(self) -> &'static str {
+    /// The fixed commands, then every choice of the Markdown toolbar.
+    pub(super) fn all() -> Vec<Command> {
+        Command::ALL.into_iter().chain(super::format::all().into_iter().map(Format)).collect()
+    }
+
+    pub(super) fn name(self) -> std::borrow::Cow<'static, str> {
+        if let Format(action) = self {
+            return format!("Format: {}", action.name()).into();
+        }
         match self {
             Save => "Save",
             NewNote => "New note",
@@ -112,10 +122,15 @@ impl Command {
             ViewTemplates => "View: Templates",
             ViewAttachments => "View: Attachments",
             ViewImages => "View: Images",
+            Format(_) => unreachable!("named above"),
         }
+        .into()
     }
 
     pub(super) fn key(self) -> Option<&'static str> {
+        if let Format(action) = self {
+            return action.key();
+        }
         Some(match self {
             Save => "Ctrl+S",
             NewNote => "Ctrl+N",
@@ -160,7 +175,7 @@ impl Command {
         let edits = matches!(
             self,
             Paste | PasteAsCode | InsertTimestamp | InsertTimeline | RedactSecrets | SelectAll | Sort | Unique | Reverse | Trim
-                | Duplicate | DeleteLines | MoveUp | MoveDown
+                | Duplicate | DeleteLines | MoveUp | MoveDown | Format(_)
         );
         !edits || !app.preview
     }
@@ -228,6 +243,7 @@ impl Command {
             ViewTemplates => sidebar::show_view(app, Tab::Templates),
             ViewAttachments => sidebar::show_view(app, Tab::Attachments),
             ViewImages => sidebar::show_view(app, Tab::Images),
+            Format(action) => super::format::choose(app, ctx, action),
         }
     }
 }
@@ -272,7 +288,7 @@ struct Row {
 
 pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     let Some(mut palette) = app.palette.take() else { return };
-    let commands: Vec<Command> = Command::ALL.into_iter().filter(|c| c.exists(app)).collect();
+    let commands: Vec<Command> = Command::all().into_iter().filter(|c| c.exists(app)).collect();
     let rows: Vec<Row> = match &palette.notes {
         Some(notes) => notes.iter().map(|m| Row { label: note_label(m), key: None, enabled: true }).collect(),
         None => {
