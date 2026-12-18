@@ -21,6 +21,7 @@ pub mod instance;
 pub mod redact;
 pub mod repos;
 pub mod edit;
+pub mod format;
 pub mod drafts;
 pub mod highlight;
 pub mod fuzzy;
