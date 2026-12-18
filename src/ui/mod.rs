@@ -496,9 +496,14 @@ impl SyspadApp {
             self.status = Some(format!("Font {} not found", family.unwrap_or_default()));
             return;
         }
-        ctx.set_fonts(definitions(data));
+        ctx.set_fonts(definitions(data, self.bold_of(family.as_deref())));
         self.settings.font_family = family;
         self.save_settings();
+    }
+
+    /// The bold face of a system font family, if it has one.
+    fn bold_of(&self, family: Option<&str>) -> Option<(Vec<u8>, u32)> {
+        self.system_fonts.as_ref().and_then(|(fonts, _)| fonts.bold_data(family?))
     }
 
     /// Uses and saves the theme of the window.
@@ -525,7 +530,8 @@ impl SyspadApp {
             }
         }
         // The editor families exist from the next pass on.
-        ctx.set_fonts(definitions(data));
+        let bold = if data.is_some() { self.bold_of(self.settings.font_family.clone().as_deref()) } else { None };
+        ctx.set_fonts(definitions(data, bold));
         self.fonts_pass = ctx.cumulative_pass_nr();
     }
 
