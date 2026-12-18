@@ -3,6 +3,8 @@
 /// Bonus for a letter at the start of a word, and for one right after the last match.
 const WORD_START: u32 = 10;
 const IN_A_ROW: u32 = 8;
+/// Bonus for a name that starts with the typed letters, so an exact name beats a scattered match.
+const PREFIX: u32 = 100;
 
 /// Score of a name for the typed letters, or None if they are not all in it, in order. Case and spaces are ignored.
 pub fn score(query: &str, name: &str) -> Option<u32> {
@@ -25,6 +27,11 @@ pub fn score(query: &str, name: &str) -> Option<u32> {
         }
         last_matched = hit;
         prev = Some(c);
+    }
+    let typed: String = wanted.iter().collect();
+    let head: String = name.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).take(wanted.len()).collect();
+    if !typed.is_empty() && head == typed {
+        total += PREFIX;
     }
     (next == wanted.len()).then_some(total)
 }
@@ -51,6 +58,12 @@ mod tests {
     fn empty_query_matches_everything() {
         assert_eq!(score("", "Save"), Some(0));
         assert_eq!(score("  ", "Save"), Some(0));
+    }
+
+    #[test]
+    fn name_that_starts_with_the_query_wins() {
+        assert!(score("copy", "Copy") > score("copy", "Format: Code block python"));
+        assert!(score("save", "Save") > score("save", "Format: Code block sql, very long"));
     }
 
     #[test]
