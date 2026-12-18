@@ -55,7 +55,7 @@ To use another folder, choose **☰ > Notes folder…**. It can have any name. s
 
 To use a folder for one run only, start syspad with `--notes DIR`. This choice is not remembered as the folder in use, but the folder joins the repository list.
 
-Notes repositories: the dropdown at the top of the left panel shows the notes folder in use and switches to another one. Ctrl+Shift+O opens it. Each row shows the name, the folder and, for a git folder, its branch. A folder that can't be found, such as an unplugged disk, is greyed with **not found**. Switching asks first what to do with the unsaved text of each tab.
+Notes repositories: the dropdown at the top of the left panel, right of the ☰ menu, shows the notes folder in use and switches to another one. Ctrl+Shift+O opens it. Each row shows the name, the folder and, for a git folder, its branch. A folder that can't be found, such as an unplugged disk, is greyed with **not found**. Switching asks first what to do with the unsaved text of each tab.
 
 - Every folder you use is added to the list, named after its last part: at the first start, with **☰ > Notes folder…** or with **Add folder…** at the end of the dropdown.
 - **Manage repositories…** renames, orders and removes them. Removing one never deletes its files; the folder in use stays in the list.
