@@ -253,6 +253,7 @@ pub(super) fn tab_look(dirty: bool, active: bool, v: &egui::Visuals) -> TabLook 
 /// New note icon, then one button per open note, each with a close icon. Middle click closes too.
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let mut action = None;
+    let mut new = false;
     let scroll_to_active = std::mem::take(&mut app.show_active_tab);
     ui.horizontal_top(|ui| {
         // Blue like the active tab, and as high as a tab.
@@ -260,7 +261,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         let fill = new_button_fill(ui.visuals());
         let plus = egui::Button::new(egui::RichText::new("➕").color(egui::Color32::WHITE)).fill(fill).min_size(egui::vec2(0.0, high));
         if ui.add(plus).on_hover_text("New note (Ctrl+N)").clicked() {
-            action = Some(Action::New);
+            new = true;
         }
         egui::ScrollArea::horizontal().id_salt("tabs").show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -322,6 +323,9 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             });
         });
     });
+    if new {
+        app.ask_new_note(&ui.ctx().clone());
+    }
     if let Some(action) = action {
         let ctx = ui.ctx().clone();
         app.request(action, &ctx);

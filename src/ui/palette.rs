@@ -184,7 +184,7 @@ impl Command {
         use crate::edit::{self, Lines};
         match self {
             Save => app.save(),
-            NewNote => app.request(Action::New, ctx),
+            NewNote => app.ask_new_note(ctx),
             CloseTab => app.request(Action::CloseTab(app.tabs[app.active].id), ctx),
             NextTab => app.step_tab(1, ctx),
             PreviousTab => app.step_tab(-1, ctx),

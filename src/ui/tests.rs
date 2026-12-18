@@ -1272,6 +1272,8 @@ fn new_note_and_tab_switch_never_ask() {
     edit_note(&mut h, "ALPHA");
     type_text(&mut h, "x");
     press(&mut h, Modifiers::COMMAND, Key::N);
+    // Free style, the first entry of "Choose a template".
+    press(&mut h, Modifiers::NONE, Key::Enter);
     assert!(h.query_by_label("Unsaved changes").is_none());
     assert_eq!(tabs(&h), (vec!["ALPHAx".into(), "New note".into()], 1));
     press(&mut h, Modifiers::COMMAND, Key::Tab);
@@ -1732,6 +1734,7 @@ fn new_notes_open_in_editor() {
     open_note(&mut h, "ALPHA");
     assert!(h.state().preview);
     press(&mut h, Modifiers::COMMAND, Key::N);
+    press(&mut h, Modifiers::NONE, Key::Enter);
     assert!(h.state().session.is_blank());
     assert!(!h.state().preview, "new note");
     open_note(&mut h, "ALPHA");
@@ -7030,4 +7033,135 @@ fn help_describes_the_toolbar() {
     for text in ["## Formatting toolbar", "| Ctrl+B | Bold", "| Ctrl+I | Italic", "| Ctrl+K | Link", "!!! note \"Backups\"", "**Table**", "**Vertical**"] {
         assert!(help.contains(text), "the help does not say {text:?}");
     }
+}
+
+/// A folder with only the templates Check and Note, none of the defaults.
+fn check_and_note(dir: &Path) -> Harness<'static, SyspadApp> {
+    two_notes(dir);
+    let mut h = harness(dir);
+    // Defaults, if the start added them, go: only these two stay.
+    let _ = fs::remove_dir_all(dir.join("resources/templates"));
+    template(dir, "Check.md", "# Check {{date}}\n");
+    template(dir, "Note.md", "# Note\n");
+    h.state_mut().reload_templates();
+    h.run();
+    h
+}
+
+/// Names of the entries of the "Choose a template" window, in order, and the selected one.
+fn chooser(h: &Harness<'_, SyspadApp>) -> (Vec<String>, String) {
+    h.get_by_label("Choose a template");
+    use egui_kittest::kittest::NodeT;
+    let names = ["Free style", "Check", "Note"];
+    let mut rows: Vec<(f32, String, bool)> = names
+        .iter()
+        .filter_map(|n| h.query_by_role_and_label(Role::Button, n).map(|r| (r.rect().top(), n.to_string(), r.accesskit_node().toggled() == Some(eframe::egui::accesskit::Toggled::True))))
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let selected = rows.iter().find(|r| r.2).map(|r| r.1.clone()).unwrap_or_default();
+    (rows.into_iter().map(|r| r.1).collect(), selected)
+}
+
+#[test]
+fn new_note_asks_for_a_template() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = check_and_note(tmp.path());
+    open_note(&mut h, "ALPHA");
+    press(&mut h, Modifiers::COMMAND, Key::N);
+    assert_eq!(chooser(&h), (vec!["Free style".into(), "Check".into(), "Note".into()], "Free style".into()));
+    assert_eq!(h.state().session.text, "ALPHA", "no note started yet");
+    assert_eq!(h.state().tabs.len(), 1);
+}
+
+#[test]
+fn plus_and_palette_ask_for_a_template() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = check_and_note(tmp.path());
+    h.get_by_label("➕").click();
+    h.run();
+    h.get_by_label("Choose a template");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.query_by_label("Choose a template").is_none());
+    palette(&mut h, "New note");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.get_by_label("Choose a template");
+}
+
+#[test]
+fn chosen_template_fills_the_new_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = check_and_note(tmp.path());
+    open_note(&mut h, "ALPHA");
+    press(&mut h, Modifiers::COMMAND, Key::N);
+    h.get_by_role_and_label(Role::Button, "Check").click();
+    h.run();
+    assert!(h.query_by_label("Choose a template").is_none());
+    assert!(h.state().session.text.starts_with("# Check 20"), "{}", h.state().session.text);
+    assert_eq!(h.state().session.meta, None);
+    assert_eq!(tabs(&h).0.len(), 2);
+}
+
+#[test]
+fn enter_picks_the_selected_entry() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = check_and_note(tmp.path());
+    open_note(&mut h, "ALPHA");
+    press(&mut h, Modifiers::COMMAND, Key::N);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(h.query_by_label("Choose a template").is_none());
+    assert!(h.state().session.is_blank());
+    open_note(&mut h, "BRAVO");
+    press(&mut h, Modifiers::COMMAND, Key::N);
+    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    assert_eq!(chooser(&h).1, "Check");
+    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    assert_eq!(chooser(&h).1, "Note", "stops at the last entry");
+    press(&mut h, Modifiers::NONE, Key::ArrowUp);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(h.state().session.text.starts_with("# Check"));
+}
+
+#[test]
+fn cancel_starts_no_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = check_and_note(tmp.path());
+    open_note(&mut h, "ALPHA");
+    let before = tabs(&h);
+    press(&mut h, Modifiers::COMMAND, Key::N);
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.query_by_label("Choose a template").is_none());
+    press(&mut h, Modifiers::COMMAND, Key::N);
+    h.get_by_role_and_label(Role::Button, "Cancel").click();
+    h.run();
+    assert!(h.query_by_label("Choose a template").is_none());
+    assert_eq!(tabs(&h), before);
+    assert_eq!(h.state().session.text, "ALPHA");
+}
+
+#[test]
+fn no_templates_start_a_blank_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = check_and_note(tmp.path());
+    fs::remove_dir_all(tmp.path().join("resources/templates")).unwrap();
+    h.state_mut().reload_templates();
+    open_note(&mut h, "ALPHA");
+    press(&mut h, Modifiers::COMMAND, Key::N);
+    assert!(h.query_by_label("Choose a template").is_none());
+    assert!(h.state().session.is_blank());
+}
+
+#[test]
+fn gone_template_shows_an_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = check_and_note(tmp.path());
+    open_note(&mut h, "ALPHA");
+    press(&mut h, Modifiers::COMMAND, Key::N);
+    fs::remove_file(tmp.path().join("resources/templates/Check.md")).unwrap();
+    h.get_by_role_and_label(Role::Button, "Check").click();
+    h.run();
+    assert!(h.query_by_label("Choose a template").is_none());
+    let status = h.state().status.clone().unwrap_or_default();
+    assert!(status.starts_with("Can't open template Check: "), "{status}");
+    assert_eq!(h.state().session.text, "ALPHA");
 }

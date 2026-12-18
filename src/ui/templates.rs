@@ -25,7 +25,21 @@ impl TemplateDialog {
     }
 }
 
+/// The "Choose a template" window of a new note. Entry 0 is Free style, then the templates.
+pub(super) struct NewNoteDialog {
+    selected: usize,
+}
+
 impl SyspadApp {
+    /// Starts a new note: asks for a template first, unless there are none.
+    pub(super) fn ask_new_note(&mut self, ctx: &egui::Context) {
+        if self.templates.is_empty() {
+            self.request(Action::New, ctx);
+        } else {
+            self.new_dialog = Some(NewNoteDialog { selected: 0 });
+        }
+    }
+
     pub(super) fn reload_templates(&mut self) {
         match templates::list(self.store.dir()) {
             Ok(names) => self.templates = names,
@@ -153,6 +167,7 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
 
 pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     show_delete(app, ctx);
+    show_new_note(app, ctx);
     let Some(d) = &mut app.template else { return };
     let (mut save, mut cancel) = (false, false);
     egui::Modal::new(egui::Id::unique("template")).show(ctx, |ui| {
@@ -201,6 +216,53 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         }
     } else if cancel {
         app.template = None;
+    }
+}
+
+/// The "Choose a template" window: Free style or a template, by click, arrows and Enter; Esc or Cancel closes it.
+fn show_new_note(app: &mut SyspadApp, ctx: &egui::Context) {
+    let Some(d) = &mut app.new_dialog else { return };
+    let count = app.templates.len() + 1;
+    let (mut pick, mut cancel) = (None, false);
+    ctx.input_mut(|i| {
+        if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
+            d.selected = (d.selected + 1).min(count - 1);
+        }
+        if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
+            d.selected = d.selected.saturating_sub(1);
+        }
+        if i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
+            pick = Some(d.selected);
+        }
+        cancel = i.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+    });
+    egui::Modal::new(egui::Id::unique("new-note")).show(ctx, |ui| {
+        ui.set_width(320.0);
+        ui.heading("Choose a template");
+        let names = std::iter::once("Free style").chain(app.templates.iter().map(String::as_str));
+        egui::ScrollArea::vertical().id_salt("new-note-list").max_height(360.0).show(ui, |ui| {
+            for (i, name) in names.enumerate() {
+                let resp = ui.add(egui::Button::selectable(i == d.selected, name).min_size(egui::vec2(ui.available_width(), 0.0)));
+                if i == d.selected {
+                    resp.scroll_to_me(None);
+                }
+                if resp.clicked() {
+                    pick = Some(i);
+                }
+            }
+        });
+        ui.separator();
+        cancel |= ui.button("Cancel").clicked();
+    });
+    if let Some(i) = pick {
+        app.new_dialog = None;
+        let action = match i {
+            0 => Action::New,
+            n => Action::Template(app.templates[n - 1].clone()),
+        };
+        app.request(action, ctx);
+    } else if cancel {
+        app.new_dialog = None;
     }
 }
 

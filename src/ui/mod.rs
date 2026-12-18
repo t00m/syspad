@@ -116,6 +116,8 @@ pub struct SyspadApp {
     /// Template open in its dialog, and the one to confirm a delete for.
     template: Option<templates::TemplateDialog>,
     template_delete: Option<String>,
+    /// The "Choose a template" window of a new note.
+    new_dialog: Option<templates::NewNoteDialog>,
     /// Open dialog for backup, restore or the notes folder.
     files: Option<files::FilesDialog>,
     /// Where the notes folder is remembered. None keeps the choice for this session only.
@@ -225,6 +227,7 @@ impl SyspadApp {
             folder_missing,
             template: None,
             template_delete: None,
+            new_dialog: None,
             files: None,
             folders: None,
             repos: Vec::new(),
@@ -848,7 +851,7 @@ impl SyspadApp {
             self.save();
         }
         if new {
-            self.request(Action::New, ctx);
+            self.ask_new_note(ctx);
         }
         if preview {
             self.preview = !self.preview;
@@ -884,6 +887,7 @@ impl eframe::App for SyspadApp {
             || self.files.is_some()
             || self.template.is_some()
             || self.template_delete.is_some()
+            || self.new_dialog.is_some()
             || self.attachment_dialog.is_some()
             || self.attachment_delete.is_some()
             || self.drop_ask.is_some()
