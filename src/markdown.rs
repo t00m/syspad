@@ -10,6 +10,7 @@ pub struct Span {
     pub strong: bool,
     pub italic: bool,
     pub code: bool,
+    pub strike: bool,
     pub link: Option<String>,
 }
 
@@ -47,6 +48,7 @@ struct Builder {
     inner_start: usize,
     spans: Vec<Span>,
     strong: usize,
+    strike: usize,
     italic: usize,
     link: Option<String>,
     lists: Vec<Option<u64>>,
@@ -71,6 +73,7 @@ impl Builder {
             strong: self.strong > 0,
             italic: self.italic > 0,
             code,
+            strike: self.strike > 0,
             link: self.link.clone(),
         });
     }
@@ -136,6 +139,7 @@ impl Builder {
         }
         match tag {
             Tag::Strong => self.strong += 1,
+            Tag::Strikethrough => self.strike += 1,
             Tag::Emphasis => self.italic += 1,
             // The preview shows no pictures: an image becomes a link to its file, with its alt text.
             Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. } => self.link = Some(dest_url.to_string()),
@@ -179,6 +183,7 @@ impl Builder {
     fn end(&mut self, tag: TagEnd) {
         match tag {
             TagEnd::Strong => self.strong = self.strong.saturating_sub(1),
+            TagEnd::Strikethrough => self.strike = self.strike.saturating_sub(1),
             TagEnd::Emphasis => self.italic = self.italic.saturating_sub(1),
             TagEnd::Link | TagEnd::Image => self.link = None,
             TagEnd::Heading(level) => {
@@ -264,7 +269,7 @@ pub fn has_body(text: &str) -> bool {
 /// Blocks with the source range each one comes from.
 pub fn parse(markdown: &str) -> Vec<(Block, Range<usize>)> {
     let mut b = Builder::default();
-    let options = Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
+    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
     for (event, range) in Parser::new_ext(markdown, options).into_offset_iter() {
         b.pos = range;
         match event {
@@ -763,5 +768,14 @@ mod tests {
     #[test]
     fn rules_later_in_the_note_are_not_front_matter() {
         assert_eq!(blocks("text\n\n---\n\nmore\n")[1], Block::Rule);
+    }
+
+    #[test]
+    fn strikethrough_span() {
+        let spans = match &blocks("was ~~old~~ now")[0] {
+            Block::Paragraph(spans) => spans.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(spans[1], Span { text: "old".into(), strike: true, ..Span::default() });
     }
 }

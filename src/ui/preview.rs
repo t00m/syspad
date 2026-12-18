@@ -287,6 +287,9 @@ fn spans_ui(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>) {
         if span.code {
             t = t.code();
         }
+        if span.strike {
+            t = t.strikethrough();
+        }
         let file = span.link.as_deref().and_then(linked_file);
         match (&span.link, file) {
             // A link into the attachments or images folder opens the file, not a browser.
