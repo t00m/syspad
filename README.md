@@ -466,6 +466,36 @@ Text size, theme, font and whether the TOC, the metadata editor and line numbers
 
 Right click in the editor for Copy, Paste, Paste as code block, Lines, Insert timestamp, Insert timeline line, Run command…, Redact secrets and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
 
+## Formatting toolbar
+
+In the editor, a row of icons under the top bar writes Markdown for you. Hover an icon to see its name. The row hides in the preview, and wraps in a narrow window.
+
+- **Bold**, **Italic**, **Strikethrough** and **Inline code** put `**`, `*`, `~~` or a backtick around the selection, or around the cursor when nothing is selected. Click again on marked text to take the marks away. A selection over several lines gets marks on each line.
+- **Heading** lists **Normal text** and **Heading 1** to **Heading 5**. It sets the level of the selected lines; the level a line already has, or **Normal text**, takes it away.
+- **Bullet list**, **Numbered list**, **Task list** and **Quote** put `- `, `1. `, `- [ ] ` or `> ` in front of the selected lines, in place of another list mark. Click again to take it away.
+- **Code block** lists **Plain** and languages such as `bash`, `sql`, `python` or `yaml`, and puts the selected lines in a code block for that language.
+- **Table** asks **Horizontal** (headers in the first row) or **Vertical** (headers in the first column), and the number of columns and rows: 3 and 2 at first, at most 20 and 100. Enter inserts it, Esc closes the window.
+- **Link** makes the selection the text of a link and selects `url`, ready to type over.
+- **Horizontal rule** adds a `---` line.
+- **Admonition** lists the KB4IT boxes: note, info, tip, success, question, warning, failure, danger, bug, example, quote and important.
+
+| Key | Does |
+|---|---|
+| Ctrl+B | Bold |
+| Ctrl+I | Italic |
+| Ctrl+K | Link |
+
+Every choice is also in the command palette, as `Format: <name>`, such as `Format: Code block bash`.
+
+An admonition is a KB4IT box: a `!!!` line with the type and a title in quotes, then its text indented by four spaces:
+
+```
+!!! note "Backups"
+    Run the backup before the upgrade.
+```
+
+Without a title, the type is the title. With `""`, the box has none. The preview draws it as a tinted box with a bar on the left and the title in capitals, in the colours of the KB4IT techdoc theme: note blue, tip green, warning orange, important red, and grey for the other types.
+
 ## Editing
 
 - **Highlighting**: the editor colours the Markdown as you type. Headings and `**strong**` text use the strong text colour of the theme, links and URLs the link colour, and the metadata block and `[REDACTED]` marks a faded colour. Code blocks and `inline code` get a tinted background. Every character stays as you typed it. A note longer than 200,000 characters is shown without colours, to keep typing smooth.
@@ -493,7 +523,7 @@ There is no terminal. The command gets no input, pagers and colors are turned of
 
 Ctrl+P switches between the editor and the preview. A note you open starts in the preview (see [Tabs](#tabs)).
 
-The preview shows the note in a centred column of about 90 characters, with room between blocks. Headings get larger by level, with a line under the first two levels. Quotes have a bar on their left, code blocks a grey background, and list items line up their text, also on wrapped lines.
+The preview shows the note in a centred column of about 90 characters, with room between blocks. Headings get larger by level, down to level 5, with a line under the first two levels. Quotes have a bar on their left, code blocks a grey background, and list items line up their text, also on wrapped lines.
 
 Text you copy from the preview goes to the clipboard as Markdown source, so links and formatting are kept:
 
@@ -505,6 +535,8 @@ Task lists such as `- [ ] drain web01` show a check box. A click ticks it and wr
 Each code block has a **Copy** button in its top right corner. It copies the code as it is, ready to paste in a terminal. In a `console` block, such as the ones `--run` writes, it copies only the commands: the lines after a `$ ` or `# ` prompt, without the prompt and without the output. A line that ends with `\` takes the next line with it.
 
 Tables show as a grid with a bold header row on a grey band, and padded cells. A table wider than the preview scrolls sideways. Column alignment (`:---:`) is not shown.
+
+`~~text~~` shows struck through. A KB4IT admonition, `!!! warning "Title"` with its text indented by four spaces, shows as a tinted box with a bar on its left and the title in capitals, as on a KB4IT techdoc site. It can hold lists, code, tables and other admonitions, and can sit inside a list item. See [Formatting toolbar](#formatting-toolbar).
 
 ## Note's metadata
 
@@ -576,6 +608,8 @@ In the preview, the metadata is not part of the note. With **Metadata** on, it s
 | Ctrl+M | Show or hide the Note's metadata editor |
 | Enter | Continue a list, or end it on an empty item |
 | Ctrl+Shift+V | Paste as a code block |
+| Ctrl+B, Ctrl+I | Bold or italic |
+| Ctrl+K | Link |
 | Ctrl+T | Insert a `- HH:MM ` timeline line |
 | Ctrl+Shift+D, Ctrl+Shift+K | Duplicate or delete the lines |
 | Alt+Up, Alt+Down | Move the lines up or down |

@@ -7008,3 +7008,11 @@ fn palette_lists_format_actions() {
     press(&mut h, Modifiers::NONE, Key::Enter);
     assert_eq!(h.state().session.text, "!!! warning \"Warning\"\n    ");
 }
+
+#[test]
+fn help_describes_the_toolbar() {
+    let help = super::help::HELP;
+    for text in ["## Formatting toolbar", "| Ctrl+B | Bold", "| Ctrl+I | Italic", "| Ctrl+K | Link", "!!! note \"Backups\"", "**Table**", "**Vertical**"] {
+        assert!(help.contains(text), "the help does not say {text:?}");
+    }
+}
