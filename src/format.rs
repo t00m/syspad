@@ -247,6 +247,39 @@ pub fn admonition(text: &str, start: usize, end: usize, kind: &str) -> Edit {
     Edit { text: new, start: at, end: at }
 }
 
+/// Where a table's headers go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    /// In the first row.
+    Horizontal,
+    /// In the first column.
+    Vertical,
+}
+
+/// An empty table on lines of its own at the cursor line. Selects the first header text.
+pub fn table(text: &str, cursor: usize, layout: Layout, cols: usize, rows: usize) -> Edit {
+    let row = |cells: Vec<String>| format!("| {} |", cells.join(" | "));
+    let empty = |n: usize| vec![String::new(); n];
+    let (head, body): (String, Vec<String>) = match layout {
+        Layout::Horizontal => {
+            let names = (1..=cols).map(|i| format!("Column {i}")).collect();
+            (row(names), vec![row(empty(cols)); rows])
+        }
+        Layout::Vertical => {
+            let line = |i: usize| row(std::iter::once(format!("**Row {i}**")).chain(empty(cols - 1)).collect());
+            (row(empty(cols)), (1..=rows).map(line).collect())
+        }
+    };
+    let rule = format!("|{}|", vec!["---"; cols].join("|"));
+    let block = format!("{head}\n{rule}\n{}", body.join("\n"));
+    let (new, at) = own_lines(text, cursor, &block);
+    let (from, len) = match layout {
+        Layout::Horizontal => (at + 2, "Column 1".len()),
+        Layout::Vertical => (at + chars(&head) + 1 + chars(&rule) + 1 + 4, "Row 1".len()),
+    };
+    Edit { text: new, start: from, end: from + len }
+}
+
 /// Admonition types of the toolbar, in menu order.
 pub const ADMONITIONS: [&str; 12] = ["note", "info", "tip", "success", "question", "warning", "failure", "danger", "bug", "example", "quote", "important"];
 
@@ -507,5 +540,25 @@ mod tests {
         assert!(Action::Table.apply("", 0, 0).is_none());
         assert_eq!(ADMONITIONS.len(), 12);
         assert_eq!(LANGUAGES.len(), 25);
+    }
+
+    #[test]
+    fn horizontal_table() {
+        let e = table("", 0, Layout::Horizontal, 3, 2);
+        assert_eq!(e.text, "| Column 1 | Column 2 | Column 3 |\n|---|---|---|\n|  |  |  |\n|  |  |  |\n");
+        assert_eq!(shown(&e).lines().next().unwrap(), "| [Column 1] | Column 2 | Column 3 |");
+    }
+
+    #[test]
+    fn table_on_lines_of_its_own() {
+        let e = table("text", 4, Layout::Horizontal, 1, 1);
+        assert_eq!(e.text, "text\n\n| Column 1 |\n|---|\n|  |\n");
+    }
+
+    #[test]
+    fn vertical_table() {
+        let e = table("", 0, Layout::Vertical, 3, 2);
+        assert_eq!(e.text, "|  |  |  |\n|---|---|---|\n| **Row 1** |  |  |\n| **Row 2** |  |  |\n");
+        assert_eq!(shown(&e).lines().nth(2).unwrap(), "| **[Row 1]** |  |  |");
     }
 }
