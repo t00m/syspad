@@ -161,6 +161,170 @@ pub fn prefix(text: &str, start: usize, end: usize, kind: Prefix) -> Edit {
     })
 }
 
+/// Puts the touched lines, or an empty line, in a fenced code block for a language ("" for plain).
+/// The cursor goes to the start of the first line inside.
+pub fn code_block(text: &str, start: usize, end: usize, lang: &str) -> Edit {
+    let open = format!("```{lang}\n");
+    if start != end {
+        let (first, last) = crate::edit::touched(text, start, end);
+        let new = format!("{}{open}{}\n```{}", &text[..first], &text[first..last], &text[last..]);
+        let at = chars(&text[..first]) + chars(&open);
+        return Edit { text: new, start: at, end: at };
+    }
+    let (from, to, lead) = below(text, start);
+    let new = format!("{}{lead}{open}\n```{}", &text[..from], &text[to..]);
+    let at = chars(&text[..from]) + chars(lead) + chars(&open);
+    Edit { text: new, start: at, end: at }
+}
+
+/// Where a block goes with no selection: in place of a blank cursor line, or below it.
+/// Gives the byte span it replaces and the newline that goes first.
+fn below(text: &str, cursor: usize) -> (usize, usize, &'static str) {
+    let (line_start, line_end) = crate::edit::line_bounds(text, crate::edit::byte_at(text, cursor));
+    if text[line_start..line_end].trim().is_empty() { (line_start, line_end, "") } else { (line_end, line_end, "\n") }
+}
+
+fn chars(s: &str) -> usize {
+    s.chars().count()
+}
+
+/// Makes the selection the text of a link and selects `url`; with no selection inserts `[text](url)` and selects `text`.
+pub fn link(text: &str, start: usize, end: usize) -> Edit {
+    let (from, to) = (crate::edit::byte_at(text, start), crate::edit::byte_at(text, end));
+    if start == end {
+        let new = format!("{}[text](url){}", &text[..from], &text[from..]);
+        return Edit { text: new, start: start + 1, end: start + 5 };
+    }
+    let label = &text[from..to];
+    let new = format!("{}[{label}](url){}", &text[..from], &text[to..]);
+    let at = start + 1 + chars(label) + 2;
+    Edit { text: new, start: at, end: at + 3 }
+}
+
+/// Puts a block on lines of its own, with an empty line before and after it, at the cursor line.
+/// Returns the new text and the char where the block starts.
+pub fn own_lines(text: &str, cursor: usize, block: &str) -> (String, usize) {
+    let (line_start, line_end) = crate::edit::line_bounds(text, crate::edit::byte_at(text, cursor));
+    let pos = if text[line_start..line_end].trim().is_empty() { line_start } else { line_end };
+    let before = &text[..pos];
+    let after = &text[line_end..];
+    let lead = if before.is_empty() || before.ends_with("\n\n") {
+        ""
+    } else if before.ends_with('\n') {
+        "\n"
+    } else {
+        "\n\n"
+    };
+    let trail = if after.starts_with("\n\n") { "" } else { "\n" };
+    let at = chars(before) + chars(lead);
+    (format!("{before}{lead}{block}{trail}{after}"), at)
+}
+
+/// A `---` line at the cursor line, with an empty line before and after it. The cursor goes below it.
+pub fn rule(text: &str, start: usize, _end: usize) -> Edit {
+    let (new, at) = own_lines(text, start, "---");
+    let to = at + 4;
+    Edit { text: new, start: to, end: to }
+}
+
+/// A `!!! kind "Kind"` line with the touched lines, or one line of four spaces, indented below it.
+pub fn admonition(text: &str, start: usize, end: usize, kind: &str) -> Edit {
+    let mut title = kind.chars();
+    let title: String = title.next().map(|c| c.to_uppercase().chain(title).collect()).unwrap_or_default();
+    let head = format!("!!! {kind} \"{title}\"\n");
+    if start != end {
+        let (first, last) = crate::edit::touched(text, start, end);
+        let body: Vec<String> =
+            text[first..last].split('\n').map(|l| if l.trim().is_empty() { l.to_string() } else { format!("    {l}") }).collect();
+        let block = format!("{head}{}", body.join("\n"));
+        let new = format!("{}{block}{}", &text[..first], &text[last..]);
+        let from = chars(&text[..first]);
+        return Edit { text: new, start: from, end: from + chars(&block) };
+    }
+    let (from, to, lead) = below(text, start);
+    let new = format!("{}{lead}{head}    {}", &text[..from], &text[to..]);
+    let at = chars(&text[..from]) + chars(lead) + chars(&head) + 4;
+    Edit { text: new, start: at, end: at }
+}
+
+/// Admonition types of the toolbar, in menu order.
+pub const ADMONITIONS: [&str; 12] = ["note", "info", "tip", "success", "question", "warning", "failure", "danger", "bug", "example", "quote", "important"];
+
+/// Code block languages of the toolbar, in menu order, after Plain.
+pub const LANGUAGES: [&str; 25] = [
+    "console", "bash", "sh", "powershell", "bat", "sql", "python", "perl", "yaml", "json", "toml", "ini", "xml", "html", "css",
+    "javascript", "go", "rust", "c", "java", "dockerfile", "nginx", "apache", "diff", "log",
+];
+
+/// One choice of the toolbar. Toolbar, keys and palette all run these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Bold,
+    Italic,
+    Strike,
+    Code,
+    /// 0 is Normal text.
+    Heading(usize),
+    List(Prefix),
+    /// Language, "" for plain.
+    CodeBlock(&'static str),
+    /// Opens the table dialog.
+    Table,
+    Link,
+    Rule,
+    Admonition(&'static str),
+}
+
+impl Action {
+    /// Name in hover texts and the palette.
+    pub fn name(self) -> String {
+        match self {
+            Action::Bold => "Bold".into(),
+            Action::Italic => "Italic".into(),
+            Action::Strike => "Strikethrough".into(),
+            Action::Code => "Inline code".into(),
+            Action::Heading(0) => "Normal text".into(),
+            Action::Heading(n) => format!("Heading {n}"),
+            Action::List(Prefix::Bullet) => "Bullet list".into(),
+            Action::List(Prefix::Numbered) => "Numbered list".into(),
+            Action::List(Prefix::Task) => "Task list".into(),
+            Action::List(Prefix::Quote) => "Quote".into(),
+            Action::CodeBlock("") => "Code block plain".into(),
+            Action::CodeBlock(lang) => format!("Code block {lang}"),
+            Action::Table => "Table…".into(),
+            Action::Link => "Link".into(),
+            Action::Rule => "Horizontal rule".into(),
+            Action::Admonition(kind) => format!("Admonition {kind}"),
+        }
+    }
+
+    pub fn key(self) -> Option<&'static str> {
+        match self {
+            Action::Bold => Some("Ctrl+B"),
+            Action::Italic => Some("Ctrl+I"),
+            Action::Link => Some("Ctrl+K"),
+            _ => None,
+        }
+    }
+
+    /// The edit on text and a char range. None for Table, which asks its size first.
+    pub fn apply(self, text: &str, start: usize, end: usize) -> Option<Edit> {
+        Some(match self {
+            Action::Bold => wrap(text, start, end, "**"),
+            Action::Italic => wrap(text, start, end, "*"),
+            Action::Strike => wrap(text, start, end, "~~"),
+            Action::Code => wrap(text, start, end, "`"),
+            Action::Heading(level) => heading(text, start, end, level),
+            Action::List(kind) => prefix(text, start, end, kind),
+            Action::CodeBlock(lang) => code_block(text, start, end, lang),
+            Action::Table => return None,
+            Action::Link => link(text, start, end),
+            Action::Rule => rule(text, start, end),
+            Action::Admonition(kind) => admonition(text, start, end, kind),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,5 +446,66 @@ mod tests {
         assert_eq!(prefix("a\nb", 0, 3, Prefix::Quote).text, "> a\n> b");
         // The prefix goes after the indent.
         assert_eq!(prefix("  a", 0, 0, Prefix::Bullet).text, "  - a");
+    }
+
+    #[test]
+    fn code_block_wraps_lines() {
+        assert_eq!(shown(&code_block("ls -l", 0, 5, "bash")), "```bash\n[]ls -l\n```");
+        assert_eq!(code_block("a\nls\nb", 2, 4, "sh").text, "a\n```sh\nls\n```\nb");
+    }
+
+    #[test]
+    fn plain_code_block() {
+        assert_eq!(shown(&code_block("", 0, 0, "")), "```\n[]\n```");
+        // Below a line with text.
+        assert_eq!(shown(&code_block("text", 4, 4, "sql")), "text\n```sql\n[]\n```");
+    }
+
+    #[test]
+    fn link_selects_url() {
+        let e = link("see docs now", 4, 8);
+        assert_eq!(e.text, "see [docs](url) now");
+        assert_eq!((e.start, e.end), (11, 14));
+    }
+
+    #[test]
+    fn link_without_selection_selects_text() {
+        let e = link("go ", 3, 3);
+        assert_eq!(e.text, "go [text](url)");
+        assert_eq!((e.start, e.end), (4, 8));
+    }
+
+    #[test]
+    fn rule_on_its_own_line() {
+        let e = rule("text", 4, 4);
+        assert_eq!(e.text, "text\n\n---\n");
+        assert_eq!((e.start, e.end), (10, 10));
+        assert_eq!(rule("a\nb", 0, 0).text, "a\n\n---\n\nb");
+        assert_eq!(rule("", 0, 0).text, "---\n");
+    }
+
+    #[test]
+    fn admonition_indents_the_selection() {
+        assert_eq!(admonition("Back up first.", 0, 14, "warning").text, "!!! warning \"Warning\"\n    Back up first.");
+        assert_eq!(admonition("a\n\nb", 0, 4, "tip").text, "!!! tip \"Tip\"\n    a\n\n    b");
+    }
+
+    #[test]
+    fn empty_admonition() {
+        assert_eq!(shown(&admonition("", 0, 0, "note")), "!!! note \"Note\"\n    []");
+        assert_eq!(shown(&admonition("text", 2, 2, "bug")), "text\n!!! bug \"Bug\"\n    []");
+    }
+
+    #[test]
+    fn actions_name_their_choices() {
+        assert_eq!(Action::Admonition("warning").name(), "Admonition warning");
+        assert_eq!(Action::CodeBlock("").name(), "Code block plain");
+        assert_eq!(Action::Heading(0).name(), "Normal text");
+        assert_eq!(Action::Heading(3).name(), "Heading 3");
+        assert_eq!(Action::Bold.key(), Some("Ctrl+B"));
+        assert_eq!(Action::Rule.apply("text", 4, 4).unwrap().text, "text\n\n---\n");
+        assert!(Action::Table.apply("", 0, 0).is_none());
+        assert_eq!(ADMONITIONS.len(), 12);
+        assert_eq!(LANGUAGES.len(), 25);
     }
 }
