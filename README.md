@@ -207,7 +207,7 @@ Each new note opens in its own tab; the last one is active. Files that were not 
 
 ## Browse
 
-The left panel starts with the ☰ menu (backup, restore, notes folder, import, git sync, settings, help and about), then a dropdown with its five views, each shown with its icon and name: **Notes** (Ctrl+1), **Bookmarks** (Ctrl+2), **Templates** (Ctrl+3), **Attachments** (Ctrl+4) and **Images** (Ctrl+5). The keys work from anywhere, and the command palette has them too, as **View: Notes** and so on.
+The left panel starts with the ☰ menu (backup, restore, notes folder, import, git sync, settings, help and about), then a dropdown with its six views, each shown with its icon and name: **Notes** (Ctrl+1), **Bookmarks** (Ctrl+2), **Templates** (Ctrl+3), **Attachments** (Ctrl+4), **Images** (Ctrl+5) and **Tasks** (Ctrl+6). The keys work from anywhere, and the command palette has them too, as **View: Notes** and so on.
 
 **Notes** lists the notes of this month and last month, newest first: the **Recent** period. The last row says how many older notes it hides; click **Show all** to see every note. Narrow the list down with:
 
@@ -225,6 +225,8 @@ The left panel starts with the ☰ menu (backup, restore, notes folder, import, 
 
 **Attachments** lists the files you keep next to your notes, and **Images** the pictures. See [Attachments and images](#attachments-and-images).
 
+**Tasks** gathers the open work of all notes. See [Tasks](#tasks).
+
 In **Notes**, the notes sit in a tree, newest first: a row per year, such as `2026 (42)`, under it a row per month, such as `12 December (17)`, under that a row per day, such as `17 Thu (3)`, and under the day its notes. Each row says how many notes it holds.
 
 - Click a year, month or day to show or hide what is under it. Closing a year and opening it again shows its months and days as you left them.
@@ -241,7 +243,7 @@ The left panel takes at most a third of the window.
 
 ### Actions on a note
 
-Click a note to open it. The ••• button, or a right click on the note, opens a menu with all actions: **Open**, **Edit**, **Duplicate**, **Change timestamp…**, **Bookmark**, **Export…**, **Move to trash** and, with more than one repository, **Move to repository**.
+Click a note to open it. The ••• button, or a right click on the note, opens a menu with all actions: **Open**, **Edit**, **Duplicate**, **Change timestamp…**, **Bookmark**, **Export…**, **Export as HTML…**, **Move to trash** and, with more than one repository, **Move to repository**.
 
 - **Edit** opens the note in the editor.
 - **Duplicate** saves a copy of the note as a new note, with the current time and the same project, and opens it. If the note is open with unsaved changes, syspad asks first.
@@ -260,6 +262,22 @@ The buttons below the list act on all selected notes: **Export…**, **Bookmark*
 ### Export
 
 One note is saved as a `.md` file, several notes as a zip file. Notes are exported as saved: unsaved changes are left out. **☰ > Restore…** can read that zip. An existing file is replaced only if you chose it in the system file dialog. On Linux, only you can read the exported file.
+
+**Export as HTML…** saves one note as a web page, for someone who doesn't use syspad, or as a PDF:
+
+- The page is one `.html` file. Its images are inside it, so it can be mailed alone. Pictures over 10 MB, and pictures on the web, stay links.
+- It looks like the preview: headings, code blocks, tables, task boxes and KB4IT admonitions. Its metadata shows as a table at the top. It has no scripts.
+- Open it in a web browser and print it, choosing **Save as PDF**, to get a PDF. The page has print styles: no code block, table or picture is cut between two pages.
+- The command palette has **Export as HTML…** for the open note. Like **Export…**, it exports the saved text.
+
+## Tasks
+
+**Tasks** (Ctrl+6, or **View: Tasks** in the command palette) gathers the open work of all notes of the folder. The box at its top filters both lists by title, project, kind, status, priority or box text.
+
+- **Open records**: notes whose metadata makes them a record still open: `WorkType` is Change, Incident, Task or Meeting, and `Status` is New, Open, Draft or Planned. The highest `Priority` comes first, from Critical to Low, then notes without one; within a priority, the newest first. Each row shows the title, then the kind, status, priority, project and date.
+- **Open boxes**: every `- [ ]` box not ticked yet, under the title and project of its note, newest note first. Boxes inside code blocks don't count, as in the status bar.
+
+Click a record to open its note. Click a box to open its note at that box. Tick the box in the preview and save: it leaves the list. The lists follow every save, and every change another program makes.
 
 ## Templates
 
@@ -341,6 +359,13 @@ Ctrl+G or **Find** opens the find bar. It also opens when you click a search res
 - All matches are marked. Enter and F3 go to the next one, Shift+Enter and Shift+F3 to the previous one. Esc closes the bar.
 - Case, accents and the number of spaces don't matter, as in the notes search.
 - The preview marks the paragraph, list item or code block that holds the match.
+
+Ctrl+H, or **Replace…** at the right of the find bar, shows a second row to replace matches. The command palette has it as **Replace in this note**.
+
+- Type the new text in **Replace with**. It goes in as typed: the match ignores case and accents, the new text does not.
+- **Replace**, or Enter in that box, replaces the current match and goes to the next one. With no current match, it goes to the first one first.
+- **Replace all** replaces every match of the note at once, and the status bar says how many.
+- Replacing switches to the editor. Nothing is saved until Ctrl+S, and Ctrl+Z takes the change back.
 
 ## Backup and restore
 
@@ -542,6 +567,24 @@ Tables show as a grid with a bold header row on a grey band, and padded cells. A
 
 `~~text~~` shows struck through. A KB4IT admonition, `!!! warning "Title"` with its text indented by four spaces, shows as a tinted box with a bar on its left and the title in capitals, as on a KB4IT techdoc site. It can hold lists, code, tables and other admonitions, and can sit inside a list item. See [Formatting toolbar](#formatting-toolbar).
 
+Images show in the note: `![error](resources/images/error.png)` draws the picture. png, jpg, gif, webp, bmp and svg work. A path is read from the notes folder; a full path works too.
+
+- A picture keeps its own size, unless it is wider than the column: then it is scaled down, and keeps its shape.
+- It sits on its own line. Hover it to see its alt text, or its file name without one. A click opens the file, as its link does.
+- A picture that can't be found, and one on the web, stays a link with its alt text. syspad never downloads anything.
+- A picture changed by another program shows again as it is now.
+
+A link to another note opens it. See [Links between notes](#links-between-notes).
+
+## Links between notes
+
+A note links to another one with the other note's file name, as KB4IT does: `[Kernel update](20261201_193400-infra.md)`. `./` in front and an `#anchor` after the name work too.
+
+- **Link to note…**, in the editor's right-click menu or the command palette, lists the other notes, the last changed first. Type a few letters of a title or a project and press Enter. The link goes in at the cursor, with the note's title as text. Text you selected on one line becomes the link text instead.
+- In the preview, a click on the link opens the note in a tab, or goes to its tab. Hover it to see the file name. A link to a note that is not there says `Note not found: <name>` in the status bar.
+- **Linked from**, at the end of the preview, lists every note that links to this one, newest first, as title and project. Click one to open it. A link in a code block is not a link.
+- A note gets another file name when you change its project and save, or use **Change timestamp…**. The links to it in other notes then follow: syspad changes the address of each link, never its text, and saves those notes. With git sync on, they go into one commit: `syspad: update links to <note>`. A note that is open with unsaved text is left as it is, and the status bar says `links in 1 note with unsaved text not updated`: fix that link by hand. Moving a note to another repository or to the trash leaves links to it as they are.
+
 ## Note's metadata
 
 A note can start with metadata, also called YAML front matter: `Key: value` lines between two `---` lines at the very top. syspad follows the rules of the kb4itdoc skill of [KB4IT](https://github.com/t00m/KB4IT/), so a notes folder can be published as a KB4IT site.
@@ -608,6 +651,7 @@ In the preview, the metadata is not part of the note. With **Metadata** on, it s
 | Ctrl+L | Go to the project picker |
 | Ctrl+F | Search notes, with the old query selected |
 | Ctrl+G | Find in this note |
+| Ctrl+H | Replace in this note |
 | Ctrl+R | Run a command and insert its output |
 | Ctrl+M | Show or hide the Note's metadata editor |
 | Enter | Continue a list, or end it on an empty item |
@@ -620,7 +664,7 @@ In the preview, the metadata is not part of the note. With **Metadata** on, it s
 | Ctrl+Shift+P | Command palette |
 | Ctrl+O | Quick open a note |
 | Ctrl+Shift+O | Notes repositories |
-| Ctrl+1 to Ctrl+5 | Notes, Bookmarks, Templates, Attachments or Images view |
+| Ctrl+1 to Ctrl+6 | Notes, Bookmarks, Templates, Attachments, Images or Tasks view |
 | Ctrl+J | Go to a line |
 | Tab, Shift+Tab | Indent or outdent the selected lines or the list item |
 | F3, Shift+F3 | Next or previous match |

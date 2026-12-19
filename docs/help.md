@@ -130,6 +130,17 @@ Ctrl+P switches between the editor and the preview. The note shows in a centred 
 - Text copied from the preview goes to the clipboard as Markdown.
 - Tables show as a grid with a grey header row. A wide table scrolls sideways.
 - `~~text~~` shows struck through, and a `!!!` admonition as a box (see [Formatting toolbar](#formatting-toolbar)).
+- Images show in the note: png, jpg, gif, webp, bmp and svg. A wide picture is scaled down to the column. A click opens the file. A picture that can't be found, or one on the web, stays a link.
+- A link to another note opens it in a tab. See [Links between notes](#links-between-notes).
+
+## Links between notes
+
+A note links to another one with its file name: `[Kernel update](20261201_193400-infra.md)`. KB4IT reads the same links.
+
+- **Link to note…**, in the editor menu or the command palette, lists the other notes. Type a few letters of a title or project and press Enter: the link goes in at the cursor, with the note's title as its text. Selected text becomes the link text instead.
+- In the preview, a click on the link opens the note. A link to a note that is gone says `Note not found` in the status bar.
+- **Linked from**, at the end of the preview, lists the notes that link to this one. Click one to open it.
+- When a note gets another name, because its project or timestamp changed, the links to it in other notes follow. syspad saves those notes, and with git sync on commits them as `syspad: update links to <note>`. A note with unsaved text in a tab is left as it is, and the status bar says so.
 
 ## Note's metadata
 
@@ -158,9 +169,16 @@ Ctrl+G or **Find** opens the find bar.
 - Case, accents and extra spaces don't matter.
 - Esc closes the bar.
 
+Ctrl+H, or **Replace…** in the find bar, opens a second row to replace matches. Type the new text, then:
+
+- **Replace**, or Enter in that box, replaces the current match and goes to the next one.
+- **Replace all** replaces every match of the note at once.
+
+The new text goes in as you typed it. The note changes in the editor only: Ctrl+S saves it, and Ctrl+Z takes the change back.
+
 ## Browse notes
 
-The left panel has five views. Pick one in the dropdown next to the ☰ menu, or press its key: **Notes** (Ctrl+1), **Bookmarks** (Ctrl+2), **Templates** (Ctrl+3), **Attachments** (Ctrl+4) and **Images** (Ctrl+5).
+The left panel has six views. Pick one in the dropdown next to the ☰ menu, or press its key: **Notes** (Ctrl+1), **Bookmarks** (Ctrl+2), **Templates** (Ctrl+3), **Attachments** (Ctrl+4), **Images** (Ctrl+5) and **Tasks** (Ctrl+6).
 
 **Notes** starts with the notes of this month and last month: the **Recent** period. The last row says how many older notes are hidden; click **Show all** to see them all.
 
@@ -173,7 +191,9 @@ Narrow the list down with:
 - **Metadata** shows the notes whose metadata gives a value to a property, such as Product is RHEL. It is there once a note has metadata.
 - **Period** shows the recent notes, all of them, or a year, month, week or day. A search looks in every note while the period is Recent. `<` and `>` step to the previous or next one; a calendar shows for month, week and day.
 
-The ••• button or a right click on a note opens its actions: **Open**, **Edit**, **Duplicate**, **Change timestamp…**, **Bookmark**, **Export…**, **Move to trash** and, with more than one repository, **Move to repository**.
+The ••• button or a right click on a note opens its actions: **Open**, **Edit**, **Duplicate**, **Change timestamp…**, **Bookmark**, **Export…**, **Export as HTML…**, **Move to trash** and, with more than one repository, **Move to repository**.
+
+- **Export as HTML…** saves the note as one web page, with its images inside it and its metadata as a table at the top. Open it in a web browser to read it, or print it there and choose **Save as PDF**. As with **Export…**, the saved text is exported. The command palette runs it for the open note.
 
 - **Change timestamp…** gives the note another date and time. Type it as `YYYY-MM-DD HH:MM:SS` and click **Change**: the file is renamed, its text, project and bookmark stay, and the note moves to its new day. If another note already has that name, syspad says the name already exists and changes nothing. Unsaved changes are asked about first. The command palette runs it for the open note.
 
@@ -183,6 +203,15 @@ The ••• button or a right click on a note opens its actions: **Open**, **E
 Select several notes with Ctrl+click and Shift+click. Only notes you can see are selected; closing a row drops the notes under it from the selection. The buttons below the list then export, bookmark, trash or move them all. Esc clears the selection.
 
 The list follows the notes folder: a note another program adds, renames or removes shows up within two seconds. F5 reads the folder at once.
+
+## Tasks
+
+**Tasks** (Ctrl+6) gathers the open work of all notes, with a box on top to filter it.
+
+- **Open records**: notes whose metadata makes them a Change, Incident, Task or Meeting with a Status of New, Open, Draft or Planned. The highest Priority comes first, then the newest. Each row shows the kind, the status, the priority, the project and the date.
+- **Open boxes**: every `- [ ]` box not ticked yet, under the title of its note, newest note first. Boxes in code blocks don't count.
+
+Click a row to open its note; a box opens the note at that box. Tick a box in the preview and save the note: it leaves the list.
 
 ## Templates
 
@@ -410,6 +439,7 @@ If a window is already open on the same notes folder, a new start hands its work
 | Ctrl+L | Go to the project field |
 | Ctrl+F | Search notes |
 | Ctrl+G | Find in this note |
+| Ctrl+H | Replace in this note |
 | Ctrl+R | Run a command |
 | Ctrl+M | Note's metadata editor |
 | Enter | Continue a list, or end it on an empty item |
@@ -422,7 +452,7 @@ If a window is already open on the same notes folder, a new start hands its work
 | Ctrl+Shift+P | Command palette |
 | Ctrl+O | Quick open a note |
 | Ctrl+Shift+O | Notes repositories |
-| Ctrl+1 to Ctrl+5 | Notes, Bookmarks, Templates, Attachments or Images view |
+| Ctrl+1 to Ctrl+6 | Notes, Bookmarks, Templates, Attachments, Images or Tasks view |
 | Ctrl+J | Go to a line |
 | Tab, Shift+Tab | Indent or outdent the selected lines or the list item |
 | F3, Shift+F3 | Next or previous match |
