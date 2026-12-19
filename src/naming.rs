@@ -40,6 +40,14 @@ pub fn sanitize_file_stem(raw: &str) -> Option<String> {
     (!name.is_empty() && !reserved).then(|| name.to_string())
 }
 
+/// Form of a timestamp the user types, as the status bar shows it.
+pub const TYPED_FORMAT: &str = "%Y-%m-%d %H:%M:%S";
+
+/// Reads a timestamp typed as `YYYY-MM-DD HH:MM:SS`. None for anything else.
+pub fn parse_typed(text: &str) -> Option<NaiveDateTime> {
+    NaiveDateTime::parse_from_str(text.trim(), TYPED_FORMAT).ok()
+}
+
 pub fn note_filename(ts: NaiveDateTime, sep: char, project: &str) -> String {
     format!("{}{sep}{project}.md", format_timestamp(ts))
 }
@@ -131,6 +139,14 @@ mod tests {
         assert_eq!(sanitize_file_stem("compact"), Some("compact".into()));
         for bad in ["", " . ", "///", "con", "Com1", "nul.x"] {
             assert_eq!(sanitize_file_stem(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn parses_typed_timestamp() {
+        assert_eq!(parse_typed(" 2026-11-30 08:00:00 "), Some(dt(2026, 11, 30, 8, 0, 0)));
+        for bad in ["30/11/2026", "2026-11-30", "2026-13-01 00:00:00", "2026-11-30 08:00", ""] {
+            assert_eq!(parse_typed(bad), None, "{bad}");
         }
     }
 }

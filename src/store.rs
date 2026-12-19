@@ -148,6 +148,21 @@ impl NoteStore {
         Ok(self.meta(path, meta.timestamp, meta.sep, project, text))
     }
 
+    /// Gives a note another timestamp by renaming its file. Refuses a name that is taken.
+    pub fn retime(&self, meta: &NoteMeta, ts: NaiveDateTime) -> io::Result<NoteMeta> {
+        if ts == meta.timestamp {
+            return Ok(meta.clone());
+        }
+        let path = self.path_for(ts, meta.sep, &meta.project);
+        if path.exists() && !same_file(&path, &meta.path) {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{name} already exists")));
+        }
+        // A rename keeps the bytes and the mode, and moves a symlink as a symlink.
+        fs::rename(&meta.path, &path)?;
+        Ok(NoteMeta { path, timestamp: ts, ..meta.clone() })
+    }
+
     /// Moves a note, template or attachment into `.trash`, adding ` (2)`, ` (3)` and so on before the extension if the name is taken.
     pub fn trash(&self, file: &Path) -> io::Result<PathBuf> {
         let trash = self.dir.join(".trash");
@@ -604,5 +619,74 @@ mod tests {
         let moved = store.save_existing(&note, "ops", "c").unwrap();
         assert!(moved.path.is_symlink() && !link.is_symlink());
         assert_eq!(fs::read_to_string(&real).unwrap(), "c");
+    }
+
+    fn day(d: u32, h: u32) -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(2026, 11, d).unwrap().and_hms_opt(h, 0, 0).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn retime_renames_and_keeps_text_and_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        let note = store.save_new(dt(19, 34, 0), "infra", "# Disk\ndf -h").unwrap();
+        fs::set_permissions(&note.path, fs::Permissions::from_mode(0o640)).unwrap();
+        let new = store.retime(&note, day(30, 8)).unwrap();
+        assert_eq!(new.path, tmp.path().join("20261130_080000-infra.md"));
+        assert_eq!((new.timestamp, new.sep, new.project.as_str(), new.title.as_str()), (day(30, 8), '-', "infra", "# Disk"));
+        assert_eq!(fs::read_to_string(&new.path).unwrap(), "# Disk\ndf -h");
+        assert_eq!(mode(&new.path), 0o640);
+        assert!(!note.path.exists());
+    }
+
+    #[test]
+    fn retime_keeps_underscore() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        fs::write(tmp.path().join("20261201_191608_project_setup.md"), "a").unwrap();
+        let new = store.retime(&scanned(&store, "20261201_191608_project_setup.md"), day(30, 8)).unwrap();
+        assert_eq!(new.path, tmp.path().join("20261130_080000_project_setup.md"));
+    }
+
+    #[test]
+    fn retime_refuses_a_taken_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        let taken = store.save_new(day(30, 8), "infra", "first").unwrap();
+        let note = store.save_new(dt(19, 34, 0), "infra", "second").unwrap();
+        let err = store.retime(&note, day(30, 8)).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(err.to_string(), "20261130_080000-infra.md already exists");
+        assert_eq!(fs::read_to_string(&taken.path).unwrap(), "first");
+        assert_eq!(fs::read_to_string(&note.path).unwrap(), "second");
+    }
+
+    #[test]
+    fn retime_to_the_same_time_changes_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        let note = store.save_new(dt(19, 34, 0), "infra", "a").unwrap();
+        assert_eq!(store.retime(&note, dt(19, 34, 0)).unwrap(), note);
+        assert!(note.path.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn retime_failure_keeps_the_old_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        let note = store.save_new(dt(19, 34, 0), "infra", "a").unwrap();
+        fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o555)).unwrap();
+        let result = store.retime(&note, day(30, 8));
+        fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        // Root may write anywhere, so the failure can only be seen as another user.
+        if result.is_ok() {
+            return;
+        }
+        assert_eq!(fs::read_to_string(&note.path).unwrap(), "a");
+        assert!(!tmp.path().join("20261130_080000-infra.md").exists());
     }
 }
