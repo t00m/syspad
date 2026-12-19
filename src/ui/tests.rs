@@ -7173,3 +7173,136 @@ fn help_describes_the_template_chooser() {
         assert!(help.contains(text), "the help does not say {text:?}");
     }
 }
+
+/// Opens Change timestamp from the menu of note row `n`.
+fn retime_row(h: &mut Harness<'_, SyspadApp>, n: usize) {
+    row_menu(h, n, "Change timestamp…");
+}
+
+fn retime_input(h: &Harness<'_, SyspadApp>) -> Option<String> {
+    h.state().retime_dialog.as_ref().map(|d| d.input.clone())
+}
+
+/// Types a timestamp in the open window and clicks Change.
+fn retime_to(h: &mut Harness<'_, SyspadApp>, text: &str) {
+    h.state_mut().retime_dialog.as_mut().unwrap().input = text.into();
+    h.run();
+    h.get_by_label("Change").click();
+    h.run();
+}
+
+#[test]
+fn change_timestamp_from_the_note_menu() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_193400-infra.md"), "Disk").unwrap();
+    let mut h = harness(tmp.path());
+    retime_row(&mut h, 0);
+    h.get_by_label("Change timestamp");
+    assert_eq!(retime_input(&h).as_deref(), Some("2026-12-01 19:34:00"));
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert!(retime_input(&h).is_none());
+    assert_eq!(names(tmp.path()), ["20261201_193400-infra.md"]);
+}
+
+#[test]
+fn change_timestamp_from_the_palette() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_193400-infra.md"), "Disk").unwrap();
+    let mut h = harness(tmp.path());
+    palette(&mut h, "Change timestamp");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(retime_input(&h).is_none());
+    assert_eq!(h.state().status.as_deref(), Some("Save the note first"));
+    open_note(&mut h, "Disk");
+    palette(&mut h, "Change timestamp");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(retime_input(&h).as_deref(), Some("2026-12-01 19:34:00"));
+}
+
+#[test]
+fn changed_timestamp_moves_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    open_note(&mut h, "BRAVO");
+    let alpha = h.state().notes.iter().find(|n| n.title == "ALPHA").unwrap().clone();
+    h.state_mut().toggle_bookmark(&alpha);
+    // Newest first: BRAVO, then ALPHA.
+    retime_row(&mut h, 1);
+    retime_to(&mut h, "2026-11-30 08:00:00");
+    assert!(retime_input(&h).is_none());
+    let new = tmp.path().join("20261130_080000-aaa.md");
+    assert_eq!(names(tmp.path()).iter().filter(|n| n.ends_with(".md")).collect::<Vec<_>>(), ["20261130_080000-aaa.md", "20261203_100000-bbb.md"]);
+    assert_eq!(h.state().status.as_deref(), Some("Renamed 20261203_090000-aaa.md to 20261130_080000-aaa.md"));
+    assert!(h.state().notes.iter().any(|n| n.path == new));
+    assert!(h.state().bookmarks.contains(&new));
+    // The parked tab follows, so a later save writes the new name.
+    press(&mut h, Modifiers::COMMAND, Key::Tab);
+    assert_eq!(h.state().session.meta.as_ref().unwrap().path, new);
+    h.get_by_label("2026-11-30 08:00:00");
+    h.state_mut().preview = false;
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::End);
+    type_text(&mut h, "!");
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert_eq!(fs::read_to_string(&new).unwrap(), "ALPHA!");
+    assert!(!tmp.path().join("20261203_090000-aaa.md").exists());
+}
+
+#[test]
+fn bad_timestamp_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_193400-infra.md"), "Disk").unwrap();
+    let mut h = harness(tmp.path());
+    retime_row(&mut h, 0);
+    retime_to(&mut h, "30/11/2026");
+    h.get_by_label("Use the form YYYY-MM-DD HH:MM:SS");
+    assert!(retime_input(&h).is_some());
+    assert_eq!(names(tmp.path()), ["20261201_193400-infra.md"]);
+}
+
+#[test]
+fn taken_timestamp_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261203_090000-infra.md"), "ALPHA").unwrap();
+    fs::write(tmp.path().join("20261203_100000-infra.md"), "BRAVO").unwrap();
+    let mut h = harness(tmp.path());
+    retime_row(&mut h, 0);
+    retime_to(&mut h, "2026-12-03 09:00:00");
+    h.get_by_label("20261203_090000-infra.md already exists");
+    assert!(retime_input(&h).is_some());
+    assert_eq!(fs::read_to_string(tmp.path().join("20261203_090000-infra.md")).unwrap(), "ALPHA");
+    assert_eq!(fs::read_to_string(tmp.path().join("20261203_100000-infra.md")).unwrap(), "BRAVO");
+}
+
+#[test]
+fn changed_timestamp_is_committed() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = sync_harness(&r);
+    at_dec_2026(&mut h);
+    retime_row(&mut h, 0);
+    retime_to(&mut h, "2026-11-30 08:00:00");
+    settle_commit(&mut h, &r, "syspad: rename 20261201_090000-infra.md to 20261130_080000-infra.md");
+    assert_eq!(r.git().run(&["ls-files", "*.md"]).unwrap().stdout, "20261130_080000-infra.md\n");
+}
+
+#[test]
+fn change_timestamp_asks_about_unsaved_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261203_090000-aaa.md"), "ALPHA").unwrap();
+    let mut h = harness(tmp.path());
+    edit_note(&mut h, "ALPHA");
+    press(&mut h, Modifiers::COMMAND, Key::End);
+    type_text(&mut h, " more");
+    retime_row(&mut h, 0);
+    assert!(retime_input(&h).is_none());
+    answer(&mut h, "Cancel");
+    assert!(retime_input(&h).is_none());
+    retime_row(&mut h, 0);
+    answer(&mut h, "Save");
+    assert_eq!(retime_input(&h).as_deref(), Some("2026-12-03 09:00:00"));
+    assert_eq!(fs::read_to_string(tmp.path().join("20261203_090000-aaa.md")).unwrap(), "ALPHA more");
+}

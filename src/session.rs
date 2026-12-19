@@ -19,6 +19,8 @@ pub enum Action {
     UseFolder(PathBuf),
     /// Saves a copy of this note as a new note and shows it.
     Duplicate(NoteMeta),
+    /// Asks for another timestamp of this note.
+    Retime(NoteMeta),
     /// Shows the tab with this id.
     Switch(u64),
     CloseTab(u64),

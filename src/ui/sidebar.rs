@@ -214,6 +214,7 @@ pub(super) enum RowAction {
     Open(NoteMeta),
     Edit(NoteMeta),
     Duplicate(NoteMeta),
+    Retime(NoteMeta),
     Delete(NoteMeta),
     Bookmark(NoteMeta),
     Export(NoteMeta),
@@ -287,6 +288,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         }
         Some(RowAction::Edit(meta)) => app.request(Action::Open { meta, edit: true, query }, &ctx),
         Some(RowAction::Duplicate(meta)) => app.request(Action::Duplicate(meta), &ctx),
+        Some(RowAction::Retime(meta)) => app.request(Action::Retime(meta), &ctx),
         Some(RowAction::Delete(meta)) => app.pending_delete = vec![meta],
         Some(RowAction::Bookmark(meta)) => app.toggle_bookmark(&meta),
         Some(RowAction::Export(meta)) => app.open_export(vec![meta.path]),
@@ -787,6 +789,7 @@ fn note_menu(ui: &mut egui::Ui, note: &NoteMeta, marked: bool, clicked: &mut Opt
     item("Open", RowAction::Open);
     item("Edit", RowAction::Edit);
     item("Duplicate", RowAction::Duplicate);
+    item("Change timestamp…", RowAction::Retime);
     item(bookmark_label(marked), RowAction::Bookmark);
     item("Export…", RowAction::Export);
     item("Move to trash", RowAction::Delete);

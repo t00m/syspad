@@ -46,6 +46,17 @@ impl SyspadApp {
         if i == self.active { &self.session } else { &self.tabs[i].parked.session }
     }
 
+    /// Points every tab that shows the note at `old` to its new file.
+    pub(super) fn renamed_in_tabs(&mut self, old: &Path, new: &NoteMeta) {
+        for i in 0..self.tabs.len() {
+            let s = if i == self.active { &mut self.session } else { &mut self.tabs[i].parked.session };
+            if holds(s, old) {
+                s.timestamp = new.timestamp;
+                s.meta = Some(new.clone());
+            }
+        }
+    }
+
     fn next_id(&mut self) -> u64 {
         self.last_id += 1;
         self.last_id

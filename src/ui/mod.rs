@@ -20,6 +20,7 @@ mod sync;
 mod tabs;
 mod templates;
 mod attachments;
+mod retime;
 
 use std::path::PathBuf;
 
@@ -118,6 +119,8 @@ pub struct SyspadApp {
     template_delete: Option<String>,
     /// The "Choose a template" window of a new note.
     new_dialog: Option<templates::NewNoteDialog>,
+    /// The "Change timestamp" window.
+    retime_dialog: Option<retime::RetimeDialog>,
     /// Open dialog for backup, restore or the notes folder.
     files: Option<files::FilesDialog>,
     /// Where the notes folder is remembered. None keeps the choice for this session only.
@@ -228,6 +231,7 @@ impl SyspadApp {
             template: None,
             template_delete: None,
             new_dialog: None,
+            retime_dialog: None,
             files: None,
             folders: None,
             repos: Vec::new(),
@@ -700,12 +704,23 @@ impl SyspadApp {
             self.session.pending = Some(action);
             return;
         }
+        // A note with unsaved text is asked about in its tab before it gets another timestamp.
+        if let Action::Retime(meta) = &action
+            && let Some(i) = self.tab_of(&meta.path)
+            && self.tab_session(i).needs_save()
+        {
+            if i != self.active {
+                self.activate(i);
+            }
+            self.session.pending = Some(action);
+            return;
+        }
         let other = matches!(action, Action::CloseTab(id) if id != self.tabs[self.active].id);
         // Saving may rename the open note, so a copy of it takes the name it has after the save.
         let copy_open = matches!(&action, Action::Duplicate(meta) if self.is_open(meta));
         // These keep the unsaved text in its tab, which stays red.
         let keeps = match &action {
-            Action::Open { .. } | Action::New | Action::Template(_) | Action::Switch(_) => true,
+            Action::Open { .. } | Action::New | Action::Template(_) | Action::Switch(_) | Action::Retime(_) => true,
             // These ask for each tab with unsaved text when they run.
             Action::UseFolder(_) | Action::Close => true,
             Action::Duplicate(_) => !copy_open,
@@ -734,6 +749,7 @@ impl SyspadApp {
             }
             Action::Template(name) => self.new_from_template(&name),
             Action::Duplicate(meta) => self.duplicate(&meta),
+            Action::Retime(meta) => retime::open(self, meta),
             Action::UseFolder(dir) => {
                 if !self.ask_next(Action::UseFolder(dir.clone())) {
                     self.use_folder(dir);
@@ -888,6 +904,7 @@ impl eframe::App for SyspadApp {
             || self.template.is_some()
             || self.template_delete.is_some()
             || self.new_dialog.is_some()
+            || self.retime_dialog.is_some()
             || self.attachment_dialog.is_some()
             || self.attachment_delete.is_some()
             || self.drop_ask.is_some()
@@ -945,6 +962,7 @@ impl eframe::App for SyspadApp {
         repos::show(self, &ctx);
         files::show(self, &ctx);
         templates::show(self, &ctx);
+        retime::show(self, &ctx);
         attachments::show(self, &ctx);
         import::show(self, &ctx);
         import::show_file_types(self, &ctx);

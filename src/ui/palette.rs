@@ -36,6 +36,7 @@ pub(super) enum Command {
     Trim,
     Duplicate,
     DeleteLines,
+    ChangeTimestamp,
     MoveUp,
     MoveDown,
     BackUp,
@@ -61,11 +62,12 @@ pub(super) enum Command {
 use Command::*;
 
 impl Command {
-    pub(super) const ALL: [Command; 44] = [
+    pub(super) const ALL: [Command; 45] = [
         Save, NewNote, CloseTab, NextTab, PreviousTab, Preview, FindInNote, SearchNotes, GoToProject, GoToLine, RunShell,
         Metadata, Outline, Copy, Paste, PasteAsCode, InsertTimestamp, InsertTimeline, RedactSecrets, SelectAll, Sort, Unique,
         Reverse, Trim, Duplicate, DeleteLines, MoveUp, MoveDown, BackUp, Restore, NotesFolder, ImportFiles, FileTypes,
         SyncWithGit, Settings, Help, About, Rescan, QuickOpen, ViewNotes, ViewBookmarks, ViewTemplates, ViewAttachments, ViewImages,
+        ChangeTimestamp,
     ];
 
     /// The fixed commands, then every choice of the Markdown toolbar.
@@ -80,6 +82,7 @@ impl Command {
         match self {
             Save => "Save",
             NewNote => "New note",
+            ChangeTimestamp => "Change timestamp…",
             CloseTab => "Close tab",
             NextTab => "Next tab",
             PreviousTab => "Previous tab",
@@ -185,6 +188,10 @@ impl Command {
         match self {
             Save => app.save(),
             NewNote => app.ask_new_note(ctx),
+            ChangeTimestamp => match app.session.meta.clone() {
+                Some(meta) => app.request(Action::Retime(meta), ctx),
+                None => app.status = Some("Save the note first".into()),
+            },
             CloseTab => app.request(Action::CloseTab(app.tabs[app.active].id), ctx),
             NextTab => app.step_tab(1, ctx),
             PreviousTab => app.step_tab(-1, ctx),
