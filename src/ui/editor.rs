@@ -197,8 +197,9 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         let mark = app.find.current.as_ref().map(|c| (byte_at(&app.session.text, c.start), scroll));
         let goto = app.goto.take();
         let base = app.store.dir().to_path_buf();
+        let backlinks = app.backlinks().to_vec();
         let tab = app.tabs[app.active].editor;
-        let (rect, toggled) = super::preview::show(ui, &app.session.text, tab, mark, goto, Some(&base));
+        let (rect, toggled) = super::preview::show(ui, &app.session.text, tab, mark, goto, Some(&base), &backlinks);
         if let Some(at) = toggled
             && crate::markdown::toggle_task(&mut app.session.text, at)
         {
@@ -312,6 +313,10 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             }
             if ui.button("Run command…").clicked() {
                 app.open_command();
+                ui.close();
+            }
+            if ui.button("Link to note…").on_hover_text("Insert a link to another note").clicked() {
+                super::palette::open_link_picker(app);
                 ui.close();
             }
             if ui.button("Redact secrets").on_hover_text("Hide passwords, tokens and private keys in this note").clicked() {
@@ -627,6 +632,11 @@ pub(super) fn redact(app: &mut SyspadApp, ctx: &egui::Context) {
     app.session.mark_typing(super::now());
     app.focus_editor = true;
     app.status = Some(format!("{}. Check the note, then Ctrl+S saves it", crate::import::hidden_line(hidden)));
+}
+
+/// Selected editor text, or an empty string.
+pub(super) fn selection_text(app: &SyspadApp, ctx: &egui::Context) -> String {
+    editor_selection(app, ctx)
 }
 
 /// Selected editor text, or an empty string.

@@ -417,6 +417,11 @@ pub fn rename_message(old: &str, new: &str) -> String {
     format!("syspad: rename {old} to {new}")
 }
 
+/// Commit message for notes whose links follow a renamed note.
+pub fn links_message(name: &str) -> String {
+    format!("syspad: update links to {name}")
+}
+
 /// Commit message, in the folder it leaves, for a note moved to another repository.
 pub fn move_out_message(name: &str, repo: &str) -> String {
     format!("syspad: move {name} to {repo}")

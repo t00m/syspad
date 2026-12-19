@@ -60,6 +60,8 @@ pub struct SyspadApp {
     pending_delete: Vec<NoteMeta>,
     index: SearchIndex,
     index_gen: u64,
+    /// Notes that link to the open note, as label and file name, for this note and index generation.
+    backlinks: Backlinks,
     /// Values used in the metadata of the notes, kept in step with the index.
     dictionary: crate::dictionary::Dictionary,
     meta_panel: metadata::Panel,
@@ -197,6 +199,7 @@ impl SyspadApp {
             pending_delete: Vec::new(),
             index: SearchIndex::default(),
             index_gen: 0,
+            backlinks: (None, Vec::new()),
             dictionary: Default::default(),
             meta_panel: Default::default(),
             show_about: false,
@@ -608,6 +611,11 @@ impl SyspadApp {
                 self.add_default_templates();
             }
         }
+        if let (Some(old), Some(new)) = (&old, &new)
+            && let Some(done) = self.relink(old, new)
+        {
+            self.status = Some(format!("{}, {done}", self.status.clone().unwrap_or_default()));
+        }
         if let Some(old) = old.filter(|o| Some(o) != new.as_ref() && o.exists()) {
             self.status = Some(format!("Saved, but couldn't remove {}", old.display()));
         }
@@ -642,6 +650,91 @@ impl SyspadApp {
             self.status = Some(format!("Can't save bookmarks: {e}"));
         }
         self.commit_bookmarks();
+    }
+
+    /// Points the links of other notes at a renamed note to its new file name, and saves them.
+    /// A note with unsaved text in a tab is left as it is. Returns the text for the status bar, if any.
+    fn relink(&mut self, old: &std::path::Path, new: &std::path::Path) -> Option<String> {
+        let (old_name, new_name) = (note_name(old), note_name(new));
+        if old_name == new_name {
+            return None;
+        }
+        let targets: Vec<NoteMeta> = self.index.linking_to(&old_name).into_iter().filter(|m| m.path != new).cloned().collect();
+        let (mut changed, mut skipped, mut failed) = (Vec::new(), 0, None);
+        for meta in targets {
+            if self.tab_of(&meta.path).is_some_and(|i| self.tab_session(i).needs_save()) {
+                skipped += 1;
+                continue;
+            }
+            let text = match self.store.load(&meta.path) {
+                Ok(text) => text,
+                Err(e) => {
+                    failed = Some(format!("{}: {e}", note_name(&meta.path)));
+                    continue;
+                }
+            };
+            let (text, n) = crate::links::relink(&text, &old_name, &new_name);
+            if n == 0 {
+                continue;
+            }
+            match self.store.save_existing(&meta, &meta.project, &text) {
+                Ok(saved) => {
+                    self.index.replace(None, &saved, &text);
+                    changed.push(saved.path);
+                }
+                Err(e) => failed = Some(format!("{}: {e}", note_name(&meta.path))),
+            }
+        }
+        if !changed.is_empty() {
+            self.index_gen += 1;
+            let rels = changed.iter().map(|p| self.rel(p)).collect();
+            self.commit_paths(rels, crate::git::links_message(&new_name));
+            // The active tab shows the new links at once; other tabs load them when shown.
+            self.reload_active();
+        }
+        let notes = |n: usize| if n == 1 { "1 note".to_string() } else { format!("{n} notes") };
+        let mut parts = Vec::new();
+        if !changed.is_empty() {
+            parts.push(format!("updated links in {}", notes(changed.len())));
+        }
+        if skipped > 0 {
+            parts.push(format!("links in {} with unsaved text not updated", notes(skipped)));
+        }
+        if let Some(e) = failed {
+            parts.push(format!("can't update links in {e}"));
+        }
+        (!parts.is_empty()).then(|| parts.join("; "))
+    }
+
+    /// Opens the note a preview link points to.
+    fn open_note_link(&mut self, ctx: &egui::Context) {
+        let Some(name) = preview::take_note_click(ctx) else { return };
+        match self.notes.iter().find(|m| m.path.file_name().is_some_and(|n| *n == *name)) {
+            Some(meta) => {
+                let meta = meta.clone();
+                self.request(Action::Open { meta, edit: false, query: String::new() }, ctx);
+            }
+            None => self.status = Some(format!("Note not found: {name}")),
+        }
+    }
+
+    /// Notes that link to the note of the active tab, as label and file name.
+    fn backlinks(&mut self) -> &[(String, String)] {
+        let path = self.session.meta.as_ref().map(|m| m.path.clone());
+        let key = path.clone().map(|p| (p, self.index_gen));
+        if self.backlinks.0 != key {
+            let name = path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
+            let rows = name.map(|name| {
+                let label = |m: &NoteMeta| {
+                    let title = crate::links::plain_title(&m.title);
+                    let title = if title.is_empty() { note_name(&m.path) } else { title.to_string() };
+                    format!("{title} · {}", m.project)
+                };
+                self.index.linking_to(&name).into_iter().map(|m| (label(m), note_name(&m.path))).collect()
+            });
+            self.backlinks = (key, rows.unwrap_or_default());
+        }
+        &self.backlinks.1
     }
 
     /// True when the note at this path is in the active tab.
@@ -991,6 +1084,7 @@ impl eframe::App for SyspadApp {
         self.poll_import(&ctx);
         self.take_dropped(&ctx);
         self.open_linked(&ctx);
+        self.open_note_link(&ctx);
         self.poll_opening();
         transfer::poll(self, &ctx);
         self.poll_attachment_pick();
@@ -1043,3 +1137,11 @@ pub fn now() -> NaiveDateTime {
 
 #[cfg(test)]
 mod tests;
+
+/// The note and index generation backlinks were found for, and the backlinks as label and file name.
+type Backlinks = (Option<(PathBuf, u64)>, Vec<(String, String)>);
+
+/// File name of a note, for links and labels.
+fn note_name(path: &std::path::Path) -> String {
+    path.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}

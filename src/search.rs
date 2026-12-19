@@ -133,6 +133,19 @@ impl SearchIndex {
         self.entries.push(Entry::new(meta.clone(), text.to_string(), stamp(&meta.path)));
     }
 
+    /// Notes that link to the note with this file name, newest first.
+    pub fn linking_to(&self, name: &str) -> Vec<&NoteMeta> {
+        let mut found: Vec<&NoteMeta> = self
+            .entries
+            .iter()
+            .filter(|e| e.meta.path.file_name().is_none_or(|n| n != name))
+            .filter(|e| crate::links::links_to(&e.text, name))
+            .map(|e| &e.meta)
+            .collect();
+        found.sort_by_key(|m| std::cmp::Reverse(m.timestamp));
+        found
+    }
+
     /// The values used in the metadata of the notes.
     pub fn dictionary(&self) -> crate::dictionary::Dictionary {
         crate::dictionary::Dictionary::build(self.entries.iter().map(|e| e.props.as_slice()))
