@@ -69,7 +69,8 @@ impl SyspadApp {
     /// Notes open in tabs, and the one in the active tab.
     pub(super) fn open_notes(&self) -> super::sidebar::OpenNotes {
         let path = |i: usize| self.tab_session(i).meta.as_ref().map(|m| m.path.clone());
-        super::sidebar::OpenNotes { paths: (0..self.tabs.len()).filter_map(path).collect(), active: path(self.active) }
+        let targets = super::transfer::targets(self);
+        super::sidebar::OpenNotes { paths: (0..self.tabs.len()).filter_map(path).collect(), active: path(self.active), targets }
     }
 
     /// Tab that shows the note at this path.
@@ -189,6 +190,18 @@ impl SyspadApp {
     pub(super) fn ask_next(&mut self, action: Action) -> bool {
         self.sync_project();
         let Some(i) = (0..self.tabs.len()).find(|&i| self.tab_session(i).needs_save()) else { return false };
+        if i != self.active {
+            self.activate(i);
+        }
+        self.session.pending = Some(action);
+        true
+    }
+
+    /// Like `ask_next`, only for the tabs that show one of these notes.
+    pub(super) fn ask_for(&mut self, paths: &[std::path::PathBuf], action: Action) -> bool {
+        self.sync_project();
+        let unsaved = |i: usize| paths.iter().any(|p| holds(self.tab_session(i), p)) && self.tab_session(i).needs_save();
+        let Some(i) = (0..self.tabs.len()).find(|&i| unsaved(i)) else { return false };
         if i != self.active {
             self.activate(i);
         }

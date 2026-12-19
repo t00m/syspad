@@ -22,13 +22,17 @@ fn file_name(path: &Path) -> String {
     path.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-/// Opens the window for this note, with its timestamp to edit.
-pub(super) fn open(app: &mut SyspadApp, meta: NoteMeta) {
-    // A save just before may have renamed the note by its project: then the open note is the one meant.
-    let meta = match &app.session.meta {
+/// The note as it is now: a save just before may have renamed it by its project, and then the open note is the one meant.
+pub(super) fn current(app: &SyspadApp, meta: NoteMeta) -> NoteMeta {
+    match &app.session.meta {
         Some(m) if !meta.path.exists() && m.timestamp == meta.timestamp && m.sep == meta.sep && m.path.parent() == meta.path.parent() => m.clone(),
         _ => meta,
-    };
+    }
+}
+
+/// Opens the window for this note, with its timestamp to edit.
+pub(super) fn open(app: &mut SyspadApp, meta: NoteMeta) {
+    let meta = current(app, meta);
     let input = meta.timestamp.format(TYPED_FORMAT).to_string();
     app.retime_dialog = Some(RetimeDialog { meta, input, error: None, focus: true });
 }

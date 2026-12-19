@@ -293,6 +293,11 @@ struct Row {
     enabled: bool,
 }
 
+/// Repositories the note in the active tab can move to; none for a note never saved.
+fn palette_moves(app: &SyspadApp) -> Vec<(usize, String)> {
+    if app.session.meta.is_none() { Vec::new() } else { super::transfer::targets(app) }
+}
+
 pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     let Some(mut palette) = app.palette.take() else { return };
     let commands: Vec<Command> = Command::all().into_iter().filter(|c| c.exists(app)).collect();
@@ -306,7 +311,9 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
                 key: None,
                 enabled: app.can_switch_to(i),
             });
-            actions.chain(repos).collect()
+            // Then the moves of the open note, after the repositories.
+            let moves = palette_moves(app).into_iter().map(|(_, name)| Row { label: format!("Move to repository: {name}"), key: None, enabled: true });
+            actions.chain(repos).chain(moves).collect()
         }
     };
     let (title, hint, empty) = match palette.notes {
@@ -367,7 +374,13 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
             app.request(Action::Open { meta, edit: false, query: String::new() }, ctx);
         }
         (Some(i), None) if i < commands.len() => commands[i].run(app, ctx),
-        (Some(i), None) => app.switch_repo(i - commands.len(), ctx),
+        (Some(i), None) if i < commands.len() + app.repos.len() => app.switch_repo(i - commands.len(), ctx),
+        (Some(i), None) => {
+            let target = palette_moves(app).get(i - commands.len() - app.repos.len()).map(|(r, _)| *r);
+            if let (Some(r), Some(meta)) = (target, app.session.meta.clone()) {
+                app.request(Action::MoveTo(vec![meta], r), ctx);
+            }
+        }
         (None, notes) if !modal.should_close() => {
             palette.notes = notes;
             app.palette = Some(palette);

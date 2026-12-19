@@ -21,6 +21,7 @@ mod tabs;
 mod templates;
 mod attachments;
 mod retime;
+mod transfer;
 
 use std::path::PathBuf;
 
@@ -721,6 +722,8 @@ impl SyspadApp {
         // These keep the unsaved text in its tab, which stays red.
         let keeps = match &action {
             Action::Open { .. } | Action::New | Action::Template(_) | Action::Switch(_) | Action::Retime(_) => true,
+            // This asks for each tab of these notes with unsaved text when it runs.
+            Action::MoveTo(..) => true,
             // These ask for each tab with unsaved text when they run.
             Action::UseFolder(_) | Action::Close => true,
             Action::Duplicate(_) => !copy_open,
@@ -750,6 +753,12 @@ impl SyspadApp {
             Action::Template(name) => self.new_from_template(&name),
             Action::Duplicate(meta) => self.duplicate(&meta),
             Action::Retime(meta) => retime::open(self, meta),
+            Action::MoveTo(notes, i) => {
+                let paths: Vec<PathBuf> = notes.iter().map(|n| n.path.clone()).collect();
+                if !self.ask_for(&paths, Action::MoveTo(notes.clone(), i)) {
+                    transfer::move_notes(self, notes, i);
+                }
+            }
             Action::UseFolder(dir) => {
                 if !self.ask_next(Action::UseFolder(dir.clone())) {
                     self.use_folder(dir);

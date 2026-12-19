@@ -19,6 +19,8 @@ pub enum Action {
     UseFolder(PathBuf),
     /// Saves a copy of this note as a new note and shows it.
     Duplicate(NoteMeta),
+    /// Moves these notes to the repository at this index of the list.
+    MoveTo(Vec<NoteMeta>, usize),
     /// Asks for another timestamp of this note.
     Retime(NoteMeta),
     /// Shows the tab with this id.

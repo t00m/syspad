@@ -7335,3 +7335,142 @@ fn failed_rename_is_shown_in_the_window() {
     assert!(retime_input(&h).is_some());
     assert!(tmp.path().join("20261201_193400-infra.md").exists());
 }
+
+/// A second notes folder named home, in the repository list of the app.
+fn add_home(h: &mut Harness<'_, SyspadApp>, tmp: &Path) -> std::path::PathBuf {
+    let home = tmp.join("home");
+    fs::create_dir_all(&home).unwrap();
+    let current = h.state().store.dir().to_path_buf();
+    h.state_mut().repos = vec![
+        crate::repos::Repo { name: "work".into(), dir: current, url: None },
+        crate::repos::Repo { name: "home".into(), dir: home.clone(), url: None },
+    ];
+    h.run();
+    home
+}
+
+/// Picks a repository in the "Move to repository" submenu of note row `n`.
+fn move_row(h: &mut Harness<'_, SyspadApp>, n: usize, repo: &str) {
+    click_nth(h, "•••", n);
+    h.get_by_label("Move to repository").click();
+    h.run();
+    h.get_by_label(repo).click();
+    h.run();
+}
+
+#[test]
+fn move_menu_lists_other_repositories() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::create_dir_all(tmp.path().join("notes")).unwrap();
+    fs::write(tmp.path().join("notes/20261203_090000-aaa.md"), "ALPHA").unwrap();
+    let (mut h, _, _) = harness_repos(tmp.path());
+    click_nth(&mut h, "•••", 0);
+    h.get_by_label("Move to repository").click();
+    h.run();
+    h.get_by_role_and_label(Role::Button, "Work");
+    assert!(h.query_by_label("Gone").is_none());
+}
+
+#[test]
+fn no_move_with_one_repository() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261203_090000-aaa.md"), "ALPHA").unwrap();
+    let mut h = harness(tmp.path());
+    click_nth(&mut h, "•••", 0);
+    h.get_by_label("Duplicate");
+    assert!(h.query_by_label("Move to repository").is_none());
+}
+
+#[test]
+fn moved_note_leaves_the_list() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    fs::create_dir_all(&work).unwrap();
+    fs::write(work.join("20261203_090000-aaa.md"), "ALPHA").unwrap();
+    let mut h = harness(&work);
+    let home = add_home(&mut h, tmp.path());
+    open_note(&mut h, "ALPHA");
+    move_row(&mut h, 0, "home");
+    assert_eq!(fs::read_to_string(home.join("20261203_090000-aaa.md")).unwrap(), "ALPHA");
+    assert!(!work.join("20261203_090000-aaa.md").exists());
+    assert!(h.state().notes.is_empty());
+    assert_eq!(tabs(&h).0, ["New note"]);
+    assert_eq!(h.state().status.as_deref(), Some("Moved 20261203_090000-aaa.md to home"));
+}
+
+#[test]
+fn palette_moves_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    fs::create_dir_all(&work).unwrap();
+    fs::write(work.join("20261203_090000-aaa.md"), "ALPHA").unwrap();
+    let mut h = harness(&work);
+    let home = add_home(&mut h, tmp.path());
+    palette(&mut h, "Move to repository");
+    assert!(h.query_by_label("Move to repository: home").is_none(), "a new note can't move");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    open_note(&mut h, "ALPHA");
+    palette(&mut h, "Move to repository");
+    h.get_by_label("Move to repository: home").click();
+    h.run();
+    assert!(home.join("20261203_090000-aaa.md").exists());
+    assert!(!work.join("20261203_090000-aaa.md").exists());
+}
+
+#[test]
+fn taken_name_in_the_target_is_shown() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    fs::create_dir_all(&work).unwrap();
+    fs::write(work.join("20261203_090000-aaa.md"), "ALPHA").unwrap();
+    let mut h = harness(&work);
+    let home = add_home(&mut h, tmp.path());
+    fs::write(home.join("20261203_090000-aaa.md"), "OTHER").unwrap();
+    move_row(&mut h, 0, "home");
+    assert_eq!(h.state().status.as_deref(), Some("20261203_090000-aaa.md already exists in home"));
+    assert_eq!(fs::read_to_string(work.join("20261203_090000-aaa.md")).unwrap(), "ALPHA");
+}
+
+#[test]
+fn bookmark_moves_with_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    fs::create_dir_all(&work).unwrap();
+    fs::write(work.join("20261203_090000-aaa.md"), "ALPHA").unwrap();
+    let mut h = harness(&work);
+    let home = add_home(&mut h, tmp.path());
+    let alpha = h.state().notes[0].clone();
+    h.state_mut().toggle_bookmark(&alpha);
+    move_row(&mut h, 0, "home");
+    assert!(!fs::read_to_string(work.join(".bookmarks")).unwrap_or_default().contains("20261203_090000-aaa.md"));
+    assert!(crate::bookmarks::Bookmarks::load(&home).contains(&home.join("20261203_090000-aaa.md")));
+}
+
+#[test]
+fn move_asks_about_unsaved_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    fs::create_dir_all(&work).unwrap();
+    fs::write(work.join("20261203_090000-aaa.md"), "ALPHA").unwrap();
+    let mut h = harness(&work);
+    let home = add_home(&mut h, tmp.path());
+    edit_note(&mut h, "ALPHA");
+    press(&mut h, Modifiers::COMMAND, Key::End);
+    type_text(&mut h, " more");
+    move_row(&mut h, 0, "home");
+    assert!(work.join("20261203_090000-aaa.md").exists());
+    answer(&mut h, "Save");
+    assert_eq!(fs::read_to_string(home.join("20261203_090000-aaa.md")).unwrap(), "ALPHA more");
+}
+
+#[test]
+fn move_is_committed_in_the_source() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = sync_harness(&r);
+    add_home(&mut h, r.tmp.path());
+    at_dec_2026(&mut h);
+    move_row(&mut h, 0, "home");
+    settle_commit(&mut h, &r, "syspad: move 20261201_090000-infra.md to home");
+    assert_eq!(r.git().run(&["ls-files", "*.md"]).unwrap().stdout, "");
+}

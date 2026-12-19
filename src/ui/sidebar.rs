@@ -207,6 +207,8 @@ impl Days {
 pub(super) struct OpenNotes {
     pub paths: BTreeSet<PathBuf>,
     pub active: Option<PathBuf>,
+    /// Repositories a note can move to, as index and name.
+    pub targets: Vec<(usize, String)>,
 }
 
 /// What the user did on a row of the note list.
@@ -215,6 +217,7 @@ pub(super) enum RowAction {
     Edit(NoteMeta),
     Duplicate(NoteMeta),
     Retime(NoteMeta),
+    MoveTo(NoteMeta, usize),
     Delete(NoteMeta),
     Bookmark(NoteMeta),
     Export(NoteMeta),
@@ -289,6 +292,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         Some(RowAction::Edit(meta)) => app.request(Action::Open { meta, edit: true, query }, &ctx),
         Some(RowAction::Duplicate(meta)) => app.request(Action::Duplicate(meta), &ctx),
         Some(RowAction::Retime(meta)) => app.request(Action::Retime(meta), &ctx),
+        Some(RowAction::MoveTo(meta, i)) => app.request(Action::MoveTo(vec![meta], i), &ctx),
         Some(RowAction::Delete(meta)) => app.pending_delete = vec![meta],
         Some(RowAction::Bookmark(meta)) => app.toggle_bookmark(&meta),
         Some(RowAction::Export(meta)) => app.open_export(vec![meta.path]),
@@ -779,7 +783,7 @@ pub(super) fn icon(ui: &mut egui::Ui, glyph: &str) -> egui::Response {
 }
 
 /// Everything that can be done with one note.
-fn note_menu(ui: &mut egui::Ui, note: &NoteMeta, marked: bool, clicked: &mut Option<RowAction>) {
+fn note_menu(ui: &mut egui::Ui, note: &NoteMeta, marked: bool, targets: &[(usize, String)], clicked: &mut Option<RowAction>) {
     let mut item = |label: &str, action: fn(NoteMeta) -> RowAction| {
         if ui.button(label).clicked() {
             *clicked = Some(action(note.clone()));
@@ -793,6 +797,26 @@ fn note_menu(ui: &mut egui::Ui, note: &NoteMeta, marked: bool, clicked: &mut Opt
     item(bookmark_label(marked), RowAction::Bookmark);
     item("Export…", RowAction::Export);
     item("Move to trash", RowAction::Delete);
+    if let Some(target) = move_menu(ui, targets) {
+        *clicked = Some(RowAction::MoveTo(note.clone(), target));
+    }
+}
+
+/// The "Move to repository" submenu, if there is anywhere to move to. Returns the index of the repository picked.
+fn move_menu(ui: &mut egui::Ui, targets: &[(usize, String)]) -> Option<usize> {
+    if targets.is_empty() {
+        return None;
+    }
+    let mut picked = None;
+    ui.menu_button("Move to repository", |ui| {
+        for (i, name) in targets {
+            if ui.button(name).clicked() {
+                picked = Some(*i);
+                ui.close();
+            }
+        }
+    });
+    picked
 }
 
 /// A row of the notes list: a day with its note count and whether it is open, or the note at this index.
@@ -856,7 +880,7 @@ fn note_list(
                     ui.add_space(3.0 * DAY_INDENT);
                 }
                 let dots = egui::Button::new("•••").small().frame(false);
-                egui::containers::menu::MenuButton::from_button(dots).ui(ui, |ui| note_menu(ui, n, marked, &mut clicked));
+                egui::containers::menu::MenuButton::from_button(dots).ui(ui, |ui| note_menu(ui, n, marked, &open.targets, &mut clicked));
                 let selected = selection.paths.contains(&n.path);
                 let label = row_text(ui, n, text, marked, selected, time_format);
                 // Painted behind the row afterwards, so the hover effect still shows on top.
@@ -874,7 +898,7 @@ fn note_list(
                     let shape = egui::epaint::RectShape::new(resp.rect, radius, fill, stroke, egui::StrokeKind::Inside);
                     ui.painter().set(behind, shape);
                 }
-                resp.context_menu(|ui| note_menu(ui, n, marked, &mut clicked));
+                resp.context_menu(|ui| note_menu(ui, n, marked, &open.targets, &mut clicked));
                 if resp.clicked() {
                     let modifiers = ui.input(|i| i.modifiers);
                     if modifiers.command || modifiers.shift {
