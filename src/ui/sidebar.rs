@@ -222,6 +222,7 @@ pub(super) enum RowAction {
     Delete(NoteMeta),
     Bookmark(NoteMeta),
     Export(NoteMeta),
+    ExportHtml(NoteMeta),
 }
 
 const TIME_FORMAT: &str = "%Y-%m-%d %H:%M";
@@ -301,6 +302,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         Some(RowAction::Delete(meta)) => app.pending_delete = vec![meta],
         Some(RowAction::Bookmark(meta)) => app.toggle_bookmark(&meta),
         Some(RowAction::Export(meta)) => app.open_export(vec![meta.path]),
+        Some(RowAction::ExportHtml(meta)) => app.open_export_html(meta.path),
         None => {}
     }
 }
@@ -806,6 +808,7 @@ fn note_menu(ui: &mut egui::Ui, note: &NoteMeta, marked: bool, targets: &[(usize
     item("Change timestamp…", RowAction::Retime);
     item(bookmark_label(marked), RowAction::Bookmark);
     item("Export…", RowAction::Export);
+    item("Export as HTML…", RowAction::ExportHtml);
     item("Move to trash", RowAction::Delete);
     if let Some(target) = move_menu(ui, targets) {
         *clicked = Some(RowAction::MoveTo(note.clone(), target));

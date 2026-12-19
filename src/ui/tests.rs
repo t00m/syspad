@@ -7760,3 +7760,28 @@ fn tasks_view_follows_a_ticked_box() {
     press(&mut h, Modifiers::COMMAND, Key::S);
     h.get_by_label("Open boxes (0)");
 }
+
+#[test]
+fn note_is_exported_as_html_with_its_images() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, out) = (tmp.path().join("notes"), tmp.path().join("out"));
+    fs::create_dir_all(dir.join("resources/images")).unwrap();
+    fs::create_dir(&out).unwrap();
+    fs::write(dir.join("resources/images/disk.png"), b"PNG").unwrap();
+    fs::write(dir.join("20261203_090000-db01.md"), "# Disk full\n\n![disk](resources/images/disk.png)\n").unwrap();
+    let mut h = harness(&dir);
+    row_menu(&mut h, 0, "Export as HTML…");
+    h.get_by_label("Export as HTML");
+    let default = h.state().files.as_ref().unwrap().path.clone();
+    assert!(default.ends_with("20261203_090000-db01.html"), "{default}");
+    export_to(&mut h, &out.join("disk"));
+    let page = fs::read_to_string(out.join("disk.html")).unwrap();
+    assert!(page.contains("<title>Disk full</title>") && page.contains("data:image/png;base64,UE5H"), "{page}");
+    let status = h.state().status.clone().unwrap_or_default();
+    assert!(status.ends_with("Open it in a web browser to read or print it as PDF"), "{status}");
+    // The palette exports the open note, once it is saved.
+    open_note(&mut h, "Disk full");
+    palette(&mut h, "Export as HTML");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.get_by_label("Export as HTML");
+}

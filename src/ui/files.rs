@@ -15,6 +15,7 @@ pub(super) enum Kind {
     Restore,
     Folder,
     Export,
+    Html,
 }
 
 pub(super) struct FilesDialog {
@@ -33,6 +34,7 @@ pub(super) struct FilesDialog {
 enum Browse {
     SaveZip,
     SaveNote,
+    SaveHtml,
     OpenZip,
     Folder,
 }
@@ -65,9 +67,13 @@ fn browse(what: Browse, start: &str, ctx: &egui::Context) -> Receiver<Option<Pat
         let picked = match what {
             Browse::Folder => dialog.pick_folder(),
             Browse::OpenZip => zip(dialog).pick_file(),
-            Browse::SaveZip | Browse::SaveNote => {
+            Browse::SaveZip | Browse::SaveNote | Browse::SaveHtml => {
                 let name = start.as_ref().and_then(|p| p.file_name()).unwrap_or_default().to_string_lossy();
-                let dialog = if let Browse::SaveZip = what { zip(dialog) } else { dialog.add_filter("Markdown file", &["md"]) };
+                let dialog = match what {
+                    Browse::SaveZip => zip(dialog),
+                    Browse::SaveHtml => dialog.add_filter("Web page", &["html"]),
+                    _ => dialog.add_filter("Markdown file", &["md"]),
+                };
                 dialog.set_file_name(name).save_file()
             }
         };
@@ -95,7 +101,7 @@ impl SyspadApp {
             Kind::Backup => dir.parent().unwrap_or(dir).join(backup::default_name(super::now())).display().to_string(),
             Kind::Restore => String::new(),
             Kind::Folder => dir.display().to_string(),
-            Kind::Export => String::new(),
+            Kind::Export | Kind::Html => String::new(),
         };
         self.files = Some(FilesDialog { kind, path, notes: Vec::new(), picked: None, error: None, browse: None });
     }
@@ -109,6 +115,14 @@ impl SyspadApp {
         let dir = self.store.dir();
         let path = dir.parent().unwrap_or(dir).join(name).display().to_string();
         self.files = Some(FilesDialog { kind: Kind::Export, path, notes, picked: None, error: None, browse: None });
+    }
+
+    /// Asks where to save a note as a web page.
+    pub(super) fn open_export_html(&mut self, note: PathBuf) {
+        let name = note.with_extension("html").file_name().unwrap_or_default().to_owned();
+        let dir = self.store.dir();
+        let path = dir.parent().unwrap_or(dir).join(name).display().to_string();
+        self.files = Some(FilesDialog { kind: Kind::Html, path, notes: vec![note], picked: None, error: None, browse: None });
     }
 
     /// Does what the dialog is for. The error is shown in the dialog.
@@ -126,6 +140,12 @@ impl SyspadApp {
                 let (path, same) = with_extension(path, if notes.len() == 1 { "md" } else { "zip" });
                 backup::export(&notes, &path, replace && same).map_err(|e| format!("Can't export: {e}"))?;
                 self.status = Some(format!("Exported {} to {}", super::count_notes(notes.len()), path.display()));
+            }
+            Kind::Html => {
+                let note = self.files.as_ref().and_then(|f| f.notes.first().cloned()).ok_or("There is no note to export")?;
+                let (path, same) = with_extension(path, "html");
+                backup::export_html(&note, self.store.dir(), &path, replace && same).map_err(|e| format!("Can't export: {e}"))?;
+                self.status = Some(format!("Exported {}. Open it in a web browser to read or print it as PDF", path.display()));
             }
             Kind::Restore => {
                 let result = backup::restore(self.store.dir(), &path);
@@ -179,6 +199,11 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         ),
         Kind::Export if d.notes.len() == 1 => ("Export note", "Saves a copy of the note as a Markdown file.", "Export"),
         Kind::Export => ("Export notes", "Saves a copy of the selected notes to a zip file.", "Export"),
+        Kind::Html => (
+            "Export as HTML",
+            "Saves the note as one web page, with its images inside. A web browser shows it, and prints it as PDF.",
+            "Export",
+        ),
     };
     let (mut go, mut cancel) = (false, false);
     let modal = egui::Modal::new(egui::Id::unique("files")).show(ctx, |ui| {
@@ -199,6 +224,7 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
                 Kind::Folder => &[("Browse…", Browse::Folder)],
                 Kind::Export if d.notes.len() == 1 => &[("Browse…", Browse::SaveNote)],
                 Kind::Export => &[("Browse…", Browse::SaveZip)],
+                Kind::Html => &[("Browse…", Browse::SaveHtml)],
             };
             for (label, what) in choices {
                 if ui.add_enabled(d.browse.is_none(), egui::Button::new(*label)).clicked() {
