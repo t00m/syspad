@@ -17,6 +17,7 @@ pub(super) enum Command {
     PreviousTab,
     Preview,
     FindInNote,
+    ReplaceInNote,
     SearchNotes,
     GoToProject,
     GoToLine,
@@ -62,8 +63,8 @@ pub(super) enum Command {
 use Command::*;
 
 impl Command {
-    pub(super) const ALL: [Command; 45] = [
-        Save, NewNote, CloseTab, NextTab, PreviousTab, Preview, FindInNote, SearchNotes, GoToProject, GoToLine, RunShell,
+    pub(super) const ALL: [Command; 46] = [
+        Save, NewNote, CloseTab, NextTab, PreviousTab, Preview, FindInNote, ReplaceInNote, SearchNotes, GoToProject, GoToLine, RunShell,
         Metadata, Outline, Copy, Paste, PasteAsCode, InsertTimestamp, InsertTimeline, RedactSecrets, SelectAll, Sort, Unique,
         Reverse, Trim, Duplicate, DeleteLines, MoveUp, MoveDown, BackUp, Restore, NotesFolder, ImportFiles, FileTypes,
         SyncWithGit, Settings, Help, About, Rescan, QuickOpen, ViewNotes, ViewBookmarks, ViewTemplates, ViewAttachments, ViewImages,
@@ -88,6 +89,7 @@ impl Command {
             PreviousTab => "Previous tab",
             Preview => "Preview",
             FindInNote => "Find in this note",
+            ReplaceInNote => "Replace in this note",
             SearchNotes => "Search notes",
             GoToProject => "Go to the project field",
             GoToLine => "Go to line",
@@ -142,6 +144,7 @@ impl Command {
             PreviousTab => "Ctrl+Shift+Tab",
             Preview => "Ctrl+P",
             FindInNote => "Ctrl+G",
+            ReplaceInNote => "Ctrl+H",
             SearchNotes => "Ctrl+F",
             GoToProject => "Ctrl+L",
             GoToLine => "Ctrl+J",
@@ -197,6 +200,7 @@ impl Command {
             PreviousTab => app.step_tab(-1, ctx),
             Preview => app.preview = !app.preview,
             FindInNote => app.open_find(),
+            ReplaceInNote => app.open_replace(),
             SearchNotes => {
                 app.sidebar.tab = super::sidebar::Tab::Notes;
                 app.sidebar.focus_search = true;
