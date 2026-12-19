@@ -36,7 +36,7 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         });
         egui::CentralPanel::default().show(ui, |ui| {
             let goto = app.help.goto.take();
-            super::preview::show(ui, HELP, HELP_TAB, None, goto);
+            super::preview::show(ui, HELP, HELP_TAB, None, goto, None);
         });
     });
     app.help.open = open;
