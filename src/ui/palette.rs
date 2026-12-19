@@ -39,6 +39,7 @@ pub(super) enum Command {
     Duplicate,
     DeleteLines,
     ChangeTimestamp,
+    ExportHtml,
     MoveUp,
     MoveDown,
     BackUp,
@@ -65,12 +66,12 @@ pub(super) enum Command {
 use Command::*;
 
 impl Command {
-    pub(super) const ALL: [Command; 48] = [
+    pub(super) const ALL: [Command; 49] = [
         Save, NewNote, CloseTab, NextTab, PreviousTab, Preview, FindInNote, ReplaceInNote, SearchNotes, GoToProject, GoToLine, RunShell,
         Metadata, Outline, Copy, Paste, PasteAsCode, InsertTimestamp, InsertTimeline, RedactSecrets, LinkToNote, SelectAll, Sort, Unique,
         Reverse, Trim, Duplicate, DeleteLines, MoveUp, MoveDown, BackUp, Restore, NotesFolder, ImportFiles, FileTypes,
         SyncWithGit, Settings, Help, About, Rescan, QuickOpen, ViewNotes, ViewBookmarks, ViewTemplates, ViewAttachments, ViewImages, ViewTasks,
-        ChangeTimestamp,
+        ChangeTimestamp, ExportHtml,
     ];
 
     /// The fixed commands, then every choice of the Markdown toolbar.
@@ -86,6 +87,7 @@ impl Command {
             Save => "Save",
             NewNote => "New note",
             ChangeTimestamp => "Change timestamp…",
+            ExportHtml => "Export as HTML…",
             CloseTab => "Close tab",
             NextTab => "Next tab",
             PreviousTab => "Previous tab",
@@ -198,6 +200,11 @@ impl Command {
             NewNote => app.ask_new_note(ctx),
             ChangeTimestamp => match app.session.meta.clone() {
                 Some(meta) => app.request(Action::Retime(meta), ctx),
+                None => app.status = Some("Save the note first".into()),
+            },
+            ExportHtml => match app.session.meta.clone() {
+                // The saved text is exported, as with Export…
+                Some(meta) => app.open_export_html(meta.path),
                 None => app.status = Some("Save the note first".into()),
             },
             CloseTab => app.request(Action::CloseTab(app.tabs[app.active].id), ctx),

@@ -363,7 +363,7 @@ fn strip_indent(line: &str, width: usize) -> &str {
 }
 
 /// Type and title of a `!!! type "title"` line, as python-markdown reads it. None if it is not one.
-fn admonition_head(line: &str) -> Option<(String, Option<String>)> {
+pub(crate) fn admonition_head(line: &str) -> Option<(String, Option<String>)> {
     let rest = line.strip_prefix("!!!")?;
     let rest = rest.strip_prefix(' ').unwrap_or(rest).trim_end();
     let (words, title) = match rest.find('"') {
