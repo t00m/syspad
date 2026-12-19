@@ -108,6 +108,8 @@ pub struct SyspadApp {
     /// Opens files with the system's program, and the answers still to come.
     open_file: attachments::Opener,
     opening: Vec<(String, std::sync::mpsc::Receiver<Result<(), String>>)>,
+    /// Commits of moved notes in their new repository: what was moved, and the answer still to come.
+    target_commits: Vec<(String, std::sync::mpsc::Receiver<Result<(), String>>)>,
     /// File picker of "+ Add attachment", and its open answer.
     pick_attachments: import::Launcher,
     attach_pick: Option<import::Picked>,
@@ -225,6 +227,7 @@ impl SyspadApp {
             attachment_delete: None,
             open_file: Box::new(crate::opener::open),
             opening: Vec::new(),
+            target_commits: Vec::new(),
             pick_attachments: Box::new(import::pick_attachments),
             attach_pick: None,
             drop_ask: None,
@@ -986,6 +989,7 @@ impl eframe::App for SyspadApp {
         self.take_dropped(&ctx);
         self.open_linked(&ctx);
         self.poll_opening();
+        transfer::poll(self, &ctx);
         self.poll_attachment_pick();
         self.poll_sync(&ctx);
         self.poll_messages(&ctx);

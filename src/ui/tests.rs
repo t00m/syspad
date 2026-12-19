@@ -7474,3 +7474,58 @@ fn move_is_committed_in_the_source() {
     settle_commit(&mut h, &r, "syspad: move 20261201_090000-infra.md to home");
     assert_eq!(r.git().run(&["ls-files", "*.md"]).unwrap().stdout, "");
 }
+
+fn subjects(git: &crate::git::Git) -> String {
+    git.output(&["log", "--format=%s"]).map(|o| o.stdout).unwrap_or_default()
+}
+
+#[test]
+fn move_is_committed_in_the_target() {
+    let r = repo();
+    with_upstream(&r);
+    let home = r.init("home");
+    fs::write(crate::settings::path(&home), "git_sync = true\n").unwrap();
+    let mut h = sync_harness(&r);
+    add_home(&mut h, r.tmp.path());
+    let alpha = h.state().notes[0].clone();
+    h.state_mut().toggle_bookmark(&alpha);
+    at_dec_2026(&mut h);
+    move_row(&mut h, 0, "home");
+    let git = r.git_in(&home);
+    settle(&mut h, |_| subjects(&git).lines().next() == Some("syspad: move 20261201_090000-infra.md from work"));
+    assert_eq!(git.run(&["ls-files"]).unwrap().stdout, ".bookmarks\n20261201_090000-infra.md\n");
+    assert_eq!(h.state().status.as_deref(), Some("Moved 20261201_090000-infra.md to home"));
+}
+
+#[test]
+fn secret_note_is_not_committed_in_the_target() {
+    let r = repo();
+    with_upstream(&r);
+    fs::write(r.notes.join("20261201_090000-infra.md"), "user=bob password=hunter2\n").unwrap();
+    let home = r.init("home");
+    fs::write(crate::settings::path(&home), "git_sync = true\n").unwrap();
+    let mut h = sync_harness(&r);
+    add_home(&mut h, r.tmp.path());
+    at_dec_2026(&mut h);
+    move_row(&mut h, 0, "home");
+    assert!(home.join("20261201_090000-infra.md").exists());
+    assert_eq!(h.state().status.as_deref(), Some("Moved 20261201_090000-infra.md to home, not committed there: it holds a secret"));
+    assert_eq!(subjects(&r.git_in(&home)), "");
+}
+
+#[test]
+fn failed_commit_in_the_target_is_shown() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    fs::create_dir_all(&work).unwrap();
+    fs::write(work.join("20261203_090000-aaa.md"), "ALPHA").unwrap();
+    let mut h = harness(&work);
+    let home = add_home(&mut h, tmp.path());
+    // Git sync is on there, but the folder is no git checkout.
+    fs::write(crate::settings::path(&home), "git_sync = true\n").unwrap();
+    move_row(&mut h, 0, "home");
+    settle(&mut h, |a| a.status.as_deref().is_some_and(|s| s.contains("not committed there")));
+    let status = h.state().status.clone().unwrap();
+    assert!(status.starts_with("Moved 20261203_090000-aaa.md to home, not committed there: "), "{status}");
+    assert!(home.join("20261203_090000-aaa.md").exists());
+}

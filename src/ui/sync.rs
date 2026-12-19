@@ -73,6 +73,18 @@ fn file_name(rel: &str) -> &str {
     rel.rsplit('/').next().unwrap_or(rel)
 }
 
+/// True when the file at `rel` in `dir` holds a secret. Notes, templates and text attachments are checked; images and
+/// other binary files are not.
+pub(super) fn holds_secret(dir: &std::path::Path, rel: &str) -> bool {
+    let folders = [crate::resources::ATTACHMENTS, crate::resources::IMAGES];
+    let checked = rel.ends_with(".md") || folders.iter().any(|f| rel.strip_prefix(f).is_some_and(|n| n.starts_with('/')));
+    checked
+        && std::fs::read(dir.join(rel))
+            .ok()
+            .filter(|bytes| if rel.ends_with(".md") { std::str::from_utf8(bytes).is_ok() } else { crate::attachments::is_text(bytes) })
+            .is_some_and(|bytes| !crate::redact::find(&String::from_utf8_lossy(&bytes)).is_empty())
+}
+
 impl SyspadApp {
     /// True while saves are committed: sync is on and git runs.
     pub(super) fn sync_on(&self) -> bool {
@@ -101,15 +113,7 @@ impl SyspadApp {
             let new: Vec<String> = kept.paths.into_iter().filter(|p| !paths.contains(p)).collect();
             paths.splice(0..0, new);
         }
-        // Notes, templates and text attachments are checked; images and other binary files are not.
-        let folders = [crate::resources::ATTACHMENTS, crate::resources::IMAGES];
-        let checked = |p: &String| p.ends_with(".md") || folders.iter().any(|f| p.strip_prefix(f).is_some_and(|n| n.starts_with('/')));
-        let secret = paths.iter().filter(|p| checked(p)).find(|p| {
-            std::fs::read(self.store.dir().join(p))
-                .ok()
-                .filter(|bytes| if p.ends_with(".md") { std::str::from_utf8(bytes).is_ok() } else { crate::attachments::is_text(bytes) })
-                .is_some_and(|bytes| !crate::redact::find(&String::from_utf8_lossy(&bytes)).is_empty())
-        });
+        let secret = paths.iter().find(|p| holds_secret(self.store.dir(), p));
         if let Some(file) = secret.cloned() {
             self.sync.secrets.retain(|h| h.file != file);
             self.sync.secrets.push(Held { paths, message, file });
