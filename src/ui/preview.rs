@@ -1,5 +1,6 @@
 //! Read-only rendering of the note as Markdown.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use eframe::egui;
@@ -103,13 +104,18 @@ impl egui::Plugin for MarkdownCopy {
 /// Draws the note as Markdown. Returns the area it covers, and the task box clicked, if any.
 /// `mark` is the source byte of a match, and whether to scroll to it: its block gets a tint.
 /// `goto` is the source byte of a block to scroll to the top, such as a heading.
+/// `base` is the notes folder, against which images are found. Without it, images stay links.
 pub(super) fn show(
     ui: &mut egui::Ui,
     text: &str,
     tab: u64,
     mark: Option<(usize, bool)>,
     goto: Option<usize>,
+    base: Option<&Path>,
 ) -> (egui::Rect, Option<usize>) {
+    if base.is_some() {
+        egui_extras::install_image_loaders(ui.ctx());
+    }
     let mut toggled = None;
     let copying = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy | egui::Event::Cut)));
     if copying {
@@ -134,6 +140,7 @@ pub(super) fn show(
                 marked: mark.and_then(|(byte, _)| block_at(&blocks, byte)),
                 target: goto.and_then(|byte| block_at(&blocks, byte)),
                 toggled: None,
+                base,
             };
             blocks_ui(ui, blocks, &mut d);
             toggled = d.toggled;
@@ -152,6 +159,7 @@ struct Draw<'a> {
     marked: Option<usize>,
     target: Option<usize>,
     toggled: Option<usize>,
+    base: Option<&'a Path>,
 }
 
 /// Draws blocks one under the other, with the gaps between them.
@@ -160,6 +168,7 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
     // Items of one list sit close; the gap of a block comes after the list.
     let item = |b: Option<&(Block, std::ops::Range<usize>)>| matches!(b, Some((Block::Item { .. }, _)));
     let in_list: Vec<bool> = (0..blocks.len()).map(|i| item(blocks.get(i)) && item(blocks.get(i + 1))).collect();
+    let base = d.base;
     for (i, (block, range)) in blocks.into_iter().enumerate() {
         let top = ui.cursor().top();
         match block {
@@ -167,14 +176,14 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
                 if i > 0 {
                     ui.add_space((1.0 - GAP) * body);
                 }
-                inline(ui, &spans, Some(heading_size(level, body)));
+                inline(ui, &spans, Some(heading_size(level, body)), base);
                 if level <= 2 {
                     let y = ui.min_rect().bottom() + 2.0;
                     ui.painter().hline(ui.max_rect().x_range(), y, ui.visuals().widgets.noninteractive.bg_stroke);
                     ui.add_space(4.0);
                 }
             }
-            Block::Paragraph(spans) => inline(ui, &spans, None),
+            Block::Paragraph(spans) => inline(ui, &spans, None, base),
             Block::Item { depth, marker, task, spans } => {
                 // The marker sits right-aligned in a gutter, so the text of every item starts at one x,
                 // and wrapped lines go back to that x, not under the marker.
@@ -196,14 +205,14 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
                             ui.label(marker);
                         }
                     });
-                    ui.vertical(|ui| inline(ui, &spans, None));
+                    ui.vertical(|ui| inline(ui, &spans, None, base));
                 });
             }
             Block::Quote(spans) => {
                 // A bar on the left, then the text 12 px right of it.
                 let shown = ui.horizontal(|ui| {
                     ui.add_space(QUOTE_INDENT);
-                    ui.vertical(|ui| inline(ui, &spans, None));
+                    ui.vertical(|ui| inline(ui, &spans, None, base));
                 });
                 let r = shown.response.rect;
                 let bar = egui::Rect::from_min_size(r.min, egui::vec2(3.0, r.height()));
@@ -229,7 +238,7 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
                     ui.ctx().copy_text(copy);
                 }
             }
-            Block::Table(rows) => table(ui, &rows, i),
+            Block::Table(rows) => table(ui, &rows, i, base),
             Block::Rule => {
                 ui.separator();
             }
@@ -245,7 +254,7 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
                             if let Some(title) = title {
                                 ui.label(bold(egui::RichText::new(title.to_uppercase()), has_bold(ui), false).color(title_color));
                             }
-                            let mut nested = Draw { theme: d.theme, body, text: d.text, mark: None, marked: None, target: None, toggled: None };
+                            let mut nested = Draw { theme: d.theme, body, text: d.text, mark: None, marked: None, target: None, toggled: None, base };
                             blocks_ui(ui, inner, &mut nested);
                             d.toggled = d.toggled.or(nested.toggled);
                         });
@@ -278,7 +287,7 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
 }
 
 /// A grid with a bold header row. A wide table scrolls sideways instead of squeezing the note.
-fn table(ui: &mut egui::Ui, rows: &[Vec<Vec<Span>>], n: usize) {
+fn table(ui: &mut egui::Ui, rows: &[Vec<Vec<Span>>], n: usize, base: Option<&Path>) {
     let header = |cell: &Vec<Span>| cell.iter().map(|s| Span { strong: true, ..s.clone() }).collect::<Vec<_>>();
     egui::ScrollArea::horizontal().id_salt(("table", n)).show(ui, |ui| {
         let (head, stripe) = (ui.visuals().widgets.inactive.weak_bg_fill, ui.visuals().faint_bg_color);
@@ -293,7 +302,7 @@ fn table(ui: &mut egui::Ui, rows: &[Vec<Vec<Span>>], n: usize) {
                 for (r, row) in rows.iter().enumerate() {
                     for cell in row {
                         let spans = if r == 0 { header(cell) } else { cell.clone() };
-                        egui::Frame::new().inner_margin(CELL_PADDING).show(ui, |ui| ui.horizontal(|ui| spans_ui(ui, &spans, None)));
+                        egui::Frame::new().inner_margin(CELL_PADDING).show(ui, |ui| ui.horizontal(|ui| spans_ui(ui, &spans, None, base)));
                     }
                     ui.end_row();
                 }
@@ -313,8 +322,8 @@ fn heading_size(level: u8, body: f32) -> f32 {
     }
 }
 
-fn inline(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>) {
-    ui.horizontal_wrapped(|ui| spans_ui(ui, spans, size));
+fn inline(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>, base: Option<&Path>) {
+    ui.horizontal_wrapped(|ui| spans_ui(ui, spans, size, base));
 }
 
 /// True when syspad's bold families are loaded; egui panics on a family it does not have.
@@ -328,10 +337,72 @@ fn bold(t: egui::RichText, loaded: bool, mono: bool) -> egui::RichText {
     if loaded { t.family(crate::fonts::bold_family(mono)) } else { t }
 }
 
-fn spans_ui(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>) {
+/// The local file an image link points to, if it is there. Web addresses are not loaded.
+pub(super) fn image_file(base: &Path, url: &str) -> Option<PathBuf> {
+    if url.contains("://") || url.starts_with("data:") {
+        return None;
+    }
+    let path = Path::new(url);
+    let file = if path.is_absolute() { path.to_path_buf() } else { base.join(path) };
+    file.is_file().then_some(file)
+}
+
+/// URI of a file for egui's file loader.
+fn file_uri(file: &Path) -> String {
+    if cfg!(windows) { format!("file:///{}", file.display()) } else { format!("file://{}", file.display()) }
+}
+
+/// Drops a picture egui keeps when its file changed since it was read, so the new one shows.
+fn forget_if_changed(ctx: &egui::Context, uri: &str, file: &Path) {
+    let id = egui::Id::unique("preview-image-times");
+    let modified = std::fs::metadata(file).and_then(|m| m.modified()).ok();
+    let changed = ctx.data_mut(|d| {
+        let times = d.get_temp_mut_or_default::<std::collections::HashMap<String, Option<std::time::SystemTime>>>(id);
+        times.insert(uri.to_string(), modified).is_some_and(|old| old != modified)
+    });
+    if changed {
+        ctx.forget_image(uri);
+    }
+}
+
+/// Draws an image file, never wider than the column. A click opens it, like its link.
+fn image_ui(ui: &mut egui::Ui, file: &Path, span: &Span) {
+    let width = ui.max_rect().width();
+    let alt = if span.text.is_empty() { file.file_name().unwrap_or_default().to_string_lossy().into_owned() } else { span.text.clone() };
+    let uri = file_uri(file);
+    forget_if_changed(ui.ctx(), &uri, file);
+    let image = egui::Image::new(uri).fit_to_original_size(1.0).max_width(width).max_height(width * 1.5);
+    // Sized here: in a wrapped row egui would squeeze it to the height of the row.
+    let size = image.load_and_calc_size(ui, egui::vec2(width, width * 1.5)).unwrap_or(egui::Vec2::splat(24.0));
+    // Its own row, so the text around it does not sit at its bottom.
+    ui.end_row();
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    image.paint_at(ui, rect);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &alt));
+    let resp = resp.on_hover_text(&alt);
+    ui.end_row();
+    if resp.clicked()
+        && let Some(opened) = span.link.as_deref().and_then(linked_file)
+    {
+        ui.ctx().data_mut(|d| d.insert_temp(attachment_click_id(), opened));
+    }
+}
+
+fn spans_ui(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>, base: Option<&Path>) {
     ui.spacing_mut().item_spacing.x = 0.0;
     let loaded = has_bold(ui);
-    for span in spans {
+    for (i, span) in spans.iter().enumerate() {
+        if span.image {
+            // An alt text in several spans, such as one with a bold word, is one image.
+            let same = i > 0 && spans[i - 1].image && spans[i - 1].link == span.link;
+            let file = base.zip(span.link.as_deref()).and_then(|(b, url)| image_file(b, url));
+            if let Some(file) = file {
+                if !same {
+                    image_ui(ui, &file, span);
+                }
+                continue;
+            }
+        }
         if span.text == "\n" {
             ui.end_row();
             continue;
@@ -398,7 +469,7 @@ mod tests {
         let keep = out.clone();
         let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(width, 900.0)).build_ui(move |ui| {
             let body = ui.text_style_height(&egui::TextStyle::Body);
-            let (rect, _) = super::show(ui, &text, 1, None, None);
+            let (rect, _) = super::show(ui, &text, 1, None, None, None);
             keep.set((body, rect));
         });
         h.run();
@@ -557,7 +628,7 @@ mod tests {
         let lines: String = (1..=12).map(|n| format!("line {n}\n")).collect();
         let text = format!("```console\n{lines}```\n\nAfter the block.\n");
         let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(700.0, 900.0)).build_ui(move |ui| {
-            super::show(ui, &text, 1, None, None);
+            super::show(ui, &text, 1, None, None, None);
         });
         h.run();
         let rect = |start: &str| {
@@ -606,7 +677,7 @@ mod tests {
             if ui.ctx().fonts(|f| f.families().contains(&crate::fonts::editor_family(false))) {
                 crate::fonts::editor_style(ui.style_mut(), 14.0);
             }
-            super::show(ui, &text, 1, None, None);
+            super::show(ui, &text, 1, None, None, None);
         });
         h.ctx.set_fonts(crate::fonts::definitions(None, None));
         h.run();
@@ -623,6 +694,67 @@ mod tests {
                 _ => None,
             })
             .unwrap_or_else(|| panic!("no text {text:?}"))
+    }
+
+    /// Shows `text` with images found in `base`, and runs until the image loaders are done.
+    fn shown_in(text: &str, base: &std::path::Path) -> egui_kittest::Harness<'static> {
+        let (text, base) = (text.to_string(), base.to_path_buf());
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(700.0, 900.0)).build_ui(move |ui| {
+            super::show(ui, &text, 1, None, None, Some(&base));
+        });
+        for _ in 0..20 {
+            h.run();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        h
+    }
+
+    fn image_rects(h: &egui_kittest::Harness<'_>) -> Vec<egui::Rect> {
+        h.query_all_by_role(egui::accesskit::Role::Image).map(|n| n.rect()).collect()
+    }
+
+    #[test]
+    fn images_show_in_the_column() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("resources/images");
+        std::fs::create_dir_all(&dir).unwrap();
+        image::RgbImage::new(2000, 100).save(dir.join("wide.png")).unwrap();
+        std::fs::write(dir.join("box.svg"), r#"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40"/></svg>"#).unwrap();
+        let text = "Before.\n\n![wide](resources/images/wide.png)\n\n![](<resources/images/box.svg>)\n\n![gone](resources/images/gone.png)\n";
+        let h = shown_in(text, tmp.path());
+        let rects = image_rects(&h);
+        assert_eq!(rects.len(), 2, "{rects:?}");
+        // A wide picture is scaled down to the column, and keeps its shape.
+        let column = label_rect(&h, "Before.").left();
+        assert!(rects[0].width() <= 700.0 - column + 1.0 && rects[0].width() > 300.0, "{:?}", rects[0]);
+        assert!((rects[0].width() / rects[0].height() - 20.0).abs() < 1.0, "{:?}", rects[0]);
+        assert!((rects[1].width() - 80.0).abs() < 1.0 && (rects[1].height() - 40.0).abs() < 1.0, "{:?}", rects[1]);
+        // A missing file stays a link with its alt text.
+        h.get_by_label("gone");
+        assert!(rects[1].top() >= rects[0].bottom(), "the images overlap");
+    }
+
+    #[test]
+    fn changed_image_file_shows_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("a.png");
+        image::RgbImage::new(40, 20).save(&file).unwrap();
+        let mut h = shown_in("![a](a.png)\n", tmp.path());
+        assert_eq!(image_rects(&h)[0].size(), egui::vec2(40.0, 20.0));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        image::RgbImage::new(60, 30).save(&file).unwrap();
+        for _ in 0..20 {
+            h.run();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(image_rects(&h)[0].size(), egui::vec2(60.0, 30.0));
+    }
+
+    #[test]
+    fn without_a_folder_images_stay_links() {
+        let (h, _, _) = shown("![error](resources/images/error.png)\n", 700.0);
+        assert!(image_rects(&h).is_empty());
+        h.get_by_label("error");
     }
 
     #[test]

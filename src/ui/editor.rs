@@ -196,7 +196,9 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         let scroll = std::mem::take(&mut app.find.scroll);
         let mark = app.find.current.as_ref().map(|c| (byte_at(&app.session.text, c.start), scroll));
         let goto = app.goto.take();
-        let (rect, toggled) = super::preview::show(ui, &app.session.text, app.tabs[app.active].editor, mark, goto);
+        let base = app.store.dir().to_path_buf();
+        let tab = app.tabs[app.active].editor;
+        let (rect, toggled) = super::preview::show(ui, &app.session.text, tab, mark, goto, Some(&base));
         if let Some(at) = toggled
             && crate::markdown::toggle_task(&mut app.session.text, at)
         {

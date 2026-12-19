@@ -12,6 +12,8 @@ pub struct Span {
     pub code: bool,
     pub strike: bool,
     pub link: Option<String>,
+    /// Alt text of an image, whose file is `link`.
+    pub image: bool,
 }
 
 /// Check box of a task list item.
@@ -66,6 +68,8 @@ struct Builder {
     task: Option<Task>,
     // Text of the open front matter.
     meta: Option<String>,
+    // Spans before the open image, to give an image without alt text a span of its own.
+    image: Option<usize>,
 }
 
 impl Builder {
@@ -77,6 +81,7 @@ impl Builder {
             code,
             strike: self.strike > 0,
             link: self.link.clone(),
+            image: self.image.is_some(),
         });
     }
 
@@ -143,8 +148,12 @@ impl Builder {
             Tag::Strong => self.strong += 1,
             Tag::Strikethrough => self.strike += 1,
             Tag::Emphasis => self.italic += 1,
-            // The preview shows no pictures: an image becomes a link to its file, with its alt text.
-            Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. } => self.link = Some(dest_url.to_string()),
+            Tag::Link { dest_url, .. } => self.link = Some(dest_url.to_string()),
+            // An image is its alt text, marked as image, with its file as link.
+            Tag::Image { dest_url, .. } => {
+                self.link = Some(dest_url.to_string());
+                self.image = Some(self.spans.len());
+            }
             Tag::BlockQuote(_) => {
                 self.break_text();
                 self.outer.push(self.item.take());
@@ -187,7 +196,14 @@ impl Builder {
             TagEnd::Strong => self.strong = self.strong.saturating_sub(1),
             TagEnd::Strikethrough => self.strike = self.strike.saturating_sub(1),
             TagEnd::Emphasis => self.italic = self.italic.saturating_sub(1),
-            TagEnd::Link | TagEnd::Image => self.link = None,
+            TagEnd::Link => self.link = None,
+            TagEnd::Image => {
+                if self.image.is_some_and(|before| before == self.spans.len()) {
+                    self.push_text("", false);
+                }
+                self.image = None;
+                self.link = None;
+            }
             TagEnd::Heading(level) => {
                 let spans = self.take_spans();
                 self.emit(Block::Heading(heading_level(level), spans), self.inner_start);
@@ -779,6 +795,16 @@ mod tests {
         let Block::Paragraph(spans) = &b[0] else { panic!("{b:?}") };
         assert_eq!(spans[0].link.as_deref(), Some(".attachments/error.png"));
         assert_eq!(spans[0].text, "error.png");
+        assert!(spans[0].image);
+    }
+
+    #[test]
+    fn image_without_alt_text_keeps_a_span() {
+        let b = blocks("See ![](resources/images/a.png) and [docs](x.md)");
+        let Block::Paragraph(spans) = &b[0] else { panic!("{b:?}") };
+        assert_eq!((spans[1].text.as_str(), spans[1].image), ("", true));
+        assert_eq!(spans[1].link.as_deref(), Some("resources/images/a.png"));
+        assert!(!spans[3].image, "{spans:?}");
     }
 
     #[test]
