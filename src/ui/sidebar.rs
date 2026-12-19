@@ -20,6 +20,7 @@ pub(super) enum Tab {
     Templates,
     Attachments,
     Images,
+    Tasks,
 }
 
 pub(super) struct SidebarState {
@@ -258,7 +259,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         });
     }
     ui.separator();
-    if matches!(app.sidebar.tab, Tab::Templates | Tab::Attachments | Tab::Images) {
+    if matches!(app.sidebar.tab, Tab::Templates | Tab::Attachments | Tab::Images | Tab::Tasks) {
         app.sidebar.selection.paths.clear();
     }
     selection_bar(app, ui);
@@ -275,6 +276,10 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         }
         Tab::Images => {
             attachments::list(app, ui, crate::attachments::Kind::Image);
+            None
+        }
+        Tab::Tasks => {
+            super::tasks::list(app, ui);
             None
         }
     };
@@ -623,7 +628,7 @@ fn row_text(ui: &egui::Ui, meta: &NoteMeta, text: &str, marked: bool, selected: 
 }
 
 /// The views of the left panel: icon, name and key.
-pub(super) const VIEWS: [(Tab, &str, &str, egui::Key); 5] = {
+pub(super) const VIEWS: [(Tab, &str, &str, egui::Key); 6] = {
     use egui_phosphor::regular as ph;
     [
         (Tab::Notes, ph::NOTE, "Notes", egui::Key::Num1),
@@ -631,6 +636,7 @@ pub(super) const VIEWS: [(Tab, &str, &str, egui::Key); 5] = {
         (Tab::Templates, ph::STACK, "Templates", egui::Key::Num3),
         (Tab::Attachments, ph::PAPERCLIP, "Attachments", egui::Key::Num4),
         (Tab::Images, ph::IMAGE, "Images", egui::Key::Num5),
+        (Tab::Tasks, ph::CHECK_SQUARE, "Tasks", egui::Key::Num6),
     ]
 };
 
@@ -776,6 +782,7 @@ pub(super) fn show_view(app: &mut SyspadApp, tab: Tab) {
             app.reload_attachments();
             app.sidebar.image_focus = true;
         }
+        Tab::Tasks => app.tasks.focus = true,
         Tab::Notes | Tab::Bookmarks => {}
     }
 }

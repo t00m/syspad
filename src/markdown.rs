@@ -544,10 +544,21 @@ pub fn toggle_task(text: &mut String, at: usize) -> bool {
     true
 }
 
-/// Ticked and total task list boxes in the note, outside code blocks.
-pub fn task_count(text: &str) -> (usize, usize) {
-    let (mut done, mut total, mut fence) = (0, 0, None::<String>);
-    for line in text.lines() {
+/// A task list box of a note: ticked or not, the source byte of its `[`, and the text after it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TaskLine {
+    pub done: bool,
+    pub at: usize,
+    pub text: String,
+}
+
+/// Task list boxes of the note, outside code blocks, in order.
+pub fn task_lines(text: &str) -> Vec<TaskLine> {
+    let (mut found, mut fence, mut start) = (Vec::new(), None::<String>, 0);
+    for line in text.split_inclusive('\n') {
+        let line_start = start;
+        start += line.len();
+        let line = line.trim_end_matches(['\n', '\r']);
         let t = line.trim_start();
         let run: String = t.chars().take_while(|c| *c == '`' || *c == '~').collect();
         if run.len() >= 3 {
@@ -568,18 +579,40 @@ pub fn task_count(text: &str) -> (usize, usize) {
         let Some(rest) = item.and_then(|r| r.strip_prefix([' ', '\t'])) else { continue };
         let rest = rest.trim_start();
         let after = |r: &str| r.is_empty() || r.starts_with([' ', '\t']);
-        if let Some(r) = rest.strip_prefix("[ ]")
-            && after(r)
-        {
-            total += 1;
-        } else if let Some(r) = rest.strip_prefix("[x]").or_else(|| rest.strip_prefix("[X]"))
-            && after(r)
-        {
-            total += 1;
-            done += 1;
+        let done = match rest.get(..3) {
+            Some("[ ]") => false,
+            Some("[x]" | "[X]") => true,
+            _ => continue,
+        };
+        if !after(&rest[3..]) {
+            continue;
         }
+        let at = line_start + (line.len() - rest.len());
+        found.push(TaskLine { done, at, text: rest[3..].trim().to_string() });
     }
-    (done, total)
+    found
+}
+
+/// Ticked and total task list boxes in the note, outside code blocks.
+pub fn task_count(text: &str) -> (usize, usize) {
+    let lines = task_lines(text);
+    (lines.iter().filter(|t| t.done).count(), lines.len())
+}
+
+#[cfg(test)]
+mod task_line_tests {
+    use super::*;
+
+    #[test]
+    fn task_lines_give_box_position_and_text() {
+        let text = "# T\n- [ ] drain web01\n  - [x] done one\n```\n- [ ] in code\n```\n1. [ ]  patch db01 \n- [ ]x not a box\n";
+        let lines = task_lines(text);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert_eq!((lines[0].done, lines[0].text.as_str()), (false, "drain web01"));
+        assert_eq!(&text[lines[0].at..lines[0].at + 3], "[ ]");
+        assert_eq!((lines[1].done, &text[lines[1].at..lines[1].at + 3]), (true, "[x]"));
+        assert_eq!((lines[2].text.as_str(), &text[lines[2].at..lines[2].at + 3]), ("patch db01", "[ ]"));
+    }
 }
 
 /// What the Copy button of a code block copies. In a `console` block, only the
