@@ -7306,3 +7306,11 @@ fn change_timestamp_asks_about_unsaved_text() {
     assert_eq!(retime_input(&h).as_deref(), Some("2026-12-03 09:00:00"));
     assert_eq!(fs::read_to_string(tmp.path().join("20261203_090000-aaa.md")).unwrap(), "ALPHA more");
 }
+
+#[test]
+fn help_describes_change_timestamp() {
+    let help = super::help::HELP;
+    for text in ["**Change timestamp…**", "YYYY-MM-DD HH:MM:SS", "already exists"] {
+        assert!(help.contains(text), "the help does not say {text:?}");
+    }
+}

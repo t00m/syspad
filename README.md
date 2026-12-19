@@ -65,7 +65,7 @@ The list is kept in `syspad.conf`, one line each: `repository = Work | /home/me/
 
 Each note is named `{timestamp}-{project}.md`, for example `20261201_193400-infra-backup.md`. Files that use `_` after the timestamp, such as `20261201_191608_project_setup.md`, are notes too: the text after the separator is the project. syspad reads the project only from the filename, never from the file content.
 
-- The timestamp is set when you create the note and never changes.
+- The timestamp is set when you create the note. It changes only when you use **Change timestamp…** in the note's menu.
 - Pick a project from the list, which filters as you type. A name that matches no project creates a new one.
 - With no project, the note goes under `unknown`.
 - Project names are lowercased, spaces become `-`, and characters Windows forbids are removed.
@@ -240,10 +240,11 @@ The left panel takes at most a third of the window.
 
 ### Actions on a note
 
-Click a note to open it. The ••• button, or a right click on the note, opens a menu with all actions: **Open**, **Edit**, **Duplicate**, **Bookmark**, **Export…** and **Move to trash**.
+Click a note to open it. The ••• button, or a right click on the note, opens a menu with all actions: **Open**, **Edit**, **Duplicate**, **Change timestamp…**, **Bookmark**, **Export…** and **Move to trash**.
 
 - **Edit** opens the note in the editor.
 - **Duplicate** saves a copy of the note as a new note, with the current time and the same project, and opens it. If the note is open with unsaved changes, syspad asks first.
+- **Change timestamp…** gives the note another date and time, for a note written after the fact. Type it as `YYYY-MM-DD HH:MM:SS` and click **Change**: syspad renames the file, for example `20261201_193400-infra.md` to `20261130_080000-infra.md`, and keeps its text, project and bookmark. The note then sorts under its new day. If another note already has that name, syspad says so and changes nothing. With unsaved changes it asks first. The command palette has it too, for the open note.
 - **Bookmark** marks the note; **Remove bookmark** takes the mark away. Bookmarks are kept in `notes/.bookmarks`.
 - **Move to trash** moves the note to `notes/.trash` after you confirm. Restore it with your file manager.
 

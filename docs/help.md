@@ -15,7 +15,7 @@ Open this help with **☰ > Help…** or F1.
 
 Each note is a file named `{timestamp}-{project}.md`, for example `20261201_193400-infra-backup.md`.
 
-- The timestamp is set when you create the note and never changes.
+- The timestamp is set when you create the note. It changes only when you use **Change timestamp…** in the note's menu.
 - The project comes from the filename only, never from the text.
 - The **Project** field filters the known projects as you type. A name that matches none creates a new project.
 - Project names are lowercased, spaces become `-`, and characters Windows forbids are removed.
@@ -173,7 +173,9 @@ Narrow the list down with:
 - **Metadata** shows the notes whose metadata gives a value to a property, such as Product is RHEL. It is there once a note has metadata.
 - **Period** shows the recent notes, all of them, or a year, month, week or day. A search looks in every note while the period is Recent. `<` and `>` step to the previous or next one; a calendar shows for month, week and day.
 
-The ••• button or a right click on a note opens its actions: **Open**, **Edit**, **Duplicate**, **Bookmark**, **Export…** and **Move to trash**.
+The ••• button or a right click on a note opens its actions: **Open**, **Edit**, **Duplicate**, **Change timestamp…**, **Bookmark**, **Export…** and **Move to trash**.
+
+- **Change timestamp…** gives the note another date and time. Type it as `YYYY-MM-DD HH:MM:SS` and click **Change**: the file is renamed, its text, project and bookmark stay, and the note moves to its new day. If another note already has that name, syspad says the name already exists and changes nothing. Unsaved changes are asked about first. The command palette runs it for the open note.
 
 - **Move to trash** moves the file to the `.trash` folder of the notes folder after you confirm. Restore it with your file manager.
 - Bookmarked notes have a ★ and are listed in **Bookmarks**, one row per note with its date and time.
