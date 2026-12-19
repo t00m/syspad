@@ -60,6 +60,7 @@ Notes repositories: the dropdown at the top of the left panel, right of the ☰ 
 - Every folder you use is added to the list, named after its last part: at the first start, with **☰ > Notes folder…** or with **Add folder…** at the end of the dropdown.
 - **Manage repositories…** renames, orders and removes them. Removing one never deletes its files; the folder in use stays in the list.
 - In the command palette, **Repository: <name>** switches too.
+- **Move to repository** moves a note to another repository of the list. Pick it in the note's ••• menu, in the selection bar for several notes, or as **Move to repository: <name>** in the command palette for the open note. The note keeps its file name and leaves the folder in use; its tab closes. The attachments and images it links are copied to the same folders there, and stay here too, because other notes may link them. Its bookmark moves with it. If a note of that name, or another file of a linked name, is already there, nothing moves. Several notes move one by one and stop at the first problem. With git sync on, the move is committed here, and also there when that folder syncs too; a note that holds a secret is not committed there, and the status bar says `not committed there` with the reason.
 
 The list is kept in `syspad.conf`, one line each: `repository = Work | /home/me/notes/work | git@example.com:me/work-notes.git`. For a git folder the address of its upstream is kept, for a later clone on another computer. An address with a user name or password, such as `https://user:token@example.com/notes.git`, is not kept: syspad says so in the status bar.
 
@@ -240,7 +241,7 @@ The left panel takes at most a third of the window.
 
 ### Actions on a note
 
-Click a note to open it. The ••• button, or a right click on the note, opens a menu with all actions: **Open**, **Edit**, **Duplicate**, **Change timestamp…**, **Bookmark**, **Export…** and **Move to trash**.
+Click a note to open it. The ••• button, or a right click on the note, opens a menu with all actions: **Open**, **Edit**, **Duplicate**, **Change timestamp…**, **Bookmark**, **Export…**, **Move to trash** and, with more than one repository, **Move to repository**.
 
 - **Edit** opens the note in the editor.
 - **Duplicate** saves a copy of the note as a new note, with the current time and the same project, and opens it. If the note is open with unsaved changes, syspad asks first.
@@ -254,7 +255,7 @@ Click a note to open it. The ••• button, or a right click on the note, ope
 - Shift+click selects all notes from the last one you clicked. Ctrl+Shift+click adds them to the selection.
 - **Clear**, Esc or a click on a note ends the selection.
 
-The buttons below the list act on all selected notes: **Export…**, **Bookmark** and **Move to trash**. The ••• menu always acts on its own note only. Notes that a search or filter hides leave the selection.
+The buttons below the list act on all selected notes: **Export…**, **Bookmark**, **Move to trash** and **Move to repository**. The ••• menu always acts on its own note only. Notes that a search or filter hides leave the selection.
 
 ### Export
 
@@ -591,7 +592,7 @@ In the preview, the metadata is not part of the note. With **Metadata** on, it s
 
 ## Command palette and quick open
 
-- **Command palette**: Ctrl+Shift+P lists every action of syspad with its key, such as **Save**, **Redact secrets** or **Lines: Sort**. Type a few of its letters in order, such as `rdsc` for **Redact secrets**, and press Enter. Up and Down pick another row, Esc closes the list. An action that can't run now, such as an edit while the preview shows, stays in the list, greyed. After the actions come the notes repositories, as **Repository: <name>**.
+- **Command palette**: Ctrl+Shift+P lists every action of syspad with its key, such as **Save**, **Redact secrets** or **Lines: Sort**. Type a few of its letters in order, such as `rdsc` for **Redact secrets**, and press Enter. Up and Down pick another row, Esc closes the list. An action that can't run now, such as an edit while the preview shows, stays in the list, greyed. After the actions come the notes repositories, as **Repository: <name>**, then **Move to repository: <name>** for the open note.
 - **Quick open**: Ctrl+O lists the notes of the folder by title and project, the last changed first. Type a few letters of a title or a project and press Enter to open the note, or to go to its tab when it is open already.
 
 ## Shortcuts

@@ -7568,3 +7568,11 @@ fn selection_moves_until_the_first_error() {
     assert_eq!(fs::read_to_string(work.join("20261203_100000-bbb.md")).unwrap(), "BRAVO");
     assert_eq!(h.state().status.as_deref(), Some("20261203_100000-bbb.md already exists in home"));
 }
+
+#[test]
+fn help_describes_moving_a_note() {
+    let help = super::help::HELP;
+    for text in ["**Move to repository**", "are copied", "not committed there"] {
+        assert!(help.contains(text), "the help does not say {text:?}");
+    }
+}

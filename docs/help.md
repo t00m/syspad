@@ -173,14 +173,14 @@ Narrow the list down with:
 - **Metadata** shows the notes whose metadata gives a value to a property, such as Product is RHEL. It is there once a note has metadata.
 - **Period** shows the recent notes, all of them, or a year, month, week or day. A search looks in every note while the period is Recent. `<` and `>` step to the previous or next one; a calendar shows for month, week and day.
 
-The ••• button or a right click on a note opens its actions: **Open**, **Edit**, **Duplicate**, **Change timestamp…**, **Bookmark**, **Export…** and **Move to trash**.
+The ••• button or a right click on a note opens its actions: **Open**, **Edit**, **Duplicate**, **Change timestamp…**, **Bookmark**, **Export…**, **Move to trash** and, with more than one repository, **Move to repository**.
 
 - **Change timestamp…** gives the note another date and time. Type it as `YYYY-MM-DD HH:MM:SS` and click **Change**: the file is renamed, its text, project and bookmark stay, and the note moves to its new day. If another note already has that name, syspad says the name already exists and changes nothing. Unsaved changes are asked about first. The command palette runs it for the open note.
 
 - **Move to trash** moves the file to the `.trash` folder of the notes folder after you confirm. Restore it with your file manager.
 - Bookmarked notes have a ★ and are listed in **Bookmarks**, one row per note with its date and time.
 
-Select several notes with Ctrl+click and Shift+click. Only notes you can see are selected; closing a row drops the notes under it from the selection. The buttons below the list then export, bookmark or trash them all. Esc clears the selection.
+Select several notes with Ctrl+click and Shift+click. Only notes you can see are selected; closing a row drops the notes under it from the selection. The buttons below the list then export, bookmark, trash or move them all. Esc clears the selection.
 
 The list follows the notes folder: a note another program adds, renames or removes shows up within two seconds. F5 reads the folder at once.
 
@@ -262,6 +262,7 @@ Notes repositories: the dropdown at the top of the left panel, right of the ☰ 
 - Every folder you use is added to the list, named after its last part: at the first start, with **☰ > Notes folder…** or with **Add folder…** at the end of the dropdown.
 - **Manage repositories…** renames, orders and removes them. Removing one never deletes its files; the folder in use stays in the list.
 - In the command palette, **Repository: <name>** switches too.
+- **Move to repository** moves a note to another repository of the list. Pick it in the note's ••• menu, in the selection bar for several notes, or as **Move to repository: <name>** in the command palette for the open note. The note keeps its file name and leaves the folder in use; its tab closes. The attachments and images it links are copied to the same folders there, and stay here too, because other notes may link them. Its bookmark moves with it. If a note of that name, or another file of a linked name, is already there, nothing moves. Several notes move one by one and stop at the first problem. With git sync on, the move is committed here, and also there when that folder syncs too; a note that holds a secret is not committed there, and the status bar says `not committed there` with the reason.
 
 The list is kept in `syspad.conf`, one line each: `repository = Work | /home/me/notes/work | git@example.com:me/work-notes.git`. For a git folder the address of its upstream is kept, for a later clone on another computer. An address with a user name or password, such as `https://user:token@example.com/notes.git`, is not kept: syspad says so in the status bar.
 
@@ -393,7 +394,7 @@ If a window is already open on the same notes folder, a new start hands its work
 
 ## Command palette and quick open
 
-- **Command palette**: Ctrl+Shift+P lists every action of syspad with its key, such as **Save**, **Redact secrets** or **Lines: Sort**. Type a few of its letters in order, such as `rdsc` for **Redact secrets**, and press Enter. Up and Down pick another row, Esc closes the list. An action that can't run now, such as an edit while the preview shows, stays in the list, greyed. After the actions come the notes repositories, as **Repository: <name>**.
+- **Command palette**: Ctrl+Shift+P lists every action of syspad with its key, such as **Save**, **Redact secrets** or **Lines: Sort**. Type a few of its letters in order, such as `rdsc` for **Redact secrets**, and press Enter. Up and Down pick another row, Esc closes the list. An action that can't run now, such as an edit while the preview shows, stays in the list, greyed. After the actions come the notes repositories, as **Repository: <name>**, then **Move to repository: <name>** for the open note.
 - **Quick open**: Ctrl+O lists the notes of the folder by title and project, the last changed first. Type a few letters of a title or a project and press Enter to open the note, or to go to its tab when it is open already.
 
 ## Shortcuts
