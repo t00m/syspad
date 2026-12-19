@@ -417,6 +417,16 @@ pub fn rename_message(old: &str, new: &str) -> String {
     format!("syspad: rename {old} to {new}")
 }
 
+/// Commit message, in the folder it leaves, for a note moved to another repository.
+pub fn move_out_message(name: &str, repo: &str) -> String {
+    format!("syspad: move {name} to {repo}")
+}
+
+/// Commit message, in the folder it enters, for a note moved from another repository.
+pub fn move_in_message(name: &str, repo: &str) -> String {
+    format!("syspad: move {name} from {repo}")
+}
+
 /// Commit message for a note or template moved to the trash.
 pub fn delete_message(name: &str) -> String {
     format!("syspad: delete {name}")
@@ -1044,6 +1054,12 @@ impl Worker {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn move_messages_name_both_repositories() {
+        assert_eq!(move_out_message("20261201_193400-infra.md", "home"), "syspad: move 20261201_193400-infra.md to home");
+        assert_eq!(move_in_message("20261201_193400-infra.md", "work"), "syspad: move 20261201_193400-infra.md from work");
+    }
 
     /// A notes folder that is a new git repository on branch main, isolated from the user's git config.
     pub(crate) struct TestRepo {

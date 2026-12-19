@@ -250,8 +250,13 @@ fn check_not_empty(text: &str) -> Result<(), SaveError> {
 
 /// Writes a file that must not exist yet. Two programs can never both create it.
 pub(crate) fn create_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    create_file_like(path, bytes, path)
+}
+
+/// Like `create_file`, with the mode of the file `like`.
+pub(crate) fn create_file_like(path: &Path, bytes: &[u8], like: &Path) -> io::Result<()> {
     fs::OpenOptions::new().write(true).create_new(true).open(path)?;
-    write_like(path, bytes, path).inspect_err(|_| {
+    write_like(path, bytes, like).inspect_err(|_| {
         let _ = fs::remove_file(path);
     })
 }

@@ -27,6 +27,7 @@ pub mod highlight;
 pub mod fuzzy;
 pub mod run;
 pub mod git;
+pub mod transfer;
 pub mod problem;
 pub mod metadata;
 pub mod dictionary;
