@@ -9,6 +9,7 @@ pub mod picker;
 pub mod ui;
 pub mod markdown;
 pub mod links;
+pub mod tasks;
 pub mod search;
 pub mod cli;
 pub mod folder;

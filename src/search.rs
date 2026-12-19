@@ -146,6 +146,11 @@ impl SearchIndex {
         found
     }
 
+    /// Open records and unticked task boxes of all notes.
+    pub fn open_work(&self) -> crate::tasks::OpenWork {
+        crate::tasks::collect(self.entries.iter().map(|e| (&e.meta, e.text.as_str(), e.props.as_slice())))
+    }
+
     /// The values used in the metadata of the notes.
     pub fn dictionary(&self) -> crate::dictionary::Dictionary {
         crate::dictionary::Dictionary::build(self.entries.iter().map(|e| e.props.as_slice()))

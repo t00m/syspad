@@ -22,6 +22,7 @@ mod templates;
 mod attachments;
 mod retime;
 mod transfer;
+mod tasks;
 
 use std::path::PathBuf;
 
@@ -62,6 +63,7 @@ pub struct SyspadApp {
     index_gen: u64,
     /// Notes that link to the open note, as label and file name, for this note and index generation.
     backlinks: Backlinks,
+    tasks: tasks::TasksState,
     /// Values used in the metadata of the notes, kept in step with the index.
     dictionary: crate::dictionary::Dictionary,
     meta_panel: metadata::Panel,
@@ -200,6 +202,7 @@ impl SyspadApp {
             index: SearchIndex::default(),
             index_gen: 0,
             backlinks: (None, Vec::new()),
+            tasks: Default::default(),
             dictionary: Default::default(),
             meta_panel: Default::default(),
             show_about: false,

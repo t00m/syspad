@@ -7713,3 +7713,50 @@ fn links_in_a_note_with_unsaved_text_are_left_alone() {
     assert!(status.ends_with("links in 1 note with unsaved text not updated"), "{status}");
     assert!(read(tmp.path(), "20261203_090000-aaa.md").contains("(20261203_100000-bbb.md)"));
 }
+
+#[test]
+fn tasks_view_lists_open_records_and_boxes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let incident = "---\nCategory: Record\nPriority: High\nStatus: Open\nWorkType: Incident\n---\n# Disk full on db01\n\n- [x] page oncall\n- [ ] extend /var\n";
+    fs::write(tmp.path().join("20261203_090000-db01.md"), incident).unwrap();
+    let closed = "---\nStatus: Completed\nWorkType: Change\n---\n# Old change\n";
+    fs::write(tmp.path().join("20261202_090000-web.md"), closed).unwrap();
+    fs::write(tmp.path().join("20261201_090000-misc.md"), "# Shopping\n\n- [ ] buy cables\n").unwrap();
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::Num6);
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Tasks);
+    h.get_by_label("Open records (1)");
+    h.get_by_label("Open boxes (2)");
+    assert!(h.query_by_label_contains("Old change").is_none());
+    assert!(h.query_by_label_contains("page oncall").is_none());
+    // A box opens its note.
+    h.get_by_label("☐ buy cables").click();
+    h.run();
+    let open = h.state().session.meta.as_ref().map(|m| m.path.clone());
+    assert_eq!(open, Some(tmp.path().join("20261201_090000-misc.md")));
+    // The filter narrows both lists.
+    h.state_mut().tasks.query = "db01".into();
+    h.run();
+    h.get_by_label("Open records (1)");
+    h.get_by_label("Open boxes (1)");
+    h.get_by_label_contains("Incident · Open · High · db01").click();
+    h.run();
+    let open = h.state().session.meta.as_ref().map(|m| m.path.clone());
+    assert_eq!(open, Some(tmp.path().join("20261203_090000-db01.md")));
+}
+
+#[test]
+fn tasks_view_follows_a_ticked_box() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_090000-misc.md"), "# Shopping\n\n- [ ] buy cables\n").unwrap();
+    let mut h = harness(tmp.path());
+    pick_view(&mut h, "Tasks");
+    h.get_by_label("Open boxes (1)");
+    h.get_by_label("☐ buy cables").click();
+    h.run();
+    assert!(h.state().preview);
+    h.get_by_role(Role::CheckBox).click();
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    h.get_by_label("Open boxes (0)");
+}

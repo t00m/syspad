@@ -57,6 +57,7 @@ pub(super) enum Command {
     ViewTemplates,
     ViewAttachments,
     ViewImages,
+    ViewTasks,
     /// A choice of the Markdown toolbar.
     Format(crate::format::Action),
 }
@@ -64,11 +65,11 @@ pub(super) enum Command {
 use Command::*;
 
 impl Command {
-    pub(super) const ALL: [Command; 47] = [
+    pub(super) const ALL: [Command; 48] = [
         Save, NewNote, CloseTab, NextTab, PreviousTab, Preview, FindInNote, ReplaceInNote, SearchNotes, GoToProject, GoToLine, RunShell,
         Metadata, Outline, Copy, Paste, PasteAsCode, InsertTimestamp, InsertTimeline, RedactSecrets, LinkToNote, SelectAll, Sort, Unique,
         Reverse, Trim, Duplicate, DeleteLines, MoveUp, MoveDown, BackUp, Restore, NotesFolder, ImportFiles, FileTypes,
-        SyncWithGit, Settings, Help, About, Rescan, QuickOpen, ViewNotes, ViewBookmarks, ViewTemplates, ViewAttachments, ViewImages,
+        SyncWithGit, Settings, Help, About, Rescan, QuickOpen, ViewNotes, ViewBookmarks, ViewTemplates, ViewAttachments, ViewImages, ViewTasks,
         ChangeTimestamp,
     ];
 
@@ -129,6 +130,7 @@ impl Command {
             ViewTemplates => "View: Templates",
             ViewAttachments => "View: Attachments",
             ViewImages => "View: Images",
+            ViewTasks => "View: Tasks",
             Format(_) => unreachable!("named above"),
         }
         .into()
@@ -169,6 +171,7 @@ impl Command {
             ViewTemplates => "Ctrl+3",
             ViewAttachments => "Ctrl+4",
             ViewImages => "Ctrl+5",
+            ViewTasks => "Ctrl+6",
             _ => return None,
         })
     }
@@ -257,6 +260,7 @@ impl Command {
             ViewTemplates => sidebar::show_view(app, Tab::Templates),
             ViewAttachments => sidebar::show_view(app, Tab::Attachments),
             ViewImages => sidebar::show_view(app, Tab::Images),
+            ViewTasks => sidebar::show_view(app, Tab::Tasks),
             Format(action) => super::format::choose(app, ctx, action),
         }
     }
