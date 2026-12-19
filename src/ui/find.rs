@@ -21,6 +21,11 @@ pub(super) struct Find {
     /// Query and text the matches belong to.
     key: (String, String),
     matches: Vec<Range<usize>>,
+    /// The replace row shows under the find row.
+    pub replacing: bool,
+    /// Text that takes the place of a match.
+    pub with: String,
+    focus_with: bool,
 }
 
 impl Find {
@@ -54,8 +59,17 @@ impl SyspadApp {
         self.find.focus = true;
     }
 
+    /// Opens the bar with its replace row, and goes to the replace box.
+    pub(super) fn open_replace(&mut self) {
+        self.find.open = true;
+        self.find.replacing = true;
+        self.find.focus_with = !self.find.query.is_empty();
+        self.find.focus = self.find.query.is_empty();
+    }
+
     pub(super) fn close_find(&mut self) {
         self.find.open = false;
+        self.find.replacing = false;
         self.find.new_text();
         self.focus_editor = true;
     }
@@ -96,6 +110,52 @@ impl SyspadApp {
         if let Some(range) = next.or(wrapped).cloned() {
             self.go_to(range, ctx);
         }
+    }
+
+    /// Replaces the current match and goes to the next one. With no current match, goes to the next one first.
+    pub(super) fn replace_one(&mut self, ctx: &egui::Context) {
+        let Some(range) = self.find.current.clone().filter(|c| self.find.matches(&self.session.text).contains(c)) else {
+            self.step_match(true, ctx);
+            return;
+        };
+        let text = &self.session.text;
+        let bytes = editor::byte_at(text, range.start)..editor::byte_at(text, range.end);
+        self.session.text.replace_range(bytes, &self.find.with);
+        self.session.mark_typing(super::now());
+        self.find.current = None;
+        // The next match starts after the new text, so a replacement that holds the query is not found again.
+        editor::set_cursor(self, ctx, range.start + self.find.with.chars().count());
+        self.preview = false;
+        let left = self.find.matches(&self.session.text).len();
+        if left == 0 {
+            self.status = Some("Replaced the last match".into());
+        } else {
+            self.step_match(true, ctx);
+        }
+    }
+
+    /// Replaces every match of the note at once. Ctrl+Z takes it back in one step.
+    pub(super) fn replace_all(&mut self, ctx: &egui::Context) {
+        let matches = self.find.matches(&self.session.text).to_vec();
+        if matches.is_empty() {
+            self.status = Some("No matches to replace".into());
+            return;
+        }
+        let at = editor::cursor(self, ctx);
+        let with = self.find.with.clone();
+        // From the end, so the ranges before stay right.
+        for range in matches.iter().rev() {
+            let text = &self.session.text;
+            let bytes = editor::byte_at(text, range.start)..editor::byte_at(text, range.end);
+            self.session.text.replace_range(bytes, &with);
+        }
+        self.session.mark_typing(super::now());
+        self.find.new_text();
+        editor::set_cursor(self, ctx, at.min(self.session.text.chars().count()));
+        self.preview = false;
+        self.focus_editor = true;
+        let n = matches.len();
+        self.status = Some(if n == 1 { "Replaced 1 match".into() } else { format!("Replaced {n} matches") });
     }
 }
 
@@ -146,11 +206,41 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         ui.label(count);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             close = ui.button("Close").on_hover_text("Close the find bar (Esc)").clicked();
+            let tip = if app.find.replacing { "Hide the replace row" } else { "Replace matches (Ctrl+H)" };
+            if ui.selectable_label(app.find.replacing, "Replace…").on_hover_text(tip).clicked() {
+                app.find.replacing = !app.find.replacing;
+                app.find.focus_with = app.find.replacing;
+            }
         });
     });
+    let (mut one, mut all) = (false, false);
+    if app.find.replacing {
+        ui.horizontal(|ui| {
+            let id = egui::Id::unique("replace-in-note");
+            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let edit = egui::TextEdit::singleline(&mut app.find.with).id(id).hint_text("Replace with").desired_width(200.0);
+            let resp = ui.add(edit);
+            if std::mem::take(&mut app.find.focus_with) {
+                resp.request_focus();
+            }
+            if resp.lost_focus() && enter {
+                resp.request_focus();
+                one = true;
+            }
+            let none = app.find.matches(&app.session.text).is_empty();
+            one |= ui.add_enabled(!none, egui::Button::new("Replace")).on_hover_text("Replace this match and go to the next (Enter)").clicked();
+            all = ui.add_enabled(!none, egui::Button::new("Replace all")).on_hover_text("Replace every match in this note").clicked();
+        });
+    }
     ui.separator();
     if let Some(forward) = step {
         app.step_match(forward, &ctx);
+    }
+    if one {
+        app.replace_one(&ctx);
+    }
+    if all {
+        app.replace_all(&ctx);
     }
     if close {
         app.close_find();

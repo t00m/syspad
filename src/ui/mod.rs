@@ -840,6 +840,9 @@ impl SyspadApp {
         if !self.preview && ctx.input_mut(|i| i.consume_key(cmd, egui::Key::T)) {
             editor::insert_timeline(self, ctx);
         }
+        if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::H)) {
+            self.open_replace();
+        }
         if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::J)) {
             editor::open_go_to_line(self);
         }

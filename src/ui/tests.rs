@@ -1946,6 +1946,49 @@ fn find_bar_steps_through_matches() {
 }
 
 #[test]
+fn replace_one_match_then_all() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261203_090000-aaa.md"), "TITLE\nweb01 up\nWEB01 down\nweb01 again\n").unwrap();
+    let mut h = harness(tmp.path());
+    edit_note(&mut h, "TITLE");
+    press(&mut h, Modifiers::COMMAND, Key::H);
+    assert!(h.state().find.replacing);
+    type_text(&mut h, "web01");
+    h.get_by_label("1 of 3");
+    h.state_mut().find.with = "web02".into();
+    h.run();
+    h.get_by_label("Replace").click();
+    h.run();
+    // Case does not matter for the match; the new text goes in as typed.
+    assert_eq!(h.state().session.text, "TITLE\nweb02 up\nWEB01 down\nweb01 again\n");
+    h.get_by_label("1 of 2");
+    h.get_by_label("Replace all").click();
+    h.run();
+    assert_eq!(h.state().session.text, "TITLE\nweb02 up\nweb02 down\nweb02 again\n");
+    assert_eq!(h.state().status.as_deref(), Some("Replaced 2 matches"));
+    assert!(h.state().session.is_dirty());
+    // Nothing is written until the user saves.
+    assert_eq!(read(tmp.path(), "20261203_090000-aaa.md"), "TITLE\nweb01 up\nWEB01 down\nweb01 again\n");
+}
+
+#[test]
+fn replacement_that_holds_the_query_is_not_found_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261203_090000-aaa.md"), "TITLE\nsid sid\n").unwrap();
+    let mut h = harness(tmp.path());
+    edit_note(&mut h, "TITLE");
+    press(&mut h, Modifiers::COMMAND, Key::H);
+    type_text(&mut h, "sid");
+    h.state_mut().find.with = "sid_old".into();
+    h.run();
+    h.get_by_label("Replace").click();
+    h.run();
+    h.get_by_label("Replace").click();
+    h.run();
+    assert_eq!(h.state().session.text, "TITLE\nsid_old sid_old\n");
+}
+
+#[test]
 fn insert_timestamp_from_the_context_menu() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
