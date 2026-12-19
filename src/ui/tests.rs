@@ -7619,3 +7619,97 @@ fn help_describes_moving_a_note() {
         assert!(help.contains(text), "the help does not say {text:?}");
     }
 }
+
+/// `aaa` links to `bbb`, which links nowhere.
+fn linked_notes(dir: &Path) {
+    fs::write(dir.join("20261203_090000-aaa.md"), "# Alpha\n\nSee [the bravo note](20261203_100000-bbb.md) and [gone](20261101_000000-old.md).\n").unwrap();
+    fs::write(dir.join("20261203_100000-bbb.md"), "# Bravo\n\nText.\n").unwrap();
+}
+
+#[test]
+fn note_link_opens_the_note_which_lists_its_backlinks() {
+    let tmp = tempfile::tempdir().unwrap();
+    linked_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "Alpha");
+    assert!(h.state().preview);
+    h.get_by_role_and_label(Role::Link, "gone").click();
+    h.run();
+    assert_eq!(h.state().status.as_deref(), Some("Note not found: 20261101_000000-old.md"));
+    h.get_by_role_and_label(Role::Link, "the bravo note").click();
+    h.run();
+    let open = h.state().session.meta.as_ref().map(|m| m.path.clone());
+    assert_eq!(open, Some(tmp.path().join("20261203_100000-bbb.md")));
+    h.get_by_label("Linked from");
+    h.get_by_role_and_label(Role::Link, "Alpha · aaa").click();
+    h.run();
+    let open = h.state().session.meta.as_ref().map(|m| m.path.clone());
+    assert_eq!(open, Some(tmp.path().join("20261203_090000-aaa.md")));
+    // Alpha has no backlinks.
+    assert!(h.query_by_label("Linked from").is_none());
+}
+
+#[test]
+fn link_to_note_inserts_a_link_at_the_cursor() {
+    let tmp = tempfile::tempdir().unwrap();
+    linked_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    edit_note(&mut h, "Bravo");
+    super::editor::set_cursor(h.state(), &h.ctx, "# Bravo\n\nText.".chars().count());
+    palette(&mut h, "Link to note");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.get_by_label("Link to note");
+    // The open note is not in the list.
+    assert!(h.query_by_label("Bravo · bbb").is_none());
+    type_text(&mut h, "alpha");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.text, "# Bravo\n\nText.[Alpha](20261203_090000-aaa.md)\n");
+    assert!(h.query_by_label("Link to note").is_none());
+}
+
+#[test]
+fn renamed_note_keeps_its_links() {
+    let tmp = tempfile::tempdir().unwrap();
+    linked_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    edit_note(&mut h, "Bravo");
+    press(&mut h, Modifiers::COMMAND, Key::L);
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    type_text(&mut h, "ops");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    let status = h.state().status.clone().unwrap_or_default();
+    assert!(status.ends_with("updated links in 1 note"), "{status}");
+    let alpha = read(tmp.path(), "20261203_090000-aaa.md");
+    assert!(alpha.contains("[the bravo note](20261203_100000-ops.md)"), "{alpha}");
+    assert!(alpha.contains("[gone](20261101_000000-old.md)"), "{alpha}");
+    // A new timestamp follows too.
+    // The newest note is the first row.
+    retime_row(&mut h, 0);
+    assert_eq!(retime_input(&h).as_deref(), Some("2026-12-03 10:00:00"));
+    retime_to(&mut h, "2026-12-04 08:00:00");
+    let alpha = read(tmp.path(), "20261203_090000-aaa.md");
+    assert!(alpha.contains("[the bravo note](20261204_080000-ops.md)"), "{alpha}");
+}
+
+#[test]
+fn links_in_a_note_with_unsaved_text_are_left_alone() {
+    let tmp = tempfile::tempdir().unwrap();
+    linked_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    edit_note(&mut h, "Alpha");
+    type_text(&mut h, "x");
+    h.state_mut().new_note();
+    h.run();
+    open_note(&mut h, "Bravo");
+    h.state_mut().preview = false;
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::L);
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    type_text(&mut h, "ops");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    let status = h.state().status.clone().unwrap_or_default();
+    assert!(status.ends_with("links in 1 note with unsaved text not updated"), "{status}");
+    assert!(read(tmp.path(), "20261203_090000-aaa.md").contains("(20261203_100000-bbb.md)"));
+}

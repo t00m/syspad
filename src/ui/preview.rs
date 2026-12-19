@@ -32,6 +32,22 @@ fn selection_id() -> egui::Id {
     egui::Id::unique("preview-selection")
 }
 
+fn note_click_id() -> egui::Id {
+    egui::Id::unique("preview-note-click")
+}
+
+/// File name of the note whose link was clicked in this frame, taken once.
+pub(super) fn take_note_click(ctx: &egui::Context) -> Option<String> {
+    ctx.data_mut(|d| d.remove_temp::<String>(note_click_id()))
+}
+
+/// A link to another note: a click opens it.
+fn note_link(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>, name: &str) {
+    if ui.link(text).on_hover_text(format!("Open {name}")).clicked() {
+        ui.ctx().data_mut(|d| d.insert_temp(note_click_id(), name.to_string()));
+    }
+}
+
 fn attachment_click_id() -> egui::Id {
     egui::Id::unique("preview-attachment-click")
 }
@@ -105,6 +121,7 @@ impl egui::Plugin for MarkdownCopy {
 /// `mark` is the source byte of a match, and whether to scroll to it: its block gets a tint.
 /// `goto` is the source byte of a block to scroll to the top, such as a heading.
 /// `base` is the notes folder, against which images are found. Without it, images stay links.
+/// `backlinks` are the notes that link to this one, as label and file name: they show at the end.
 pub(super) fn show(
     ui: &mut egui::Ui,
     text: &str,
@@ -112,6 +129,7 @@ pub(super) fn show(
     mark: Option<(usize, bool)>,
     goto: Option<usize>,
     base: Option<&Path>,
+    backlinks: &[(String, String)],
 ) -> (egui::Rect, Option<usize>) {
     if base.is_some() {
         egui_extras::install_image_loaders(ui.ctx());
@@ -144,6 +162,14 @@ pub(super) fn show(
             };
             blocks_ui(ui, blocks, &mut d);
             toggled = d.toggled;
+            if !backlinks.is_empty() {
+                ui.add_space(GAP * body);
+                ui.separator();
+                ui.weak("Linked from");
+                for (label, name) in backlinks {
+                    note_link(ui, label, name);
+                }
+            }
         });
     });
     (area.inner_rect, toggled)
@@ -431,9 +457,12 @@ fn spans_ui(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>, base: Option<&
                     ui.ctx().data_mut(|d| d.insert_temp(attachment_click_id(), file));
                 }
             }
-            (Some(url), None) => {
-                ui.hyperlink_to(t, url);
-            }
+            (Some(url), None) => match crate::links::note_target(url) {
+                Some(name) => note_link(ui, t, name),
+                None => {
+                    ui.hyperlink_to(t, url);
+                }
+            },
             (None, _) => {
                 ui.label(t);
             }
@@ -469,7 +498,7 @@ mod tests {
         let keep = out.clone();
         let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(width, 900.0)).build_ui(move |ui| {
             let body = ui.text_style_height(&egui::TextStyle::Body);
-            let (rect, _) = super::show(ui, &text, 1, None, None, None);
+            let (rect, _) = super::show(ui, &text, 1, None, None, None, &[]);
             keep.set((body, rect));
         });
         h.run();
@@ -628,7 +657,7 @@ mod tests {
         let lines: String = (1..=12).map(|n| format!("line {n}\n")).collect();
         let text = format!("```console\n{lines}```\n\nAfter the block.\n");
         let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(700.0, 900.0)).build_ui(move |ui| {
-            super::show(ui, &text, 1, None, None, None);
+            super::show(ui, &text, 1, None, None, None, &[]);
         });
         h.run();
         let rect = |start: &str| {
@@ -677,7 +706,7 @@ mod tests {
             if ui.ctx().fonts(|f| f.families().contains(&crate::fonts::editor_family(false))) {
                 crate::fonts::editor_style(ui.style_mut(), 14.0);
             }
-            super::show(ui, &text, 1, None, None, None);
+            super::show(ui, &text, 1, None, None, None, &[]);
         });
         h.ctx.set_fonts(crate::fonts::definitions(None, None));
         h.run();
@@ -700,7 +729,7 @@ mod tests {
     fn shown_in(text: &str, base: &std::path::Path) -> egui_kittest::Harness<'static> {
         let (text, base) = (text.to_string(), base.to_path_buf());
         let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(700.0, 900.0)).build_ui(move |ui| {
-            super::show(ui, &text, 1, None, None, Some(&base));
+            super::show(ui, &text, 1, None, None, Some(&base), &[]);
         });
         for _ in 0..20 {
             h.run();

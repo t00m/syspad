@@ -30,6 +30,7 @@ pub(super) enum Command {
     InsertTimestamp,
     InsertTimeline,
     RedactSecrets,
+    LinkToNote,
     SelectAll,
     Sort,
     Unique,
@@ -63,9 +64,9 @@ pub(super) enum Command {
 use Command::*;
 
 impl Command {
-    pub(super) const ALL: [Command; 46] = [
+    pub(super) const ALL: [Command; 47] = [
         Save, NewNote, CloseTab, NextTab, PreviousTab, Preview, FindInNote, ReplaceInNote, SearchNotes, GoToProject, GoToLine, RunShell,
-        Metadata, Outline, Copy, Paste, PasteAsCode, InsertTimestamp, InsertTimeline, RedactSecrets, SelectAll, Sort, Unique,
+        Metadata, Outline, Copy, Paste, PasteAsCode, InsertTimestamp, InsertTimeline, RedactSecrets, LinkToNote, SelectAll, Sort, Unique,
         Reverse, Trim, Duplicate, DeleteLines, MoveUp, MoveDown, BackUp, Restore, NotesFolder, ImportFiles, FileTypes,
         SyncWithGit, Settings, Help, About, Rescan, QuickOpen, ViewNotes, ViewBookmarks, ViewTemplates, ViewAttachments, ViewImages,
         ChangeTimestamp,
@@ -102,6 +103,7 @@ impl Command {
             InsertTimestamp => "Insert timestamp",
             InsertTimeline => "Insert timeline line",
             RedactSecrets => "Redact secrets",
+            LinkToNote => "Link to note…",
             SelectAll => "Select all",
             Sort => "Lines: Sort",
             Unique => "Lines: Unique",
@@ -180,7 +182,7 @@ impl Command {
     fn enabled(self, app: &SyspadApp) -> bool {
         let edits = matches!(
             self,
-            Paste | PasteAsCode | InsertTimestamp | InsertTimeline | RedactSecrets | SelectAll | Sort | Unique | Reverse | Trim
+            Paste | PasteAsCode | InsertTimestamp | InsertTimeline | RedactSecrets | LinkToNote | SelectAll | Sort | Unique | Reverse | Trim
                 | Duplicate | DeleteLines | MoveUp | MoveDown | Format(_)
         );
         !edits || !app.preview
@@ -219,6 +221,7 @@ impl Command {
             InsertTimestamp => editor::insert(app, ctx, &super::now().format(editor::STAMP_FORMAT).to_string()),
             InsertTimeline => editor::insert_timeline(app, ctx),
             RedactSecrets => editor::redact(app, ctx),
+            LinkToNote => open_link_picker(app),
             SelectAll => editor::select_all(app, ctx),
             Sort | Unique | Reverse | Trim => {
                 let op = match self {
@@ -266,6 +269,8 @@ pub(super) struct Palette {
     highlight: usize,
     /// None lists the commands; Some lists these notes, last changed first.
     notes: Option<Vec<NoteMeta>>,
+    /// The picked note gets a link at the cursor, instead of being opened.
+    link: bool,
 }
 
 pub(super) fn open(app: &mut SyspadApp) {
@@ -278,6 +283,16 @@ pub(super) fn open_notes(app: &mut SyspadApp) {
     let mut notes: Vec<_> = app.notes.iter().map(|m| (changed(m), m.clone())).collect();
     notes.sort_by_key(|(time, _)| std::cmp::Reverse(*time));
     app.palette = Some(Palette { notes: Some(notes.into_iter().map(|(_, m)| m).collect()), ..Default::default() });
+}
+
+/// Lists the other notes; the one picked gets a link at the cursor of the editor.
+pub(super) fn open_link_picker(app: &mut SyspadApp) {
+    open_notes(app);
+    let open = app.session.meta.as_ref().map(|m| m.path.clone());
+    if let Some(p) = &mut app.palette {
+        p.link = true;
+        p.notes.get_or_insert_default().retain(|m| Some(&m.path) != open.as_ref());
+    }
 }
 
 /// How a note shows in quick open: its title, or file name, and its project.
@@ -321,6 +336,7 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         }
     };
     let (title, hint, empty) = match palette.notes {
+        Some(_) if palette.link => ("Link to note", "Type a few letters of a title or project", "No matching note"),
         Some(_) => ("Quick open", "Type a few letters of a title or project", "No matching note"),
         None => ("Command palette", "Type a few letters of an action", "No matching action"),
     };
@@ -373,6 +389,14 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         chosen = Some(i);
     }
     match (chosen, palette.notes.take()) {
+        (Some(i), Some(notes)) if palette.link => {
+            let meta = &notes[i];
+            let name = meta.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            // A selection becomes the text of the link.
+            let selected = editor::selection_text(app, ctx);
+            let title = if selected.trim().is_empty() || selected.contains('\n') { meta.title.clone() } else { selected };
+            editor::insert(app, ctx, &crate::links::link(&title, &name));
+        }
         (Some(i), Some(mut notes)) => {
             let meta = notes.swap_remove(i);
             app.request(Action::Open { meta, edit: false, query: String::new() }, ctx);

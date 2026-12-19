@@ -111,5 +111,8 @@ impl SyspadApp {
             self.status = Some(format!("Changed the timestamp, but couldn't update bookmarks: {e}"));
         }
         self.commit_saved(Some(old), &new.path);
+        if let Some(done) = self.relink(old, &new.path) {
+            self.status = Some(format!("{}, {done}", self.status.clone().unwrap_or_default()));
+        }
     }
 }
