@@ -365,6 +365,9 @@ fn selection_bar(app: &mut SyspadApp, ui: &mut egui::Ui) {
             if ui.button("Move to trash").clicked() {
                 app.pending_delete = notes.clone();
             }
+            if let Some(i) = move_menu(ui, &super::transfer::targets(app)) {
+                app.request(Action::MoveTo(notes.clone(), i), &ui.ctx().clone());
+            }
         });
     });
 }

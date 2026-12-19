@@ -7529,3 +7529,42 @@ fn failed_commit_in_the_target_is_shown() {
     assert!(status.starts_with("Moved 20261203_090000-aaa.md to home, not committed there: "), "{status}");
     assert!(home.join("20261203_090000-aaa.md").exists());
 }
+
+/// Two selected notes, ALPHA and BRAVO, in a folder `work` with a repository home next to it.
+fn two_selected(tmp: &Path) -> (Harness<'static, SyspadApp>, std::path::PathBuf, std::path::PathBuf) {
+    let work = tmp.join("work");
+    fs::create_dir_all(&work).unwrap();
+    two_notes(&work);
+    let mut h = harness(&work);
+    let home = add_home(&mut h, tmp);
+    click_row(&mut h, "ALPHA", Modifiers::COMMAND);
+    click_row(&mut h, "BRAVO", Modifiers::COMMAND);
+    h.get_by_label("2 selected");
+    (h, work, home)
+}
+
+fn move_selection(h: &mut Harness<'_, SyspadApp>, repo: &str) {
+    h.get_by_label("Move to repository").click();
+    h.run();
+    h.get_by_label(repo).click();
+    h.run();
+}
+
+#[test]
+fn selection_moves_until_the_first_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, work, home) = two_selected(tmp.path());
+    move_selection(&mut h, "home");
+    assert!(home.join("20261203_090000-aaa.md").exists() && home.join("20261203_100000-bbb.md").exists());
+    assert!(names(&work).iter().all(|n| !n.ends_with(".md")));
+    assert!(h.state().sidebar.selection.paths.is_empty());
+    assert_eq!(h.state().status.as_deref(), Some("Moved 2 notes to home"));
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, work, home) = two_selected(tmp.path());
+    fs::write(home.join("20261203_100000-bbb.md"), "OTHER").unwrap();
+    move_selection(&mut h, "home");
+    assert!(home.join("20261203_090000-aaa.md").exists());
+    assert_eq!(fs::read_to_string(work.join("20261203_100000-bbb.md")).unwrap(), "BRAVO");
+    assert_eq!(h.state().status.as_deref(), Some("20261203_100000-bbb.md already exists in home"));
+}
