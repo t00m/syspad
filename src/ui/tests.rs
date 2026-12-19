@@ -7314,3 +7314,24 @@ fn help_describes_change_timestamp() {
         assert!(help.contains(text), "the help does not say {text:?}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn failed_rename_is_shown_in_the_window() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_193400-infra.md"), "Disk").unwrap();
+    let mut h = harness(tmp.path());
+    no_watch(&mut h);
+    retime_row(&mut h, 0);
+    fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o555)).unwrap();
+    retime_to(&mut h, "2026-11-30 08:00:00");
+    fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o755)).unwrap();
+    // Root may write anywhere, so the failure can only be seen as another user.
+    if tmp.path().join("20261130_080000-infra.md").exists() {
+        return;
+    }
+    h.get_by_label_contains("Can't change the timestamp of 20261201_193400-infra.md:");
+    assert!(retime_input(&h).is_some());
+    assert!(tmp.path().join("20261201_193400-infra.md").exists());
+}
