@@ -263,7 +263,7 @@ The buttons below the list act on all selected notes: **Export…**, **Bookmark*
 
 ### Export
 
-One note is saved as a `.md` file, several notes as a zip file. Notes are exported as saved: unsaved changes are left out. **☰ > Restore…** can read that zip. An existing file is replaced only if you chose it in the system file dialog. On Linux, only you can read the exported file.
+One note is saved as a `.md` file, several notes as a zip file. Notes are exported as saved: unsaved changes are left out. **☰ > Restore…** can read that zip. If the file exists, syspad asks first: the button becomes **Replace**. A file you chose in the system file dialog was already asked about there. The same goes for **Back up…** and **Export as HTML…**. On Linux, only you can read the exported file.
 
 **Export as HTML…** saves one note as a web page, for someone who doesn't use syspad, or as a PDF:
 

@@ -198,6 +198,8 @@ The same menu opens with a right click on a tab, on a note in **Bookmarks** and 
 
 - **Export as HTML…** saves the note as one web page, with its images inside it. After the note come **Linked from**, with the notes that link to it, and **Metadata**, with its properties as a table; printed, the metadata starts on a new page. Your web browser shows it once it is saved; print it there and choose **Save as PDF** to get a PDF. As with **Export…**, the saved text is exported. The command palette runs it for the open note.
 
+- **Export…**, **Export as HTML…** and **Back up…** ask before they replace a file that is there: the button becomes **Replace**.
+
 - **Change timestamp…** gives the note another date and time. Type it as `YYYY-MM-DD HH:MM:SS` and click **Change**: the file is renamed, its text, project and bookmark stay, and the note moves to its new day. If another note already has that name, syspad says the name already exists and changes nothing. Unsaved changes are asked about first. The command palette runs it for the open note.
 
 - **Move to trash** moves the file to the `.trash` folder of the notes folder after you confirm. Restore it with your file manager.

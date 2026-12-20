@@ -25,6 +25,8 @@ pub(super) struct FilesDialog {
     pub notes: Vec<PathBuf>,
     /// The path the system dialog returned. It already asked about replacing the file.
     picked: Option<String>,
+    /// The typed path whose file exists, and was asked about: Replace overwrites it.
+    confirm: Option<String>,
     error: Option<String>,
     /// Answer of an open system dialog.
     browse: Option<Receiver<Option<PathBuf>>>,
@@ -83,6 +85,19 @@ fn browse(what: Browse, start: &str, ctx: &egui::Context) -> Receiver<Option<Pat
     rx
 }
 
+/// The file the dialog writes for a typed path, with its extension, and whether the path had it.
+/// None for the dialogs that write no file.
+fn target(kind: Kind, notes: usize, path: PathBuf) -> Option<(PathBuf, bool)> {
+    let ext = match kind {
+        Kind::Backup => "zip",
+        Kind::Export if notes == 1 => "md",
+        Kind::Export => "zip",
+        Kind::Html => "html",
+        Kind::Restore | Kind::Folder => return None,
+    };
+    Some(with_extension(path, ext))
+}
+
 /// Adds the extension if it is missing. True if the path is as it was.
 fn with_extension(path: PathBuf, ext: &str) -> (PathBuf, bool) {
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)) {
@@ -103,7 +118,7 @@ impl SyspadApp {
             Kind::Folder => dir.display().to_string(),
             Kind::Export | Kind::Html => String::new(),
         };
-        self.files = Some(FilesDialog { kind, path, notes: Vec::new(), picked: None, error: None, browse: None });
+        self.files = Some(FilesDialog { kind, path, notes: Vec::new(), picked: None, confirm: None, error: None, browse: None });
     }
 
     /// Asks where to export notes to.
@@ -114,7 +129,7 @@ impl SyspadApp {
         };
         let dir = self.store.dir();
         let path = dir.parent().unwrap_or(dir).join(name).display().to_string();
-        self.files = Some(FilesDialog { kind: Kind::Export, path, notes, picked: None, error: None, browse: None });
+        self.files = Some(FilesDialog { kind: Kind::Export, path, notes, picked: None, confirm: None, error: None, browse: None });
     }
 
     /// Asks where to save a note as a web page.
@@ -122,30 +137,36 @@ impl SyspadApp {
         let name = note.with_extension("html").file_name().unwrap_or_default().to_owned();
         let dir = self.store.dir();
         let path = dir.parent().unwrap_or(dir).join(name).display().to_string();
-        self.files = Some(FilesDialog { kind: Kind::Html, path, notes: vec![note], picked: None, error: None, browse: None });
+        self.files = Some(FilesDialog { kind: Kind::Html, path, notes: vec![note], picked: None, confirm: None, error: None, browse: None });
     }
 
     /// Does what the dialog is for. The error is shown in the dialog.
-    fn run_files(&mut self, kind: Kind, path: PathBuf, replace: bool, ctx: &egui::Context) -> Result<(), String> {
+    /// `replace`: the system dialog asked about the path. `confirmed`: Replace was clicked for the file it names.
+    fn run_files(&mut self, kind: Kind, path: PathBuf, replace: bool, confirmed: bool, ctx: &egui::Context) -> Result<(), String> {
+        let notes = self.files.as_ref().map_or(0, |f| f.notes.len());
+        let replace = |path: &PathBuf| confirmed || (replace && target(kind, notes, path.clone()).is_some_and(|(_, same)| same));
         match kind {
             Kind::Backup => {
-                let (path, same) = with_extension(path, "zip");
-                let n = backup::backup(self.store.dir(), &path, replace && same).map_err(|e| format!("Can't back up: {e}"))?;
+                let replace = replace(&path);
+                let (path, _) = with_extension(path, "zip");
+                let n = backup::backup(self.store.dir(), &path, replace).map_err(|e| format!("Can't back up: {e}"))?;
                 let files = if n == 1 { "file" } else { "files" };
                 self.status = Some(format!("Backed up {n} {files} to {}", path.display()));
             }
             Kind::Export => {
                 // Copies the files as saved: unsaved changes are not in them.
                 let notes = self.files.as_ref().map(|f| f.notes.clone()).unwrap_or_default();
-                let (path, same) = with_extension(path, if notes.len() == 1 { "md" } else { "zip" });
-                backup::export(&notes, &path, replace && same).map_err(|e| format!("Can't export: {e}"))?;
+                let replace = replace(&path);
+                let (path, _) = with_extension(path, if notes.len() == 1 { "md" } else { "zip" });
+                backup::export(&notes, &path, replace).map_err(|e| format!("Can't export: {e}"))?;
                 self.status = Some(format!("Exported {} to {}", super::count_notes(notes.len()), path.display()));
             }
             Kind::Html => {
                 let note = self.files.as_ref().and_then(|f| f.notes.first().cloned()).ok_or("There is no note to export")?;
-                let (path, same) = with_extension(path, "html");
+                let replace = replace(&path);
+                let (path, _) = with_extension(path, "html");
                 let linked_from: Vec<String> = self.backlink_rows(&super::note_name(&note)).into_iter().map(|(label, _)| label).collect();
-                backup::export_html(&note, self.store.dir(), &linked_from, &path, replace && same).map_err(|e| format!("Can't export: {e}"))?;
+                backup::export_html(&note, self.store.dir(), &linked_from, &path, replace).map_err(|e| format!("Can't export: {e}"))?;
                 // The web browser shows it at once, ready to read or print as PDF.
                 let rx = (self.open_file)(&path);
                 self.opening.push((path.display().to_string(), rx));
@@ -219,6 +240,7 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         let resp = ui.add(egui::TextEdit::singleline(&mut d.path).hint_text(hint).desired_width(f32::INFINITY));
         if resp.changed() {
             d.error = None;
+            d.confirm = None;
         }
         go = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         ui.horizontal(|ui| {
@@ -245,9 +267,15 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         if let Some(e) = &d.error {
             ui.colored_label(ui.visuals().error_fg_color, e);
         }
+        let asking = d.confirm.as_ref() == Some(&d.path);
+        if asking {
+            let file = typed_path(&d.path).ok().and_then(|p| target(d.kind, d.notes.len(), p));
+            let name = file.map(|(p, _)| p.display().to_string()).unwrap_or_default();
+            ui.colored_label(ui.visuals().warn_fg_color, format!("{name} already exists. Replace it?"));
+        }
         ui.separator();
         ui.horizontal(|ui| {
-            go |= ui.button(button).clicked();
+            go |= ui.button(if asking { "Replace" } else { button }).clicked();
             cancel = ui.button("Cancel").clicked();
         });
     });
@@ -257,7 +285,18 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         app.focus_editor = true;
     } else if go {
         let (kind, replace) = (d.kind, d.picked.as_ref() == Some(&d.path));
-        let result = typed_path(&d.path).and_then(|path| app.run_files(kind, path, replace, ctx));
+        let confirmed = d.confirm.as_ref() == Some(&d.path);
+        // A file that is there, and that nobody was asked about yet, gets the question first.
+        let exists = |path: &PathBuf| target(kind, d.notes.len(), path.clone()).is_some_and(|(p, same)| p.is_file() && !(replace && same));
+        let result = match typed_path(&d.path) {
+            Ok(path) if !confirmed && exists(&path) => {
+                d.confirm = Some(d.path.clone());
+                d.error = None;
+                return;
+            }
+            Ok(path) => app.run_files(kind, path, replace, confirmed, ctx),
+            Err(e) => Err(e),
+        };
         match result {
             Ok(()) => {
                 app.files = None;
