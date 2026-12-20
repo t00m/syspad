@@ -1,4 +1,4 @@
-//! Tasks view of the left panel: open records and task boxes not ticked yet, across all notes.
+//! Tasks view of the left panel: a tree of open records, by type of work, and of task boxes not ticked yet, by note.
 
 use eframe::egui;
 
@@ -26,10 +26,11 @@ fn matches(query: &str, parts: &[&str]) -> bool {
     q.is_empty() || parts.iter().any(|p| crate::search::fold(p).contains(&q))
 }
 
-/// A heading of the view with its count.
-fn section(ui: &mut egui::Ui, name: &str, n: usize) {
-    ui.add_space(4.0);
-    ui.strong(format!("{name} ({n})"));
+/// A node of the tree, with its count. While the filter has text, every node shows open.
+fn node(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, name: &str, n: usize, open: bool, filtering: bool, add: impl FnOnce(&mut egui::Ui)) {
+    let header = egui::CollapsingHeader::new(format!("{name} ({n})")).id_salt(id).default_open(open);
+    let header = if filtering { header.open(Some(true)) } else { header };
+    header.show(ui, add);
 }
 
 /// A two-line row, as wide as the panel: the main text, then a weak line.
@@ -58,24 +59,34 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let Some((_, work)) = &app.tasks.work else { return };
     let mut open: Option<(NoteMeta, Option<usize>)> = None;
     egui::ScrollArea::vertical().id_salt("tasks-list").show(ui, |ui| {
+        let filtering = !query.trim().is_empty();
         let records: Vec<_> = work
             .records
             .iter()
             .filter(|r| matches(&query, &[&title(&r.meta), &r.meta.project, &r.work, &r.status, r.priority.as_deref().unwrap_or("")]))
             .collect();
-        section(ui, "Open records", records.len());
-        if records.is_empty() {
-            let tip = "A Change, Incident, Task or Meeting whose Status is New, Open, Draft or Planned shows here.";
-            ui.add(egui::Label::new(egui::RichText::new(tip).weak()).wrap());
-        }
-        for r in records {
-            let priority = r.priority.as_deref().map(|p| format!(" · {p}")).unwrap_or_default();
-            let sub = format!("{} · {}{priority} · {} · {}", r.work, r.status, r.meta.project, r.meta.timestamp.format("%Y-%m-%d"));
-            if row(ui, &title(&r.meta), &sub).clicked() {
-                open = Some((r.meta.clone(), None));
+        node(ui, "tasks-records", "Open records", records.len(), true, filtering, |ui| {
+            if records.is_empty() {
+                let tip = "A Change, Incident, Task or Meeting whose Status is New, Open, Draft or Planned shows here.";
+                ui.add(egui::Label::new(egui::RichText::new(tip).weak()).wrap());
             }
-        }
-        ui.separator();
+            // One node per type of work, in the order of the types; the records keep their order.
+            for work in crate::tasks::RECORD_WORK {
+                let of: Vec<_> = records.iter().filter(|r| r.work == *work).collect();
+                if of.is_empty() {
+                    continue;
+                }
+                node(ui, ("tasks-records", *work), work, of.len(), false, filtering, |ui| {
+                    for r in of {
+                        let priority = r.priority.as_deref().map(|p| format!(" · {p}")).unwrap_or_default();
+                        let sub = format!("{} · {}{priority} · {} · {}", r.work, r.status, r.meta.project, r.meta.timestamp.format("%Y-%m-%d"));
+                        if row(ui, &title(&r.meta), &sub).clicked() {
+                            open = Some((r.meta.clone(), None));
+                        }
+                    }
+                });
+            }
+        });
         let boxes: Vec<_> = work
             .boxes
             .iter()
@@ -86,21 +97,25 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
             })
             .filter(|(_, kept)| !kept.is_empty())
             .collect();
-        section(ui, "Open boxes", boxes.iter().map(|(_, k)| k.len()).sum());
-        if boxes.is_empty() {
-            ui.add(egui::Label::new(egui::RichText::new("Unticked `- [ ]` boxes of every note show here.").weak()).wrap());
-        }
-        for (meta, lines) in boxes {
-            ui.add(egui::Label::new(egui::RichText::new(format!("{} · {}", title(meta), meta.project)).weak()).truncate());
-            for t in lines {
-                let text = if t.text.is_empty() { "(empty)".to_string() } else { format!("☐ {}", t.text) };
-                let width = ui.available_width().max(ui.spacing().interact_size.x);
-                let button = egui::Button::selectable(false, text).wrap().min_size(egui::vec2(width, 0.0));
-                if ui.add(button).on_hover_text("Open the note at this box").clicked() {
-                    open = Some((meta.clone(), Some(t.at)));
-                }
+        node(ui, "tasks-boxes", "Open boxes", boxes.iter().map(|(_, k)| k.len()).sum(), true, filtering, |ui| {
+            if boxes.is_empty() {
+                ui.add(egui::Label::new(egui::RichText::new("Unticked `- [ ]` boxes of every note show here.").weak()).wrap());
             }
-        }
+            // One node per note.
+            for (meta, lines) in boxes {
+                let name = format!("{} · {}", title(meta), meta.project);
+                node(ui, ("tasks-boxes", &meta.path), &name, lines.len(), false, filtering, |ui| {
+                    for t in lines {
+                        let text = if t.text.is_empty() { "(empty)".to_string() } else { format!("☐ {}", t.text) };
+                        let width = ui.available_width().max(ui.spacing().interact_size.x);
+                        let button = egui::Button::selectable(false, text).wrap().min_size(egui::vec2(width, 0.0));
+                        if ui.add(button).on_hover_text("Open the note at this box").clicked() {
+                            open = Some((meta.clone(), Some(t.at)));
+                        }
+                    }
+                });
+            }
+        });
     });
     if let Some((meta, at)) = open {
         let path = meta.path.clone();
