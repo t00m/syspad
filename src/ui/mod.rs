@@ -23,6 +23,7 @@ mod attachments;
 mod retime;
 mod transfer;
 mod tasks;
+mod searches;
 
 use std::path::PathBuf;
 
@@ -74,6 +75,9 @@ pub struct SyspadApp {
     /// Source byte of a heading picked in the outline, to show on the next frame.
     goto: Option<usize>,
     bookmarks: Bookmarks,
+    searches: crate::searches::Searches,
+    /// Window size, panel widths and open tabs, kept between runs.
+    layout: crate::layout::Layout,
     settings: Settings,
     style_ready: bool,
     /// Pass in which the editor font families were installed.
@@ -192,6 +196,7 @@ impl SyspadApp {
     pub fn new(notes_dir: PathBuf) -> Self {
         let settings = Settings::load(&crate::settings::path(&notes_dir));
         let bookmarks = Bookmarks::load(&notes_dir);
+        let notes_dir_for_searches = notes_dir.clone();
         let folder_missing = !notes_dir.exists();
         let mut app = Self {
             store: NoteStore::new(notes_dir),
@@ -218,6 +223,8 @@ impl SyspadApp {
             show_settings: false,
             goto: None,
             bookmarks,
+            layout: crate::layout::Layout::load(&notes_dir_for_searches),
+            searches: crate::searches::Searches::load(&notes_dir_for_searches),
             settings,
             style_ready: false,
             fonts_pass: 0,
@@ -358,6 +365,7 @@ impl SyspadApp {
 
     /// Closes all tabs, shows another notes folder and remembers it.
     fn use_folder(&mut self, dir: PathBuf) {
+        self.save_layout();
         self.close_all_tabs();
         self.status = Some(crate::tr!("folder-now", path = dir.display().to_string()));
         if let Some(folders) = &self.folders
@@ -372,6 +380,8 @@ impl SyspadApp {
             self.status = Some(crate::tr!("folder-shared", path = dir.display().to_string()));
         }
         self.bookmarks = Bookmarks::load(&dir);
+        self.searches = crate::searches::Searches::load(&dir);
+        self.layout = crate::layout::Layout::load(&dir);
         self.folder_missing = !dir.exists();
         self.store = NoteStore::new(dir);
         // Tabs are closed, so the old draft is gone; drafts of the new folder go to their own place.
@@ -400,6 +410,7 @@ impl SyspadApp {
         self.add_default_templates();
         self.rescan();
         self.remember_repo();
+        self.restore_tabs();
     }
 
     fn rescan(&mut self) {
@@ -427,6 +438,7 @@ impl SyspadApp {
         let store = &self.store;
         self.index.update(&self.notes, |p| read.remove(p).unwrap_or_else(|| store.load_lossy(p)));
         self.bookmarks.reload();
+        self.searches.reload();
         self.reload_templates();
         self.reload_attachments();
         self.lists_changed();
@@ -1040,6 +1052,10 @@ impl SyspadApp {
 }
 
 impl eframe::App for SyspadApp {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.save_layout();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         // Ignored after the first frame: egui adds a plugin type only once.
@@ -1047,6 +1063,9 @@ impl eframe::App for SyspadApp {
         self.refresh_texts();
         self.setup_style(&ctx);
         self.handle_close(&ctx);
+        if let Some(r) = ctx.input(|i| i.viewport().inner_rect) {
+            self.layout.window = Some([r.width(), r.height()]);
+        }
         let asking = self.session.pending.is_some() || self.conflict || !self.pending_delete.is_empty();
         let dialog = self.show_about
             || self.show_settings
@@ -1068,6 +1087,7 @@ impl eframe::App for SyspadApp {
             || self.repo_manager.is_some();
         if !asking && !dialog {
             self.shortcuts(&ctx);
+            self.paste_image(&ctx);
         }
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -1097,11 +1117,14 @@ impl eframe::App for SyspadApp {
                     let mark = if self.session.is_dirty() { " *" } else { "" };
                     ui.weak(format!("{ts}{mark}"));
                     sync::status(self, ui);
+                    tasks::due_reminder(self, ui);
                 });
             });
         });
         let max = ui.available_width() / 3.0;
-        egui::Panel::left("sidebar").resizable(true).default_size(300.0_f32.min(max)).max_size(max).show(ui, |ui| sidebar::show(self, ui));
+        let wide = self.layout.sidebar.unwrap_or(300.0).min(max);
+        let side = egui::Panel::left("sidebar").resizable(true).default_size(wide).max_size(max).show(ui, |ui| sidebar::show(self, ui));
+        self.layout.sidebar = Some(side.response.rect.width());
         egui::CentralPanel::default().show(ui, |ui| editor::show(self, ui));
         dialog::show(self, &ctx);
         dialog::show_conflict(self, &ctx);

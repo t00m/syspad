@@ -1,5 +1,7 @@
 //! Open work across the notes: records still open, and task boxes not ticked yet.
 
+use chrono::NaiveDate;
+
 use crate::markdown::{task_lines, TaskLine};
 use crate::metadata::PRIORITIES;
 use crate::store::NoteMeta;
@@ -16,6 +18,21 @@ pub struct Record {
     pub work: String,
     pub status: String,
     pub priority: Option<String>,
+    /// The day it is due, from its Due property.
+    pub due: Option<NaiveDate>,
+}
+
+impl Record {
+    /// True when it is due today or was due before.
+    pub fn is_due(&self, today: NaiveDate) -> bool {
+        self.due.is_some_and(|d| d <= today)
+    }
+}
+
+/// The day of a Due value: `YYYY-MM-DD`, with or without a time after it.
+pub fn due_day(value: &str) -> Option<NaiveDate> {
+    let v = value.trim();
+    NaiveDate::parse_from_str(v.get(..10)?, "%Y-%m-%d").ok().filter(|_| v.len() == 10 || v.as_bytes()[10] == b' ')
 }
 
 /// All open work of the notes.
@@ -45,7 +62,8 @@ pub fn collect<'a>(notes: impl Iterator<Item = (&'a NoteMeta, &'a str, &'a [(Str
         let status = value(props, "Status").and_then(|s| known(s, OPEN_STATUSES));
         if let (Some(work), Some(status)) = (work, status) {
             let priority = value(props, "Priority").and_then(|p| known(p, PRIORITIES)).map(str::to_string);
-            open.records.push(Record { meta: meta.clone(), work: work.into(), status: status.into(), priority });
+            let due = value(props, "Due").and_then(due_day);
+            open.records.push(Record { meta: meta.clone(), work: work.into(), status: status.into(), priority, due });
         }
         let boxes: Vec<TaskLine> = task_lines(text).into_iter().filter(|t| !t.done).collect();
         if !boxes.is_empty() {
@@ -90,6 +108,20 @@ mod tests {
         assert_eq!(order, ["b", "f", "a", "e"]);
         assert_eq!((open.records[2].work.as_str(), open.records[2].status.as_str()), ("Incident", "Open"));
         assert_eq!(open.records[3].priority, None);
+    }
+
+    #[test]
+    fn due_dates_are_read_from_the_due_property() {
+        assert_eq!(due_day("2026-12-24"), NaiveDate::from_ymd_opt(2026, 12, 24));
+        assert_eq!(due_day("2026-12-24 09:30"), NaiveDate::from_ymd_opt(2026, 12, 24));
+        assert_eq!(due_day("24/12/2026"), None);
+        assert_eq!(due_day("2026-12-245"), None);
+        let a = note("20261201_090000-a.md");
+        let p = props("---\nWorkType: Task\nStatus: Open\nDue: 2026-12-20\n---\n");
+        let open = collect([(&a, "", p.as_slice())].into_iter());
+        let today = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+        assert!(open.records[0].is_due(today));
+        assert!(!open.records[0].is_due(today.pred_opt().unwrap()));
     }
 
     #[test]

@@ -276,6 +276,17 @@ view-templates = Templates
 view-attachments = Attachments
 view-images = Images
 view-tasks = Tasks
+view-searches = Saved searches
+searches-save = Save search
+searches-save-hover = Keep this search, project, period and metadata filters under a name
+searches-name = Name:
+searches-name-hint = Open RHEL changes
+searches-save-button = Save
+searches-saved = Saved search "{ $name }"
+searches-cant-save = Can't save the saved searches: { $error }
+searches-project = project { $project }
+searches-none = No saved searches yet. In the Notes view, narrow the list down and click Save search.
+searches-remove = Remove this saved search
 repos-add = Add folder…
 repos-add-hover = Choose a notes folder and add it to the list
 repos-manage = Manage repositories…
@@ -303,6 +314,15 @@ note-export-html = Export as HTML…
 note-trash = Move to trash
 note-move = Move to repository
 tasks-filter = Filter tasks
+tasks-due = Due
+tasks-overdue = Overdue since { $day }
+tasks-due-today = Due today
+tasks-due-on = Due { $day }
+tasks-due-count = { $n ->
+    [one] 1 record due
+   *[other] { $n } records due
+}
+tasks-due-count-hover = Records due today or overdue. Click to show the Tasks view.
 tasks-records = Open records
 tasks-records-tip = A Change, Incident, Task or Meeting whose Status is New, Open, Draft or Planned shows here.
 tasks-boxes = Open boxes
@@ -436,6 +456,8 @@ attach-not-found = { $kind ->
 }
 attach-cant-add = Can't add { $name }: { $error }
 attach-added = Added { $name }
+attach-pasted = Pasted picture { $name }
+attach-cant-paste = Can't paste the picture: { $error }
 attach-added-attachments = Added { $n } attachments
 attach-added-images = Added { $n } images
 attach-added-files = Added { $n } files
@@ -502,6 +524,8 @@ preview-done = Mark as done
 preview-copy = Copy
 preview-copy-block = Copy this code block
 preview-copy-commands = Copy the commands, without prompts and output
+preview-run = Run
+preview-run-hover = Run these commands, then put their output under the block
 
 # Metadata panel.
 meta-title = Note's metadata
@@ -567,6 +591,7 @@ check-knowledge-pair = Category { $category } goes with WorkType Knowledge
 check-record-doctype = Records use DocType Reference
 check-priority = A { $kind } has a Priority
 check-date = Date { $value } is not YYYY-MM-DD, YYYY-MM-DD HH:MM or YYYY-MM-DD HH:MM:SS
+check-due = Due { $value } is not YYYY-MM-DD or YYYY-MM-DD HH:MM
 check-summary-line = The Summary fits on one line
 fix-join = Join it into one line
 check-summary-period = End the Summary with a period
@@ -879,3 +904,7 @@ save-first = Save the note first
 filter-zip = Zip file
 filter-web = Web page
 filter-md = Markdown file
+meta-start-change = Start a change
+meta-start-change-hover = Start a Change record that runs this procedure
+palette-start-change = Start a change from this procedure
+meta-change-started = Change record started. Save it to keep it.

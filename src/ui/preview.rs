@@ -130,11 +130,11 @@ pub(super) fn show(
     goto: Option<usize>,
     base: Option<&Path>,
     backlinks: &[(String, String)],
-) -> (egui::Rect, Option<usize>) {
+) -> (egui::Rect, Option<Click>) {
     if base.is_some() {
         egui_extras::install_image_loaders(ui.ctx());
     }
-    let mut toggled = None;
+    let mut clicked = None;
     let copying = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy | egui::Event::Cut)));
     if copying {
         ui.ctx().data_mut(|d| d.insert_temp(source_id(), Arc::new(text.to_string())));
@@ -157,16 +157,16 @@ pub(super) fn show(
                 mark,
                 marked: mark.and_then(|(byte, _)| block_at(&blocks, byte)),
                 target: goto.and_then(|byte| block_at(&blocks, byte)),
-                toggled: None,
+                clicked: None,
                 base,
             };
             blocks_ui(ui, blocks, &mut d);
-            toggled = d.toggled;
+            clicked = d.clicked.take();
             if !backlinks.is_empty() {
                 // A section of its own, drawn as a `## Linked from` heading of the note would be.
                 ui.add_space(body);
                 let heading = parse("## Linked from");
-                let mut h = Draw { mark: None, marked: None, target: None, toggled: None, ..d };
+                let mut h = Draw { mark: None, marked: None, target: None, clicked: None, ..d };
                 blocks_ui(ui, heading, &mut h);
                 ui.add_space(GAP * body);
                 for (label, name) in backlinks {
@@ -178,7 +178,7 @@ pub(super) fn show(
             }
         });
     });
-    (area.inner_rect, toggled)
+    (area.inner_rect, clicked)
 }
 
 /// What drawing the blocks needs and gives back: the note, the find mark, the goto target and a ticked box.
@@ -190,8 +190,25 @@ struct Draw<'a> {
     /// Index of the block to tint and of the one to scroll to, among the blocks drawn.
     marked: Option<usize>,
     target: Option<usize>,
-    toggled: Option<usize>,
+    clicked: Option<Click>,
     base: Option<&'a Path>,
+}
+
+/// What a click in the preview asks the note for.
+pub(super) enum Click {
+    /// A task box, by the byte of its marker.
+    Toggle(usize),
+    /// Run these commands, and put their output after this byte: the end of their block.
+    Run(String, usize),
+}
+
+/// Languages of the code blocks that the Run button runs, in the shell of this system.
+fn runnable(lang: &str) -> bool {
+    if cfg!(windows) {
+        matches!(lang, "cmd" | "bat" | "batch")
+    } else {
+        matches!(lang, "bash" | "sh" | "shell" | "zsh" | "console" | "shell-session" | "terminal")
+    }
 }
 
 /// Draws blocks one under the other, with the gaps between them.
@@ -231,7 +248,7 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
                             let tip = if done { crate::tr!("preview-undone") } else { crate::tr!("preview-done") };
                             let check = egui::Checkbox::without_text(&mut done);
                             if ui.add(check).on_hover_text(tip).clicked() {
-                                d.toggled = Some(task.at);
+                                d.clicked = Some(Click::Toggle(task.at));
                             }
                         } else if !marker.is_empty() {
                             ui.label(marker);
@@ -267,7 +284,15 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
                 let copy = crate::markdown::code_to_copy(&lang, &text);
                 let tip = if copy == text { crate::tr!("preview-copy-block") } else { crate::tr!("preview-copy-commands") };
                 if ui.place(at, button).on_hover_text(tip).clicked() {
-                    ui.ctx().copy_text(copy);
+                    ui.ctx().copy_text(copy.clone());
+                }
+                // Notes, not the help, get a Run button left of Copy for shell blocks.
+                if d.base.is_some() && runnable(&lang) {
+                    let run = egui::Button::new(egui::RichText::new(crate::tr!("preview-run")).small()).small();
+                    let left = egui::Rect::from_min_size(at.min - egui::vec2(size.x + 4.0, 0.0), size);
+                    if ui.place(left, run).on_hover_text(crate::tr!("preview-run-hover")).clicked() {
+                        d.clicked = Some(Click::Run(copy, range.end));
+                    }
                 }
             }
             Block::Table(rows) => table(ui, &rows, i, base),
@@ -286,9 +311,11 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
                             if let Some(title) = title {
                                 ui.label(bold(egui::RichText::new(title.to_uppercase()), has_bold(ui), false).color(title_color));
                             }
-                            let mut nested = Draw { theme: d.theme, body, text: d.text, mark: None, marked: None, target: None, toggled: None, base };
+                            let mut nested = Draw { theme: d.theme, body, text: d.text, mark: None, marked: None, target: None, clicked: None, base };
                             blocks_ui(ui, inner, &mut nested);
-                            d.toggled = d.toggled.or(nested.toggled);
+                            if d.clicked.is_none() {
+                                d.clicked = nested.clicked;
+                            }
                         });
                     });
                     let r = frame.response.rect;

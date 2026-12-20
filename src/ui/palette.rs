@@ -59,6 +59,8 @@ pub(super) enum Command {
     ViewAttachments,
     ViewImages,
     ViewTasks,
+    ViewSearches,
+    StartChange,
     /// A choice of the Markdown toolbar.
     Format(crate::format::Action),
 }
@@ -66,12 +68,12 @@ pub(super) enum Command {
 use Command::*;
 
 impl Command {
-    pub(super) const ALL: [Command; 49] = [
+    pub(super) const ALL: [Command; 51] = [
         Save, NewNote, CloseTab, NextTab, PreviousTab, Preview, FindInNote, ReplaceInNote, SearchNotes, GoToProject, GoToLine, RunShell,
         Metadata, Outline, Copy, Paste, PasteAsCode, InsertTimestamp, InsertTimeline, RedactSecrets, LinkToNote, SelectAll, Sort, Unique,
         Reverse, Trim, Duplicate, DeleteLines, MoveUp, MoveDown, BackUp, Restore, NotesFolder, ImportFiles, FileTypes,
-        SyncWithGit, Settings, Help, About, Rescan, QuickOpen, ViewNotes, ViewBookmarks, ViewTemplates, ViewAttachments, ViewImages, ViewTasks,
-        ChangeTimestamp, ExportHtml,
+        SyncWithGit, Settings, Help, About, Rescan, QuickOpen, ViewNotes, ViewBookmarks, ViewTemplates, ViewAttachments, ViewImages, ViewTasks, ViewSearches,
+        ChangeTimestamp, ExportHtml, StartChange,
     ];
 
     /// The fixed commands, then every choice of the Markdown toolbar.
@@ -134,6 +136,8 @@ impl Command {
             ViewAttachments => view(Tab::Attachments),
             ViewImages => view(Tab::Images),
             ViewTasks => view(Tab::Tasks),
+            ViewSearches => view(Tab::Searches),
+            StartChange => crate::tr!("palette-start-change"),
         }
     }
 
@@ -173,6 +177,7 @@ impl Command {
             ViewAttachments => "Ctrl+4",
             ViewImages => "Ctrl+5",
             ViewTasks => "Ctrl+6",
+            ViewSearches => "Ctrl+7",
             _ => return None,
         })
     }
@@ -189,6 +194,9 @@ impl Command {
             Paste | PasteAsCode | InsertTimestamp | InsertTimeline | RedactSecrets | LinkToNote | SelectAll | Sort | Unique | Reverse | Trim
                 | Duplicate | DeleteLines | MoveUp | MoveDown | Format(_)
         );
+        if self == StartChange {
+            return crate::runbook::is_procedure(&app.session.text);
+        }
         !edits || !app.preview
     }
 
@@ -267,6 +275,8 @@ impl Command {
             ViewAttachments => sidebar::show_view(app, Tab::Attachments),
             ViewImages => sidebar::show_view(app, Tab::Images),
             ViewTasks => sidebar::show_view(app, Tab::Tasks),
+            ViewSearches => sidebar::show_view(app, Tab::Searches),
+            StartChange => app.start_change(),
             Format(action) => super::format::choose(app, ctx, action),
         }
     }

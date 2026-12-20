@@ -2086,6 +2086,33 @@ fn run_a_command_and_insert_its_output() {
 
 #[cfg(unix)]
 #[test]
+fn a_code_block_runs_from_the_preview() {
+    let tmp = tempfile::tempdir().unwrap();
+    let note = "# Check\n\n```console\n$ echo one\none\n```\n\nAfter.\n\n```yaml\nkey: 1\n```\n";
+    let mut h = preview_harness(tmp.path(), note, false);
+    // One Run button: the console block has one, the yaml block none. The other Run is the top bar.
+    let runs: Vec<_> = h.query_all_by_role_and_label(Role::Button, "Run").map(|n| n.rect().top()).collect();
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    let low = runs.iter().cloned().fold(f32::MIN, f32::max);
+    h.query_all_by_role_and_label(Role::Button, "Run").find(|n| n.rect().top() == low).unwrap().click();
+    h.run();
+    // The dialog has the command without its prompt and output, and nothing runs yet.
+    assert_eq!(h.state().command.as_ref().unwrap().command, "echo one");
+    assert!(h.query_by_label("Insert into note").is_none());
+    enter_command(&mut h);
+    wait_command(&mut h);
+    h.get_by_label("Insert into note").click();
+    h.run();
+    let text = h.state().session.text.clone();
+    let (before, after) = text.split_once("```\n\nRan on ").unwrap_or_else(|| panic!("{text}"));
+    assert_eq!(before, "# Check\n\n```console\n$ echo one\none\n");
+    assert!(after.contains("```console\n$ echo one\none\n```\n\nAfter.\n"), "{text}");
+    assert!(h.state().preview);
+    assert!(h.state().session.is_dirty());
+}
+
+#[cfg(unix)]
+#[test]
 fn a_running_command_can_be_stopped_and_closing_keeps_the_note() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
@@ -2327,7 +2354,9 @@ fn another_notes_folder_is_used_and_remembered() {
     type_text(&mut h, "y");
     press(&mut h, Modifiers::COMMAND, Key::S);
     assert!(read(&b, "20261203_110000-ccc.md").contains('y'));
-    assert_eq!(names(&a).len(), 2);
+    // The old folder keeps its notes and the layout it was left with.
+    assert_eq!(names(&a), [crate::layout::FILE_NAME, "20261203_090000-aaa.md", "20261203_100000-bbb.md"]);
+    assert!(read(&a, crate::layout::FILE_NAME).contains("tab = 20261203_100000-bbb.md\n"));
 }
 
 #[test]
@@ -4881,6 +4910,44 @@ fn notes_are_filtered_by_metadata() {
     h.run();
     h.get_by_label("2 notes");
     assert!(h.state().sidebar.meta_filters.is_empty());
+}
+
+#[test]
+fn a_search_is_saved_and_applied_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = metadata_harness(tmp.path(), "---\nProduct: SAP S/4HANA\n---\n\n# Disk full\n");
+    // Nothing to save while the list is not narrowed down.
+    h.state_mut().sidebar.query.clear();
+    h.run();
+    assert!(h.query_by_label_contains("Save search").is_none());
+    h.state_mut().sidebar.add_filter("Product", "RHEL");
+    h.state_mut().sidebar.query = "kernel".into();
+    h.run();
+    h.get_by_label(&format!("{} Save search", egui_phosphor::regular::FLOPPY_DISK)).click();
+    h.run();
+    type_text(&mut h, "RHEL kernel");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.get_by_label_contains("Saved search");
+    let saved = crate::searches::Searches::load(tmp.path());
+    assert_eq!(saved.list.len(), 1);
+    assert_eq!((saved.list[0].name.as_str(), saved.list[0].query.as_str()), ("RHEL kernel", "kernel"));
+    // Clear everything, then the Searches view puts it back.
+    let s = &mut h.state_mut().sidebar;
+    s.query.clear();
+    s.meta_filters.clear();
+    press(&mut h, Modifiers::COMMAND, Key::Num7);
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Searches);
+    h.get_by_label("RHEL kernel").click();
+    h.run();
+    let s = &h.state().sidebar;
+    assert_eq!((s.tab, s.query.as_str()), (super::sidebar::Tab::Notes, "kernel"));
+    assert_eq!(s.meta_filters, [("Product".to_string(), "RHEL".to_string())]);
+    // The bin removes it.
+    press(&mut h, Modifiers::COMMAND, Key::Num7);
+    h.get_by_label(egui_phosphor::regular::TRASH).click();
+    h.run();
+    assert!(crate::searches::Searches::load(tmp.path()).list.is_empty());
+    h.get_by_label_contains("No saved searches yet");
 }
 
 const FILTER_NOTE: &str = "---\nProduct: RHEL, SAP\nStatus: Draft\nSummary: Free text.\n---\n\n# Disk full\n\nClean the logs.\n";
@@ -8423,6 +8490,46 @@ fn tasks_view_lists_open_records_and_boxes() {
 }
 
 #[test]
+fn a_pasted_picture_is_saved_and_linked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "Error on web01:\n");
+    let image = eframe::egui::ColorImage::new([4, 3], vec![eframe::egui::Color32::RED; 12]);
+    h.event(eframe::egui::Event::PasteImage(std::sync::Arc::new(image)));
+    h.run();
+    let dir = tmp.path().join("resources/images");
+    let names: Vec<String> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(names.len(), 1, "{names:?}");
+    assert!(names[0].starts_with("screenshot-") && names[0].ends_with(".png"));
+    let png = image::open(dir.join(&names[0])).unwrap();
+    assert_eq!((png.width(), png.height()), (4, 3));
+    let text = h.state().session.text.clone();
+    assert_eq!(text, format!("Error on web01:\n![{0}](resources/images/{0})", names[0]));
+    h.get_by_label_contains("Pasted picture");
+}
+
+#[test]
+fn due_records_show_first_and_in_the_status_bar() {
+    let tmp = tempfile::tempdir().unwrap();
+    let today = super::now().date();
+    let day = |n: i64| (today + chrono::Duration::days(n)).format("%Y-%m-%d").to_string();
+    let record = |due: &str| format!("---\nStatus: Open\nWorkType: Task\nDue: {due}\n---\n\n# Task\n");
+    fs::write(tmp.path().join("20261201_090000-late.md"), record(&day(-2)).replace("# Task", "# Renew certificates")).unwrap();
+    fs::write(tmp.path().join("20261202_090000-today.md"), record(&day(0)).replace("# Task", "# Patch web01")).unwrap();
+    fs::write(tmp.path().join("20261203_090000-later.md"), record(&day(5)).replace("# Task", "# Plan upgrade")).unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label_contains("2 records due").click();
+    h.run();
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Tasks);
+    h.get_by_label("Due (3)");
+    let row = |t: &str| h.get_all_by_label_contains(t).next().unwrap().rect().top();
+    assert!(row("Renew certificates") < row("Patch web01") && row("Patch web01") < row("Plan upgrade"));
+    h.get_by_label_contains(&format!("Overdue since {}", day(-2)));
+    h.get_by_label_contains("Due today");
+    h.get_by_label_contains(&format!("Due {}", day(5)));
+}
+
+#[test]
 fn tasks_view_follows_a_ticked_box() {
     let tmp = tempfile::tempdir().unwrap();
     fs::write(tmp.path().join("20261201_090000-misc.md"), "# Shopping\n\n- [ ] buy cables\n").unwrap();
@@ -8520,4 +8627,58 @@ fn note_is_exported_as_html_with_its_images() {
     assert!(h.state().files.is_none());
     assert!(fs::read_to_string(out.join("disk.html")).unwrap().contains("<title>Disk full</title>"));
     assert_eq!(opened.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn a_procedure_starts_a_change_whose_ticks_keep_their_time() {
+    let tmp = tempfile::tempdir().unwrap();
+    let note = "---\nCategory: Procedure\nDate: 2026-12-01\nServer: web01\nWorkType: Knowledge\n---\n\n# Restart nginx\n\n## Steps\n\n1. Stop it.\n2. Start it.\n";
+    let mut h = preview_harness(tmp.path(), note, true);
+    h.get_by_label_contains("Start a change").click();
+    h.run();
+    let s = &h.state().session;
+    assert!(s.meta.is_none());
+    assert_eq!(s.project, "infra");
+    assert!(s.text.contains("Category: Record\n") && s.text.contains("Server: web01\n") && s.text.contains("WorkType: Change\n"), "{}", s.text);
+    assert!(s.text.contains("- [ ] Stop it.\n- [ ] Start it.\n"), "{}", s.text);
+    assert!(s.text.contains("[Restart nginx](20261201_090000-infra.md)"), "{}", s.text);
+    assert!(h.state().preview && s.is_dirty());
+    assert_eq!(h.state().tabs.len(), 2);
+    h.get_all_by_role(Role::CheckBox).next().unwrap().click();
+    h.run();
+    let stamp = super::now().format("%Y-%m-%d").to_string();
+    let text = h.state().session.text.clone();
+    assert!(text.contains(&format!("- [x] Stop it. (done {stamp}")), "{text}");
+    h.get_all_by_role(Role::CheckBox).next().unwrap().click();
+    h.run();
+    assert!(h.state().session.text.contains("- [ ] Stop it.\n"), "{}", h.state().session.text);
+}
+
+#[test]
+fn a_note_that_is_no_procedure_offers_no_change() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = preview_harness(tmp.path(), PANE_NOTE, true);
+    assert!(h.query_by_label_contains("Start a change").is_none());
+}
+
+#[test]
+fn open_tabs_and_panel_widths_come_back_on_the_next_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let layout = "sidebar = 350\ntab = 20261203_090000-aaa.md\ntab = gone.md\ntab = 20261203_100000-bbb.md\nactive = 0\n";
+    fs::write(tmp.path().join(crate::layout::FILE_NAME), layout).unwrap();
+    let dir = tmp.path().to_path_buf();
+    let mut h = Harness::builder()
+        .with_size(eframe::egui::vec2(1200.0, 700.0))
+        .build_eframe(move |_| SyspadApp::new(dir).start(crate::import::Start::Plain));
+    h.run();
+    assert_eq!(tabs(&h), (vec!["ALPHA".into(), "BRAVO".into()], 0));
+    let side = h.state().layout.sidebar.unwrap();
+    assert!((side - 350.0).abs() < 2.0, "{side}");
+    // A new tab without a file is left out; the active one is kept.
+    press(&mut h, Modifiers::COMMAND, Key::Tab);
+    h.state_mut().save_layout();
+    let saved = crate::layout::Layout::load(tmp.path());
+    assert_eq!(saved.tabs, vec!["20261203_090000-aaa.md".to_string(), "20261203_100000-bbb.md".to_string()]);
+    assert_eq!(saved.active, 1);
 }

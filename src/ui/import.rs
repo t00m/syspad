@@ -69,7 +69,7 @@ impl SyspadApp {
             // The only tab is empty, so nothing needs saving first.
             Start::Imported(outcome) => self.show_imported(outcome),
             Start::Pick(project) => self.pick_on_start = Some(project),
-            Start::Plain => {}
+            Start::Plain => self.restore_tabs(),
         }
         self
     }

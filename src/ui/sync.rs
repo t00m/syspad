@@ -192,6 +192,11 @@ impl SyspadApp {
     }
 
     /// Commits `.bookmarks`; nothing happens when it did not change.
+    pub(super) fn commit_searches(&mut self) {
+        let name = crate::searches::FILE_NAME;
+        self.commit_paths(vec![name.to_string()], crate::git::update_message(name));
+    }
+
     pub(super) fn commit_bookmarks(&mut self) {
         let name = crate::bookmarks::FILE_NAME;
         self.commit_paths(vec![name.to_string()], crate::git::update_message(name));

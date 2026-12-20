@@ -57,7 +57,7 @@ Each note you open gets its own tab above the editor.
 - A note you open shows in the preview, unless it has nothing after its metadata. New notes, notes from a template and duplicates open in the editor.
 - Every tab keeps its own undo history and preview setting.
 - The tab of a note with unsaved changes is red. Hover it to see the file name and `not saved`. Several tabs can be red at once.
-- Tabs are not remembered: syspad starts with one empty note.
+- syspad remembers the notes open in tabs, the window size and the widths of the side panels, and opens them again at the next start. They are kept for this computer in `.syspad.layout` in the notes folder. A new note that was never saved is not remembered.
 
 ## Editor top bar
 
@@ -120,7 +120,7 @@ Without a title, the type is the title. With `""`, the box has none. The preview
 
 ## Status bar
 
-The bottom bar sums up the note: its kind, then its lines, words and characters, and the line and column of the cursor. The kind comes from the Note's metadata, such as Procedure or Change. A note without it shows **Note not classified yet**. Messages from syspad follow. On the right are the sync state and the time of the note.
+The bottom bar sums up the note: its kind, then its lines, words and characters, and the line and column of the cursor. The kind comes from the Note's metadata, such as Procedure or Change. A note without it shows **Note not classified yet**. Messages from syspad follow. On the right are the sync state and the time of the note. When records are due today or overdue, the right side shows an orange ⏰ with their number; a click shows the Tasks view.
 
 ## Preview
 
@@ -128,6 +128,7 @@ Ctrl+P switches between the editor and the preview. The note shows in a centred 
 
 - Task lists such as `- [ ] drain web01` show a check box. A click ticks it and writes `[x]` in the note; Ctrl+S saves it. The status bar then shows how many are ticked, such as `3/7 done`.
 - Each code block has a **Copy** button. In a `console` block it copies only the commands, without the prompt and the output.
+- A shell block (`bash`, `sh`, `shell`, `zsh` or `console`; `cmd` or `bat` on Windows) also has a **Run** button. It opens the command dialog with the commands of the block, which run only when you click **Run**. **Insert into note** puts the output right after the block.
 - Text copied from the preview goes to the clipboard as Markdown.
 - Tables show as a grid with a grey header row. A wide table scrolls sideways.
 - `~~text~~` shows struck through, and a `!!!` admonition as a box (see [Formatting toolbar](#formatting-toolbar)).
@@ -162,6 +163,14 @@ syspad keeps the values your notes use in `.syspad-metadata.json` in the notes f
 
 In the preview, the metadata is not part of the note. With **Metadata** on, it shows at the right to read and copy. To change it, click **Edit** at the top of the pane: the pane becomes the metadata editor and the note stays in the preview. **Done** shows the values to read again. Nothing is saved until Ctrl+S. A note without metadata gets it the same way. Each value is a link: a click adds it as a filter of the Notes view and shows that view. Click more values to add up filters, such as Product is RHEL and Status is Draft. A value in use as a filter is bold. Summary and Date are plain text. When Find matches a metadata value, it shows there with its row marked.
 
+A record can have a **Due** date, such as `Due: 2026-12-24`. The Tasks view and the status bar then remind you of it.
+
+### Start a change from a procedure
+
+A note whose Category is Procedure shows **Start a change** at the top of the metadata pane in the preview; the command palette has it too. It opens a new Change record in the same project: Category Record, WorkType Change, Status Open, the Priority, Server, SID, Product and other properties of the procedure, a link to it, and its steps as task boxes, with the commands under each step. The record opens in the preview, unsaved. Ctrl+S saves it.
+
+In the preview of a record (a Change, Incident, Task or Meeting), ticking a box adds the time, such as `(done 2026-12-20 14:32)`, so the note shows when each step was done. Clearing the box takes the time away.
+
 ## Find in a note
 
 Ctrl+G or **Find** opens the find bar.
@@ -179,7 +188,7 @@ The new text goes in as you typed it. The note changes in the editor only: Ctrl+
 
 ## Browse notes
 
-The left panel has six views. Pick one in the dropdown next to the ☰ menu, or press its key: **Notes** (Ctrl+1), **Bookmarks** (Ctrl+2), **Templates** (Ctrl+3), **Attachments** (Ctrl+4), **Images** (Ctrl+5) and **Tasks** (Ctrl+6).
+The left panel has seven views. Pick one in the dropdown next to the ☰ menu, or press its key: **Notes** (Ctrl+1), **Bookmarks** (Ctrl+2), **Templates** (Ctrl+3), **Attachments** (Ctrl+4), **Images** (Ctrl+5), **Tasks** (Ctrl+6) and **Searches** (Ctrl+7).
 
 **Notes** starts with the notes of this month and last month: the **Recent** period. The last row says how many older notes are hidden; click **Show all** to see them all.
 
@@ -191,6 +200,10 @@ Narrow the list down with:
 - **Project** shows one project, with its number of notes.
 - **Metadata** shows the notes whose metadata gives a value to a property, such as Product is RHEL. Pick the property, then the value, to add a filter. Filters add up: a note must match all of them. Each filter shows below as a chip; click it to remove it, or click **Clear filters**. It is there once a note has metadata.
 - **Period** shows the recent notes, all of them, or a year, month, week or day. A search or a metadata filter looks in every note while the period is Recent. `<` and `>` step to the previous or next one; a calendar shows for month, week and day.
+
+### Saved searches
+
+When the list is narrowed down by a search, a project, metadata filters or a year, month, week or day, **💾 Save search** shows below the filters. Give the search a name and press Enter or **Save**. A name in use replaces that search. The **Searches** view (Ctrl+7) lists them with what each one looks for: click one to show the Notes view with that search again, 🗑 removes it. A month, week or day is kept as the current one, so "This week" always shows this week. Searches are kept in `.searches.json` in the notes folder and synced with git.
 
 The ••• button or a right click on a note opens its actions: **Open**, **Edit**, **Duplicate**, **Change timestamp…**, **Bookmark**, **Export…**, **Export as HTML…**, **Move to trash** and, with more than one repository, **Move to repository**.
 
@@ -213,6 +226,7 @@ The list follows the notes folder: a note another program adds, renames or remov
 
 **Tasks** (Ctrl+6) gathers the open work of all notes as a tree, with a box on top to filter it. Click a node to expand or collapse it; while the filter has text, every node is open.
 
+- **Due**: open records with a Due date, the soonest first. An overdue date is red, today is orange.
 - **Open records**: notes whose metadata makes them a Change, Incident, Task or Meeting with a Status of New, Open, Draft or Planned, in one node per kind. The highest Priority comes first, then the newest. Each row shows the kind, the status, the priority, the project and the date.
 - **Open boxes**: every `- [ ]` box not ticked yet, in one node per note, newest note first. Boxes in code blocks don't count.
 
@@ -279,6 +293,7 @@ An attachment is any file you keep with your notes, such as a config file or a P
 - You can also drop files on the window; outside the Attachments and Images views syspad asks whether they are attachments or notes. Drops don't work in a native Wayland session.
 - A file can be at most 10 MB. A taken name gets ` (2)`.
 - In the preview, a click on a link to an attachment or an image opens the file.
+- Ctrl+V of a picture, such as a screenshot, in the editor saves it as `screenshot-YYYYmmdd_HHMMSS.png` in `resources/images` and links it at the cursor.
 
 A folder from syspad 1.5.0 or older, with `.template` and `.attachments`, moves to the new folders when syspad opens it. Links in notes follow. With sync on, this waits for the first sync and goes into one commit.
 
@@ -333,7 +348,7 @@ In a terminal, `git ls-remote ADDRESS` must work without questions. If Connect f
 - A sync fetches the changes of the server, pulls them only when there are new ones, then pushes yours. It runs when syspad starts, every few minutes (5 by default), and when you click **Sync now** in the sync window.
 - Before each commit, syspad looks for secrets in notes, templates and text attachments. If a file may hold one, it asks: **Redact and commit**, **Commit anyway** or **Keep local**.
 - syspad never force-pushes, deletes branches or changes a remote you set up.
-- Per-computer files stay out of git: `.syspad.conf`, `.syspad-metadata.json` and the `.trash` folder.
+- Per-computer files stay out of git: `.syspad.conf`, `.syspad.layout`, `.syspad-metadata.json` and the `.trash` folder.
 - Temporary files stay out of git too: Office owner files (`~$Tracker.xlsx`), LibreOffice lock files, `Thumbs.db`, `.DS_Store`, editor backups and swap files (`note.md~`, `.note.md.swp`). One that was committed before is taken out of git and stays on disk.
 
 ### The status bar
@@ -458,7 +473,7 @@ If a window is already open on the same notes folder, a new start hands its work
 | Ctrl+Shift+P | Command palette |
 | Ctrl+O | Quick open a note |
 | Ctrl+Shift+O | Notes repositories |
-| Ctrl+1 to Ctrl+6 | Notes, Bookmarks, Templates, Attachments, Images or Tasks view |
+| Ctrl+1 to Ctrl+7 | Notes, Bookmarks, Templates, Attachments, Images, Tasks or Searches view |
 | Ctrl+J | Go to a line |
 | Tab, Shift+Tab | Indent or outdent the selected lines or the list item |
 | F3, Shift+F3 | Next or previous match |

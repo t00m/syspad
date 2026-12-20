@@ -382,6 +382,10 @@ mod tests {
         let old_path = locked.join("20261201_100000-infra.md");
         fs::write(&old_path, "a").unwrap();
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+        if !crate::read_only_works(&locked) {
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+            return;
+        }
         let store = NoteStore::new(tmp.path().join("notes"));
         let old = NoteMeta { path: old_path.clone(), timestamp: dt(10, 0, 0), sep: '-', project: "infra".into(), title: "a".into() };
         let new = store.save_existing(&old, "ops", "b").unwrap();

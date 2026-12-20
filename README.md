@@ -8,7 +8,7 @@ syspad is a Markdown notepad built for system administrators. Take notes fast: c
 
 - **Fast notes**: one file per note, named by timestamp and project, saved with Ctrl+S. Tabs, drafts after a crash and undo per tab.
 - **Command line capture**: `journalctl -u nginx | syspad -p web01 -` saves a pipe as a note, also over ssh. `--run "df -h"` saves a command and its output. `FILE...` imports files.
-- **Run commands from the editor**: Ctrl+R runs a command and inserts its output.
+- **Run commands from the editor**: Ctrl+R runs a command and inserts its output. Shell code blocks have a **Run** button in the preview.
 - **Hide secrets**: `--redact` and **Redact secrets** replace passwords, tokens and private keys with `[REDACTED]`.
 - **Browse and search**: a tree by year, month and day. Filter by words, project, period and metadata. Quick open (Ctrl+O) and a command palette (Ctrl+Shift+P).
 - **Metadata filters**: in the preview, click a metadata value, such as Product RHEL, to filter the Notes view. Click more values to add up filters.
@@ -16,8 +16,11 @@ syspad is a Markdown notepad built for system administrators. Take notes fast: c
 - **Preview**: headings, tables, images, task boxes you can tick, KB4IT admonitions, and a Copy button on code blocks. An outline panel lists the headings.
 - **Formatting toolbar**: bold, lists, tables, code blocks, links and admonitions, with shortcuts.
 - **Links between notes**, with a **Linked from** section and links that follow renames.
-- **Tasks view**: open records (changes, incidents, tasks, meetings) and every unticked box of all notes.
-- **Templates**, attachments and images, in the KB4IT folder layout.
+- **Tasks view**: open records (changes, incidents, tasks, meetings) and every unticked box of all notes. Records with a **Due** date come first and the status bar reminds you of them.
+- **Runbooks**: **Start a change** turns a procedure into a Change record with its steps as boxes. Each ticked step keeps the time it was done.
+- **Saved searches**: save a search with its filters and run it again from the Searches view.
+- **Templates**, attachments and images, in the KB4IT folder layout. Ctrl+V pastes a screenshot as an image.
+- **Picks up where you left off**: open tabs, window size and panel widths come back at the next start.
 - **Git sync**: keeps the notes folder in sync with a private git repository. It checks for secrets before each commit and never force-pushes.
 - **Several notes repositories**, backup and restore to zip, export to Markdown or HTML.
 - **Six languages**: English, Español, Deutsch, Français, Português (Brasil) and Italiano.

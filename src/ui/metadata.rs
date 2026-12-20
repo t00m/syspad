@@ -38,17 +38,23 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     // A find match in the front matter shows the pane while it is current, whatever the setting.
     let hit = if app.preview { found_key(app) } else { None };
     let mut open = app.settings.metadata || hit.is_some();
-    let panel = egui::Panel::right("metadata").resizable(true).default_size(WIDTH).min_size(220.0);
+    let panel = egui::Panel::right("metadata").resizable(true).default_size(app.layout.metadata.unwrap_or(WIDTH)).min_size(220.0);
     let preview = app.preview;
     if !preview {
         app.meta_panel.editing = false;
     }
     let mut picked = None;
-    panel.show_collapsible(ui, &mut open, |ui| {
+    let mut start = false;
+    let shown = panel.show_collapsible(ui, &mut open, |ui| {
         ui.horizontal(|ui| {
             ui.heading(crate::tr!("meta-title"));
             if preview {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| edit_button(ui, &mut app.meta_panel.editing));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    edit_button(ui, &mut app.meta_panel.editing);
+                    if crate::runbook::is_procedure(&app.session.text) && change_button(ui) {
+                        start = true;
+                    }
+                });
             }
         });
         egui::ScrollArea::vertical().id_salt("metadata").show(ui, |ui| {
@@ -59,8 +65,14 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             }
         });
     });
+    if let Some(shown) = shown.filter(|_| open) {
+        app.layout.metadata = Some(shown.response.rect.width());
+    }
     if let Some((key, value)) = picked {
         filter_notes(app, &key, &value);
+    }
+    if start {
+        app.start_change();
     }
     // Dragging the edge can close or open it too.
     if hit.is_none() && open != app.settings.metadata {
@@ -79,6 +91,32 @@ fn edit_button(ui: &mut egui::Ui, editing: &mut bool) {
     };
     if ui.button(format!("{icon} {label}")).on_hover_text(hover).clicked() {
         *editing = !*editing;
+    }
+}
+
+/// A procedure offers to start a Change record that runs it.
+fn change_button(ui: &mut egui::Ui) -> bool {
+    use egui_phosphor::regular as ph;
+    ui.button(format!("{} {}", ph::PLAY, crate::tr!("meta-start-change"))).on_hover_text(crate::tr!("meta-start-change-hover")).clicked()
+}
+
+impl SyspadApp {
+    /// Opens a new Change record for the open procedure, in its project. It is saved like any new note.
+    pub(super) fn start_change(&mut self) {
+        let text = self.session.text.clone();
+        if !crate::runbook::is_procedure(&text) {
+            return;
+        }
+        let file = self.session.meta.as_ref().and_then(|m| m.path.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let project = self.session.project.clone();
+        let record = crate::runbook::change_from(&text, &file, super::now());
+        self.new_note();
+        self.picker = super::picker_for(&project);
+        self.session.project = project;
+        self.session.text = record;
+        self.session.mark_typing(super::now());
+        self.preview = true;
+        self.status = Some(crate::tr!("meta-change-started"));
     }
 }
 

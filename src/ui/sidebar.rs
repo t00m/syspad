@@ -21,6 +21,7 @@ pub(super) enum Tab {
     Attachments,
     Images,
     Tasks,
+    Searches,
 }
 
 pub(super) struct SidebarState {
@@ -47,6 +48,11 @@ pub(super) struct SidebarState {
     /// The same for the Images view.
     pub image_query: String,
     pub image_focus: bool,
+    /// Name typed for the search to save, while its field shows.
+    pub save_name: Option<String>,
+    pub save_focus: bool,
+    /// A search to save, once the panel is drawn.
+    pub to_save: Option<crate::searches::Saved>,
 }
 
 /// Selected rows of the note list. Only notes the list shows can be selected.
@@ -76,6 +82,9 @@ impl Default for SidebarState {
             attach_focus: false,
             image_query: String::new(),
             image_focus: false,
+            save_name: None,
+            save_focus: false,
+            to_save: None,
         }
     }
 }
@@ -275,7 +284,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         });
     }
     ui.separator();
-    if matches!(app.sidebar.tab, Tab::Templates | Tab::Attachments | Tab::Images | Tab::Tasks) {
+    if matches!(app.sidebar.tab, Tab::Templates | Tab::Attachments | Tab::Images | Tab::Tasks | Tab::Searches) {
         app.sidebar.selection.paths.clear();
     }
     selection_bar(app, ui);
@@ -298,9 +307,16 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             super::tasks::list(app, ui);
             None
         }
+        Tab::Searches => {
+            super::searches::list(app, ui);
+            None
+        }
     };
     if let Some(action) = action {
         run_row_action(app, action, &ctx);
+    }
+    if let Some(search) = app.sidebar.to_save.take() {
+        super::searches::save(app, search);
     }
 }
 
@@ -477,6 +493,7 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     if app.dictionary.notes > 0 {
         metadata_filter(ui, &app.dictionary, s);
     }
+    super::searches::save_row(ui, s);
     ui.separator();
     // Recent never limits a search or a metadata filter. Without them, the notes it hides are counted, from the same search.
     let recent = matches!(s.period, Period::Recent(_));
@@ -599,7 +616,7 @@ fn bookmarks(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     note_list(ui, &rows, &app.bookmarks, &mut app.sidebar.selection, &open, None, &mut None)
 }
 
-fn period_kind(p: Period) -> String {
+pub(super) fn period_kind(p: Period) -> String {
     match p {
         Period::Recent(_) => crate::tr!("period-recent"),
         Period::All => crate::tr!("sidebar-all"),
@@ -719,7 +736,7 @@ fn row_text(ui: &egui::Ui, meta: &NoteMeta, text: &str, marked: bool, selected: 
 }
 
 /// The views of the left panel: icon, name and key.
-pub(super) const VIEWS: [(Tab, &str, &str, egui::Key); 6] = {
+pub(super) const VIEWS: [(Tab, &str, &str, egui::Key); 7] = {
     use egui_phosphor::regular as ph;
     [
         (Tab::Notes, ph::NOTE, "Notes", egui::Key::Num1),
@@ -728,6 +745,7 @@ pub(super) const VIEWS: [(Tab, &str, &str, egui::Key); 6] = {
         (Tab::Attachments, ph::PAPERCLIP, "Attachments", egui::Key::Num4),
         (Tab::Images, ph::IMAGE, "Images", egui::Key::Num5),
         (Tab::Tasks, ph::CHECK_SQUARE, "Tasks", egui::Key::Num6),
+        (Tab::Searches, ph::MAGNIFYING_GLASS, "Searches", egui::Key::Num7),
     ]
 };
 
@@ -844,6 +862,7 @@ pub(super) fn view_label(tab: Tab) -> String {
         Tab::Attachments => crate::tr!("view-attachments"),
         Tab::Images => crate::tr!("view-images"),
         Tab::Tasks => crate::tr!("view-tasks"),
+        Tab::Searches => crate::tr!("view-searches"),
     }
 }
 
@@ -888,6 +907,7 @@ pub(super) fn show_view(app: &mut SyspadApp, tab: Tab) {
             app.sidebar.image_focus = true;
         }
         Tab::Tasks => app.tasks.focus = true,
+        Tab::Searches => app.searches.reload(),
         Tab::Notes | Tab::Bookmarks => {}
     }
 }

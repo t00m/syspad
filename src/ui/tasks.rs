@@ -56,23 +56,61 @@ impl Menus<'_> {
     }
 }
 
-/// A two-line row, as wide as the panel: the main text, then a weak line.
-fn row(ui: &mut egui::Ui, main: &str, sub: &str) -> egui::Response {
+/// A two-line row, as wide as the panel: the main text, then a weak line, or one in `color`.
+fn row(ui: &mut egui::Ui, main: &str, sub: &str, color: Option<egui::Color32>) -> egui::Response {
     let font = egui::TextStyle::Body.resolve(ui.style());
     let small = egui::TextStyle::Small.resolve(ui.style());
     let mut job = egui::text::LayoutJob::default();
     job.append(main, 0.0, egui::TextFormat::simple(font, egui::Color32::PLACEHOLDER));
-    job.append(&format!("\n{sub}"), 0.0, egui::TextFormat::simple(small, ui.visuals().weak_text_color()));
+    let color = color.unwrap_or(ui.visuals().weak_text_color());
+    job.append(&format!("\n{sub}"), 0.0, egui::TextFormat::simple(small, color));
     job.wrap.max_width = ui.available_width();
     let width = ui.available_width().max(ui.spacing().interact_size.x);
     ui.add(egui::Button::selectable(false, job).min_size(egui::vec2(width, 0.0)))
 }
 
-pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
-    let ctx = ui.ctx().clone();
+/// The open work of the notes, read again when the notes changed.
+pub(super) fn open_work(app: &mut SyspadApp) -> &OpenWork {
     if app.tasks.work.as_ref().is_none_or(|(g, _)| *g != app.index_gen) {
         app.tasks.work = Some((app.index_gen, app.index.open_work()));
     }
+    &app.tasks.work.as_ref().expect("just set").1
+}
+
+/// Open records due today or before.
+pub(super) fn due_count(app: &mut SyspadApp) -> usize {
+    let today = super::now().date();
+    open_work(app).records.iter().filter(|r| r.is_due(today)).count()
+}
+
+/// In the status bar, while records are due: how many, in the warning color. A click shows the Tasks view.
+pub(super) fn due_reminder(app: &mut SyspadApp, ui: &mut egui::Ui) {
+    let n = due_count(app);
+    if n == 0 {
+        return;
+    }
+    let text = egui::RichText::new(format!("{} {}", egui_phosphor::regular::ALARM, crate::tr!("tasks-due-count", n = n)));
+    let button = egui::Button::new(text.color(ui.visuals().warn_fg_color)).frame(false);
+    if ui.add(button).on_hover_text(crate::tr!("tasks-due-count-hover")).clicked() {
+        super::sidebar::show_view(app, super::sidebar::Tab::Tasks);
+    }
+    ui.separator();
+}
+
+/// When a record is due, in words, and the color that says how late it is: red when late, orange today.
+fn due_text(ui: &egui::Ui, due: chrono::NaiveDate, today: chrono::NaiveDate) -> (String, Option<egui::Color32>) {
+    let day = due.format("%Y-%m-%d").to_string();
+    match due.cmp(&today) {
+        std::cmp::Ordering::Less => (crate::tr!("tasks-overdue", day = day), Some(ui.visuals().error_fg_color)),
+        std::cmp::Ordering::Equal => (crate::tr!("tasks-due-today"), Some(ui.visuals().warn_fg_color)),
+        std::cmp::Ordering::Greater => (crate::tr!("tasks-due-on", day = day), None),
+    }
+}
+
+pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
+    open_work(app);
+    let today = super::now().date();
     let edit = egui::TextEdit::singleline(&mut app.tasks.query).hint_text(crate::tr!("tasks-filter")).desired_width(f32::INFINITY);
     let resp = ui.add(edit);
     if std::mem::take(&mut app.tasks.focus) {
@@ -90,6 +128,22 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
             .iter()
             .filter(|r| matches(&query, &[&title(&r.meta), &r.meta.project, &r.work, &r.status, r.priority.as_deref().unwrap_or("")]))
             .collect();
+        // Records with a Due date, the earliest first, above everything else.
+        let mut due: Vec<_> = records.iter().filter(|r| r.due.is_some()).collect();
+        due.sort_by_key(|r| r.due);
+        if !due.is_empty() {
+            node(ui, "tasks-due", &crate::tr!("tasks-due"), due.len(), true, filtering, |ui| {
+                for r in due {
+                    let (when, color) = due_text(ui, r.due.expect("filtered"), today);
+                    let sub = format!("{when} · {} · {} · {}", r.work, r.status, r.meta.project);
+                    let resp = row(ui, &title(&r.meta), &sub, color);
+                    menus.attach(&resp, &r.meta, &mut action);
+                    if resp.clicked() {
+                        open = Some((r.meta.clone(), None));
+                    }
+                }
+            });
+        }
         node(ui, "tasks-records", &crate::tr!("tasks-records"), records.len(), true, filtering, |ui| {
             if records.is_empty() {
                 let tip = crate::tr!("tasks-records-tip");
@@ -104,8 +158,14 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 node(ui, ("tasks-records", *work), work, of.len(), false, filtering, |ui| {
                     for r in of {
                         let priority = r.priority.as_deref().map(|p| format!(" · {p}")).unwrap_or_default();
-                        let sub = format!("{} · {}{priority} · {} · {}", r.work, r.status, r.meta.project, r.meta.timestamp.format("%Y-%m-%d"));
-                        let resp = row(ui, &title(&r.meta), &sub);
+                        let mut sub = format!("{} · {}{priority} · {} · {}", r.work, r.status, r.meta.project, r.meta.timestamp.format("%Y-%m-%d"));
+                        let mut color = None;
+                        if let Some(d) = r.due {
+                            let (when, c) = due_text(ui, d, today);
+                            sub = format!("{sub} · {when}");
+                            color = c;
+                        }
+                        let resp = row(ui, &title(&r.meta), &sub, color);
                         menus.attach(&resp, &r.meta, &mut action);
                         if resp.clicked() {
                             open = Some((r.meta.clone(), None));

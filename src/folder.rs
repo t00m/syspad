@@ -170,6 +170,10 @@ mod tests {
         let c = config(tmp.path());
         let bin = tmp.path().join("bin");
         fs::set_permissions(&bin, fs::Permissions::from_mode(0o555)).unwrap();
+        if !crate::read_only_works(&bin) {
+            fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+            return;
+        }
         let saved = c.save(Path::new("/srv/notes"));
         let loaded = c.load();
         fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();

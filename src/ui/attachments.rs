@@ -319,6 +319,30 @@ fn show_delete(app: &mut SyspadApp, ctx: &egui::Context) {
     }
 }
 
+impl SyspadApp {
+    /// Ctrl+V of a picture, such as a screenshot: saves it as a PNG in `resources/images` and links it at the cursor.
+    pub(super) fn paste_image(&mut self, ctx: &egui::Context) {
+        let images: Vec<_> = ctx.input(|i| {
+            i.events.iter().filter_map(|e| if let egui::Event::PasteImage(img) = e { Some(img.clone()) } else { None }).collect()
+        });
+        for image in images {
+            let [w, h] = image.resolution();
+            let rgba: Vec<u8> = image.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
+            let name = format!("screenshot-{}.png", super::now().format("%Y%m%d_%H%M%S"));
+            let saved = attachments::png(w as u32, h as u32, rgba).and_then(|bytes| attachments::add_bytes(self.store.dir(), &name, &bytes));
+            match saved {
+                Ok((kind, name)) => {
+                    super::editor::insert_block(self, ctx, &attachments::link(kind, &name));
+                    self.status = Some(crate::tr!("attach-pasted", name = name.clone()));
+                    self.commit_attachment_added(kind, &name);
+                    self.reload_attachments();
+                }
+                Err(e) => self.status = Some(crate::tr!("attach-cant-paste", error = e.to_string())),
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

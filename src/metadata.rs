@@ -21,12 +21,12 @@ pub const STATUSES: &[&str] = &[
 pub const PRIORITIES: &[&str] = &["Critical", "Very high", "High", "Medium", "Normal", "Low"];
 /// Other property names the techdoc theme of KB4IT groups on a document page.
 pub const KNOWN_KEYS: &[&str] = &[
-    "Command", "Company", "Component", "Database", "Environment", "Filename", "Filesystem", "Handover", "Job", "Kernel",
+    "Command", "Company", "Component", "Database", "Due", "Environment", "Filename", "Filesystem", "Handover", "Job", "Kernel",
     "Milestone", "OS", "Periodicity", "Person", "Priority", "Program", "Project", "Protocol", "Public", "RFC", "Role", "Server",
     "SID", "Stack", "Table", "Team", "Transaction", "User",
 ];
 /// Properties that take one value.
-const SINGLE: &[&str] = &["Category", "Date", "DocType", "Priority", "Status", "Summary", "WorkType"];
+const SINGLE: &[&str] = &["Category", "Date", "DocType", "Due", "Priority", "Status", "Summary", "WorkType"];
 const KNOWLEDGE_FORMS: &[&str] = &["Procedure", "Note", "Post", "Report"];
 const DATABASES: &[&str] = &["DB2", "HANA", "MaxDB", "Oracle", "SQL Server"];
 const OS_FAMILIES: &[&str] = &["Linux", "Windows", "Unix"];
@@ -703,6 +703,9 @@ pub fn check(text: &str, ctx: &Context) -> Vec<Issue> {
 
     if let Some(d) = m.one("Date").filter(|d| !valid_date(d)) {
         issue("Date", crate::tr!("check-date", value = d.clone()), false, None);
+    }
+    if let Some(d) = m.one("Due").filter(|d| !valid_date(d)) {
+        issue("Due", crate::tr!("check-due", value = d.clone()), false, None);
     }
 
     // Summary: one line, one sentence, a period at the end.

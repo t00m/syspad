@@ -123,18 +123,33 @@ pub fn add(notes_dir: &Path, source: &Path) -> io::Result<(Kind, String)> {
         return Err(io::Error::other("larger than 10 MB"));
     }
     let name = source.file_name().and_then(|n| n.to_str()).and_then(sanitize_file_stem).ok_or_else(|| io::Error::other("the file has no usable name"))?;
-    let kind = Kind::of(&name);
-    let bytes = fs::read(source)?;
+    add_bytes(notes_dir, &name, &fs::read(source)?)
+}
+
+/// Writes bytes as a new file named `name` in the folder its extension gives, or under the first free ` (n)` name.
+pub fn add_bytes(notes_dir: &Path, name: &str, bytes: &[u8]) -> io::Result<(Kind, String)> {
+    if bytes.len() as u64 > LIMIT {
+        return Err(io::Error::other("larger than 10 MB"));
+    }
+    let kind = Kind::of(name);
     fs::create_dir_all(folder(notes_dir, kind))?;
     let mut n = 1;
     loop {
-        let candidate = numbered_name(&name, n);
-        match create_file(&path(notes_dir, kind, &candidate), &bytes) {
+        let candidate = numbered_name(name, n);
+        match create_file(&path(notes_dir, kind, &candidate), bytes) {
             Ok(()) => return Ok((kind, candidate)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => n += 1,
             Err(e) => return Err(e),
         }
     }
+}
+
+/// A picture as PNG bytes, from its size and its pixels as RGBA.
+pub fn png(width: u32, height: u32, rgba: Vec<u8>) -> io::Result<Vec<u8>> {
+    let image = image::RgbaImage::from_raw(width, height, rgba).ok_or_else(|| io::Error::other("the picture has the wrong size"))?;
+    let mut out = io::Cursor::new(Vec::new());
+    image.write_to(&mut out, image::ImageFormat::Png).map_err(io::Error::other)?;
+    Ok(out.into_inner())
 }
 
 /// Renames a file in its folder and returns its new name.

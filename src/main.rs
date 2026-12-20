@@ -175,7 +175,7 @@ fn window(dir: PathBuf, folders: FolderConfig, start: Start, server: Option<Serv
                 // Desktops use it to find syspad.desktop and its icon.
                 .with_app_id("syspad")
                 .with_icon(icon.clone())
-                .with_inner_size([1000.0, 700.0]),
+                .with_inner_size(syspad::layout::Layout::load(&dir).window.unwrap_or([1000.0, 700.0])),
             renderer,
             ..Default::default()
         };

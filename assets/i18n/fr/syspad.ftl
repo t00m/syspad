@@ -276,6 +276,17 @@ view-templates = Modèles
 view-attachments = Pièces jointes
 view-images = Images
 view-tasks = Tâches
+view-searches = Recherches enregistrées
+searches-save = Enregistrer la recherche
+searches-save-hover = Garder cette recherche, ce projet, cette période et ces filtres de métadonnées sous un nom
+searches-name = Nom :
+searches-name-hint = Changements RHEL ouverts
+searches-save-button = Enregistrer
+searches-saved = Recherche « { $name } » enregistrée
+searches-cant-save = Impossible d'enregistrer les recherches : { $error }
+searches-project = projet { $project }
+searches-none = Aucune recherche enregistrée. Dans la vue Notes, filtrez la liste et cliquez sur Enregistrer la recherche.
+searches-remove = Retirer cette recherche enregistrée
 repos-add = Ajouter un dossier…
 repos-add-hover = Choisir un dossier de notes et l'ajouter à la liste
 repos-manage = Gérer les dépôts…
@@ -303,6 +314,15 @@ note-export-html = Exporter en HTML…
 note-trash = Mettre à la corbeille
 note-move = Déplacer vers un dépôt
 tasks-filter = Filtrer les tâches
+tasks-due = Échéances
+tasks-overdue = En retard depuis le { $day }
+tasks-due-today = Échéance aujourd'hui
+tasks-due-on = Échéance le { $day }
+tasks-due-count = { $n ->
+    [one] 1 enregistrement à échéance
+   *[other] { $n } enregistrements à échéance
+}
+tasks-due-count-hover = Enregistrements à échéance aujourd'hui ou en retard. Cliquez pour afficher la vue Tâches.
 tasks-records = Enregistrements ouverts
 tasks-records-tip = Chaque Change, Incident, Task ou Meeting dont le Status est New, Open, Draft ou Planned apparaît ici.
 tasks-boxes = Cases ouvertes
@@ -436,6 +456,8 @@ attach-not-found = { $kind ->
 }
 attach-cant-add = Impossible d'ajouter { $name } : { $error }
 attach-added = { $name } ajouté
+attach-pasted = Image collée : { $name }
+attach-cant-paste = Impossible de coller l'image : { $error }
 attach-added-attachments = { $n } pièces jointes ajoutées
 attach-added-images = { $n } images ajoutées
 attach-added-files = { $n } fichiers ajoutés
@@ -502,6 +524,8 @@ preview-done = Marquer comme faite
 preview-copy = Copier
 preview-copy-block = Copier ce bloc de code
 preview-copy-commands = Copier les commandes, sans invites ni sortie
+preview-run = Exécuter
+preview-run-hover = Exécuter ces commandes, puis placer leur sortie sous le bloc
 
 # Metadata panel.
 meta-title = Métadonnées de la note
@@ -567,6 +591,7 @@ check-knowledge-pair = Category { $category } va avec WorkType Knowledge
 check-record-doctype = Les enregistrements utilisent DocType Reference
 check-priority = Un { $kind } a une Priority
 check-date = Date { $value } n'est pas YYYY-MM-DD, YYYY-MM-DD HH:MM ou YYYY-MM-DD HH:MM:SS
+check-due = Due { $value } n'est pas YYYY-MM-DD ou YYYY-MM-DD HH:MM
 check-summary-line = Le Summary tient sur une ligne
 fix-join = Le joindre en une ligne
 check-summary-period = Terminez le Summary par un point
@@ -879,3 +904,7 @@ save-first = Enregistrez d'abord la note
 filter-zip = Fichier zip
 filter-web = Page web
 filter-md = Fichier Markdown
+meta-start-change = Démarrer un changement
+meta-start-change-hover = Démarre un enregistrement de changement qui exécute cette procédure
+palette-start-change = Démarrer un changement depuis cette procédure
+meta-change-started = Enregistrement de changement démarré. Enregistrez-le pour le garder.

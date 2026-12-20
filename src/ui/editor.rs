@@ -205,11 +205,21 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         let base = app.store.dir().to_path_buf();
         let backlinks = app.backlinks().to_vec();
         let tab = app.tabs[app.active].editor;
-        let (rect, toggled) = super::preview::show(ui, &app.session.text, tab, mark, goto, Some(&base), &backlinks);
-        if let Some(at) = toggled
-            && crate::markdown::toggle_task(&mut app.session.text, at)
-        {
-            app.session.mark_typing(super::now());
+        let (rect, clicked) = super::preview::show(ui, &app.session.text, tab, mark, goto, Some(&base), &backlinks);
+        match clicked {
+            Some(super::preview::Click::Toggle(at)) => {
+                let toggled = if crate::runbook::is_record(&app.session.text) {
+                    let stamp = super::now().format("%Y-%m-%d %H:%M").to_string();
+                    crate::runbook::toggle_stamped(&mut app.session.text, at, &stamp)
+                } else {
+                    crate::markdown::toggle_task(&mut app.session.text, at)
+                };
+                if toggled {
+                    app.session.mark_typing(super::now());
+                }
+            }
+            Some(super::preview::Click::Run(command, after)) => app.open_command_for_block(command, after),
+            None => {}
         }
         preview_menu(app, ui, rect);
         return;
@@ -415,8 +425,8 @@ fn paint_line_numbers(ui: &egui::Ui, out: &egui::text_edit::TextEditOutput, righ
 /// Collapsible panel at the right with the headings of the note. A click goes to the heading.
 fn outline(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let mut open = app.settings.outline;
-    let panel = egui::Panel::right("outline").resizable(true).default_size(240.0).min_size(140.0);
-    panel.show_collapsible(ui, &mut open, |ui| {
+    let panel = egui::Panel::right("outline").resizable(true).default_size(app.layout.outline.unwrap_or(240.0)).min_size(140.0);
+    let shown = panel.show_collapsible(ui, &mut open, |ui| {
         // Fill the panel, or it shrinks to its shortest heading.
         ui.set_min_width(ui.available_width());
         let headings = crate::markdown::outline(&app.session.text);
@@ -436,6 +446,9 @@ fn outline(app: &mut SyspadApp, ui: &mut egui::Ui) {
             }
         });
     });
+    if let Some(shown) = shown.filter(|_| open) {
+        app.layout.outline = Some(shown.response.rect.width());
+    }
     // Dragging the edge can close or open it too.
     if open != app.settings.outline {
         app.settings.outline = open;

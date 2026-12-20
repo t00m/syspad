@@ -35,7 +35,22 @@ pub mod transfer;
 pub mod problem;
 pub mod metadata;
 pub mod dictionary;
+pub mod searches;
+pub mod runbook;
+pub mod layout;
 #[cfg(target_os = "linux")]
 pub mod desktop;
 #[cfg(windows)]
 pub mod register;
+
+/// True when a read-only folder really refuses writes. Root ignores the mode, so tests that need it skip there.
+#[cfg(all(test, unix))]
+pub fn read_only_works(dir: &std::path::Path) -> bool {
+    let probe = dir.join(".probe");
+    let refused = std::fs::write(&probe, "").is_err();
+    let _ = std::fs::remove_file(&probe);
+    if !refused {
+        eprintln!("skipped: read-only folders are writable here, as for root");
+    }
+    refused
+}

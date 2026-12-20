@@ -21,6 +21,8 @@ pub(super) struct CommandDialog {
     error: Option<String>,
     redact: bool,
     focus: bool,
+    /// Byte after which the output goes, for a code block run from the preview. Else at the cursor.
+    after: Option<usize>,
 }
 
 impl SyspadApp {
@@ -28,6 +30,11 @@ impl SyspadApp {
     pub(super) fn open_command(&mut self) {
         let command = self.last_command.clone();
         self.command = Some(CommandDialog { command, focus: true, ..CommandDialog::default() });
+    }
+
+    /// Opens the dialog with the commands of a code block. Nothing runs until Run.
+    pub(super) fn open_command_for_block(&mut self, command: String, after: usize) {
+        self.command = Some(CommandDialog { command, focus: true, after: Some(after), ..CommandDialog::default() });
     }
 }
 
@@ -79,15 +86,19 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
             None => crate::tr!("run-about", shell = SHELL),
         };
         ui.label(egui::RichText::new(about).weak());
-        let field = egui::TextEdit::singleline(&mut d.command)
-            .code_editor()
-            .desired_width(f32::INFINITY)
-            .hint_text(crate::tr!("run-hint"));
+        // Several lines, as from a code block, get a box of several lines; Enter then starts a new line.
+        let lines = d.command.lines().count();
+        let field = if lines > 1 {
+            egui::TextEdit::multiline(&mut d.command).desired_rows(lines.min(8))
+        } else {
+            egui::TextEdit::singleline(&mut d.command)
+        };
+        let field = field.code_editor().desired_width(f32::INFINITY).hint_text(crate::tr!("run-hint"));
         let resp = ui.add_enabled(!running, field);
         if std::mem::take(&mut d.focus) {
             resp.request_focus();
         }
-        let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let enter = lines <= 1 && resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         ui.horizontal(|ui| {
             if running {
                 if ui.button(crate::tr!("run-stop")).clicked()
@@ -158,9 +169,13 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         if d.redact {
             text = crate::redact::redact(&text).0;
         }
+        let after = d.after;
         app.last_command = command;
         app.command = None;
-        super::editor::insert_block(app, ctx, &text);
+        match after {
+            Some(after) => insert_after(app, after, &text),
+            None => super::editor::insert_block(app, ctx, &text),
+        }
     } else if close {
         if let Some((_, command, ..)) = &d.job {
             app.last_command = command.clone();
@@ -170,4 +185,21 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         // Dropping the job stops the command.
         app.command = None;
     }
+}
+
+/// Puts the output under the code block that ran, after a blank line. The preview stays as it is.
+fn insert_after(app: &mut SyspadApp, after: usize, output: &str) {
+    let text = &mut app.session.text;
+    let mut at = after.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    // After the line break that ends the block, if it is not there yet.
+    if text[at..].starts_with('\n') {
+        at += 1;
+    }
+    let lead = if text[..at].ends_with('\n') { "\n" } else { "\n\n" };
+    let trail = if text[at..].is_empty() || text[at..].starts_with('\n') { "" } else { "\n" };
+    text.insert_str(at, &format!("{lead}{output}{trail}"));
+    app.session.mark_typing(super::now());
 }

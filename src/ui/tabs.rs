@@ -367,3 +367,42 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
 pub(super) fn new_button_fill(v: &egui::Visuals) -> egui::Color32 {
     v.selection.bg_fill
 }
+
+impl SyspadApp {
+    /// Writes the window size, panel widths and the notes open in tabs, for the next run.
+    pub(super) fn save_layout(&mut self) {
+        let mut tabs = Vec::new();
+        let mut active = 0;
+        for i in 0..self.tabs.len() {
+            let name = self.tab_session(i).meta.as_ref().and_then(|m| m.path.file_name()).map(|n| n.to_string_lossy().into_owned());
+            if let Some(name) = name {
+                if i == self.active {
+                    active = tabs.len();
+                }
+                tabs.push(name);
+            }
+        }
+        self.layout.tabs = tabs;
+        self.layout.active = active;
+        // A layout that can't be written only costs the next run its sizes.
+        let _ = self.layout.save(self.store.dir());
+    }
+
+    /// Opens the notes that were open in tabs when syspad last closed, if they still exist.
+    pub(super) fn restore_tabs(&mut self) {
+        let names = std::mem::take(&mut self.layout.tabs);
+        let mut opened = Vec::new();
+        for (i, name) in names.iter().enumerate() {
+            let path = self.store.dir().join(name);
+            if let Some(meta) = self.notes.iter().find(|n| n.path == path).cloned() {
+                self.open_note(meta);
+                opened.push((i, self.active));
+            }
+        }
+        let want = self.layout.active;
+        if let Some(&(_, tab)) = opened.iter().find(|(i, _)| *i == want).or(opened.last()) {
+            self.activate(tab);
+        }
+        self.layout.tabs = names;
+    }
+}

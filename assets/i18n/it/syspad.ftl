@@ -276,6 +276,17 @@ view-templates = Modelli
 view-attachments = Allegati
 view-images = Immagini
 view-tasks = Attività
+view-searches = Ricerche salvate
+searches-save = Salva ricerca
+searches-save-hover = Salva questa ricerca, il progetto, il periodo e i filtri dei metadati con un nome
+searches-name = Nome:
+searches-name-hint = Modifiche RHEL aperte
+searches-save-button = Salva
+searches-saved = Ricerca "{ $name }" salvata
+searches-cant-save = Impossibile salvare le ricerche: { $error }
+searches-project = progetto { $project }
+searches-none = Ancora nessuna ricerca salvata. Nella vista Note, restringi l'elenco e fai clic su Salva ricerca.
+searches-remove = Rimuovi questa ricerca salvata
 repos-add = Aggiungi cartella…
 repos-add-hover = Scegli una cartella di note e aggiungila all'elenco
 repos-manage = Gestisci repository…
@@ -303,6 +314,15 @@ note-export-html = Esporta come HTML…
 note-trash = Sposta nel cestino
 note-move = Sposta in un repository
 tasks-filter = Filtra attività
+tasks-due = Scadenze
+tasks-overdue = Scaduta dal { $day }
+tasks-due-today = Scade oggi
+tasks-due-on = Scade il { $day }
+tasks-due-count = { $n ->
+    [one] 1 registrazione in scadenza
+   *[other] { $n } registrazioni in scadenza
+}
+tasks-due-count-hover = Registrazioni in scadenza oggi o scadute. Fai clic per mostrare la vista Attività.
 tasks-records = Registrazioni aperte
 tasks-records-tip = Qui compare ogni Change, Incident, Task o Meeting con Status New, Open, Draft o Planned.
 tasks-boxes = Caselle aperte
@@ -436,6 +456,8 @@ attach-not-found = { $kind ->
 }
 attach-cant-add = Impossibile aggiungere { $name }: { $error }
 attach-added = { $name } aggiunto
+attach-pasted = Immagine incollata: { $name }
+attach-cant-paste = Impossibile incollare l'immagine: { $error }
 attach-added-attachments = { $n } allegati aggiunti
 attach-added-images = { $n } immagini aggiunte
 attach-added-files = { $n } file aggiunti
@@ -502,6 +524,8 @@ preview-done = Segna come fatta
 preview-copy = Copia
 preview-copy-block = Copia questo blocco di codice
 preview-copy-commands = Copia i comandi, senza prompt e output
+preview-run = Esegui
+preview-run-hover = Esegui questi comandi e metti il loro output sotto il blocco
 
 # Metadata panel.
 meta-title = Metadati della nota
@@ -567,6 +591,7 @@ check-knowledge-pair = Category { $category } va con WorkType Knowledge
 check-record-doctype = Le registrazioni usano DocType Reference
 check-priority = Un { $kind } ha una Priority
 check-date = Date { $value } non è YYYY-MM-DD, YYYY-MM-DD HH:MM o YYYY-MM-DD HH:MM:SS
+check-due = Due { $value } non è YYYY-MM-DD o YYYY-MM-DD HH:MM
 check-summary-line = Il Summary sta in una riga
 fix-join = Uniscilo in una riga
 check-summary-period = Termina il Summary con un punto
@@ -879,3 +904,7 @@ save-first = Salva prima la nota
 filter-zip = File zip
 filter-web = Pagina web
 filter-md = File Markdown
+meta-start-change = Avvia una modifica
+meta-start-change-hover = Avvia un record di modifica che esegue questa procedura
+palette-start-change = Avvia una modifica da questa procedura
+meta-change-started = Record di modifica avviato. Salvalo per conservarlo.
