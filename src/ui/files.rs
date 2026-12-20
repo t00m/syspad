@@ -146,7 +146,10 @@ impl SyspadApp {
                 let (path, same) = with_extension(path, "html");
                 let linked_from: Vec<String> = self.backlink_rows(&super::note_name(&note)).into_iter().map(|(label, _)| label).collect();
                 backup::export_html(&note, self.store.dir(), &linked_from, &path, replace && same).map_err(|e| format!("Can't export: {e}"))?;
-                self.status = Some(format!("Exported {}. Open it in a web browser to read or print it as PDF", path.display()));
+                // The web browser shows it at once, ready to read or print as PDF.
+                let rx = (self.open_file)(&path);
+                self.opening.push((path.display().to_string(), rx));
+                self.status = Some(format!("Exported {}. Print it from the web browser to get a PDF", path.display()));
             }
             Kind::Restore => {
                 let result = backup::restore(self.store.dir(), &path);

@@ -7794,6 +7794,7 @@ fn note_is_exported_as_html_with_its_images() {
     fs::write(dir.join("resources/images/disk.png"), b"PNG").unwrap();
     fs::write(dir.join("20261203_090000-db01.md"), "# Disk full\n\n![disk](resources/images/disk.png)\n").unwrap();
     let mut h = harness(&dir);
+    let opened = fake_opener(h.state_mut(), Ok(()));
     row_menu(&mut h, 0, "Export as HTML…");
     h.get_by_label("Export as HTML");
     let default = h.state().files.as_ref().unwrap().path.clone();
@@ -7802,7 +7803,9 @@ fn note_is_exported_as_html_with_its_images() {
     let page = fs::read_to_string(out.join("disk.html")).unwrap();
     assert!(page.contains("<title>Disk full</title>") && page.contains("data:image/png;base64,UE5H"), "{page}");
     let status = h.state().status.clone().unwrap_or_default();
-    assert!(status.ends_with("Open it in a web browser to read or print it as PDF"), "{status}");
+    assert!(status.ends_with("Print it from the web browser to get a PDF"), "{status}");
+    // The web browser shows the page.
+    assert_eq!(*opened.lock().unwrap(), [out.join("disk.html")]);
     // The palette exports the open note, once it is saved.
     open_note(&mut h, "Disk full");
     palette(&mut h, "Export as HTML");
