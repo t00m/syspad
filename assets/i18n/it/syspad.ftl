@@ -799,3 +799,76 @@ palette-quick-title = Apertura veloce
 palette-link-title = Collega a una nota
 palette-note-hint = Scrivi alcune lettere di un titolo o progetto
 palette-no-note = Nessuna nota corrisponde
+
+# Month and day names, period labels.
+month-1 = gennaio
+month-2 = febbraio
+month-3 = marzo
+month-4 = aprile
+month-5 = maggio
+month-6 = giugno
+month-7 = luglio
+month-8 = agosto
+month-9 = settembre
+month-10 = ottobre
+month-11 = novembre
+month-12 = dicembre
+month-short-1 = gen
+month-short-2 = feb
+month-short-3 = mar
+month-short-4 = apr
+month-short-5 = mag
+month-short-6 = giu
+month-short-7 = lug
+month-short-8 = ago
+month-short-9 = set
+month-short-10 = ott
+month-short-11 = nov
+month-short-12 = dic
+weekday-1 = lunedì
+weekday-2 = martedì
+weekday-3 = mercoledì
+weekday-4 = giovedì
+weekday-5 = venerdì
+weekday-6 = sabato
+weekday-7 = domenica
+weekday-short-1 = lun
+weekday-short-2 = mar
+weekday-short-3 = mer
+weekday-short-4 = gio
+weekday-short-5 = ven
+weekday-short-6 = sab
+weekday-short-7 = dom
+weekday-min-1 = lu
+weekday-min-2 = ma
+weekday-min-3 = me
+weekday-min-4 = gi
+weekday-min-5 = ve
+weekday-min-6 = sa
+weekday-min-7 = do
+date-month-year = { $month } { $year }
+date-short = { $day } { $month }
+date-short-year = { $day } { $month } { $year }
+date-long = { $weekday } { $day } { $month } { $year }
+period-week-label = Settimana { $week }, { $year } ({ $from } - { $to })
+period-week-plain = Settimana { $week }, { $year }
+
+# Import messages and the last texts of the window. The command line gets the English ones.
+import-cant-save = impossibile salvare in { $dir }: { $error }
+import-bad-utf8 = UTF-8 non valido, byte errati sostituiti
+import-secrets-hidden = { $n ->
+    [one] 1 segreto nascosto
+   *[other] { $n } segreti nascosti
+}
+import-check-note = { $hidden }, controlla la nota
+import-cant-read = impossibile leggere: { $error }
+import-not-found = file non trovato
+import-too-big = più di 5 MB, non importato
+import-folder = è una cartella, non importata
+import-binary = file binario, non importato
+help-title = Guida di syspad
+help-about = Informazioni su syspad
+save-first = Salva prima la nota
+filter-zip = File zip
+filter-web = Pagina web
+filter-md = File Markdown

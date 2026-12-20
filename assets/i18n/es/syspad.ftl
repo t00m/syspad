@@ -799,3 +799,76 @@ palette-quick-title = Apertura rápida
 palette-link-title = Enlazar a una nota
 palette-note-hint = Escribe unas letras de un título o proyecto
 palette-no-note = Ninguna nota coincide
+
+# Month and day names, period labels.
+month-1 = enero
+month-2 = febrero
+month-3 = marzo
+month-4 = abril
+month-5 = mayo
+month-6 = junio
+month-7 = julio
+month-8 = agosto
+month-9 = septiembre
+month-10 = octubre
+month-11 = noviembre
+month-12 = diciembre
+month-short-1 = ene
+month-short-2 = feb
+month-short-3 = mar
+month-short-4 = abr
+month-short-5 = may
+month-short-6 = jun
+month-short-7 = jul
+month-short-8 = ago
+month-short-9 = sept
+month-short-10 = oct
+month-short-11 = nov
+month-short-12 = dic
+weekday-1 = lunes
+weekday-2 = martes
+weekday-3 = miércoles
+weekday-4 = jueves
+weekday-5 = viernes
+weekday-6 = sábado
+weekday-7 = domingo
+weekday-short-1 = lun
+weekday-short-2 = mar
+weekday-short-3 = mié
+weekday-short-4 = jue
+weekday-short-5 = vie
+weekday-short-6 = sáb
+weekday-short-7 = dom
+weekday-min-1 = lu
+weekday-min-2 = ma
+weekday-min-3 = mi
+weekday-min-4 = ju
+weekday-min-5 = vi
+weekday-min-6 = sá
+weekday-min-7 = do
+date-month-year = { $month } de { $year }
+date-short = { $day } { $month }
+date-short-year = { $day } { $month } { $year }
+date-long = { $weekday }, { $day } { $month } { $year }
+period-week-label = Semana { $week }, { $year } ({ $from } a { $to })
+period-week-plain = Semana { $week }, { $year }
+
+# Import messages and the last texts of the window. The command line gets the English ones.
+import-cant-save = no se puede guardar en { $dir }: { $error }
+import-bad-utf8 = no es UTF-8 válido, bytes erróneos sustituidos
+import-secrets-hidden = { $n ->
+    [one] 1 secreto oculto
+   *[other] { $n } secretos ocultos
+}
+import-check-note = { $hidden }, revisa la nota
+import-cant-read = no se puede leer: { $error }
+import-not-found = archivo no encontrado
+import-too-big = mayor de 5 MB, no importado
+import-folder = es una carpeta, no importada
+import-binary = archivo binario, no importado
+help-title = Ayuda de syspad
+help-about = Acerca de syspad
+save-first = Guarda antes la nota
+filter-zip = Archivo zip
+filter-web = Página web
+filter-md = Archivo Markdown

@@ -92,35 +92,35 @@ pub fn run_with(store: &NoteStore, now: NaiveDateTime, project: &str, files: &[P
         match store.save_new(now, &project, &note_text(&name, path, &text)) {
             Ok(meta) => out.saved.push(meta),
             Err(e) => {
-                out.reports.push(report(format!("can't save to {}: {e}", store.dir().display()), true));
+                out.reports.push(report(crate::tr!("import-cant-save", dir = store.dir().display().to_string(), error = e.to_string()), true));
                 continue;
             }
         }
         if replaced {
-            out.reports.push(report("not valid UTF-8, bad bytes replaced".into(), false));
+            out.reports.push(report(crate::tr!("import-bad-utf8"), false));
         }
         if hidden > 0 {
-            out.reports.push(report(format!("{}, check the note", hidden_line(hidden)), false));
+            out.reports.push(report(crate::tr!("import-check-note", hidden = hidden_line(hidden)), false));
         }
     }
     out
 }
 
-/// "1 secret hidden" or "N secrets hidden".
+/// "1 secret hidden" or "N secrets hidden", in the language of this thread: English on the command line.
 pub fn hidden_line(count: usize) -> String {
-    format!("{count} secret{} hidden", if count == 1 { "" } else { "s" })
+    crate::tr!("import-secrets-hidden", n = count)
 }
 
 /// Reads a file for import. Err holds what went wrong, without the path.
 pub fn read(path: &Path) -> Result<(String, bool), String> {
-    let cant_read = |e: io::Error| format!("can't read: {e}");
+    let cant_read = |e: io::Error| crate::tr!("import-cant-read", error = e.to_string());
     let meta = match fs::metadata(path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Err("file not found".into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(crate::tr!("import-not-found")),
         meta => meta.map_err(cant_read)?,
     };
-    let too_big = || "larger than 5 MB, not imported".to_string();
+    let too_big = || crate::tr!("import-too-big");
     if meta.is_dir() {
-        return Err("is a folder, not imported".into());
+        return Err(crate::tr!("import-folder"));
     }
     if meta.len() > LIMIT {
         return Err(too_big());
@@ -132,7 +132,7 @@ pub fn read(path: &Path) -> Result<(String, bool), String> {
         return Err(too_big());
     }
     if bytes.contains(&0) {
-        return Err("binary file, not imported".into());
+        return Err(crate::tr!("import-binary"));
     }
     Ok(clean(&bytes))
 }

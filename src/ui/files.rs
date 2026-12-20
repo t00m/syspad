@@ -59,13 +59,15 @@ fn browse(what: Browse, start: &str, ctx: &egui::Context) -> Receiver<Option<Pat
     let (tx, rx) = channel();
     let ctx = ctx.clone();
     let start = typed_path(start).ok();
+    // The picker runs on its own thread, which has no language: its texts are taken here.
+    let (zip_name, web_name, md_name) = (crate::tr!("filter-zip"), crate::tr!("filter-web"), crate::tr!("filter-md"));
     std::thread::spawn(move || {
         let mut dialog = rfd::FileDialog::new();
         let folder = start.as_ref().and_then(|p| p.ancestors().find(|a| a.is_dir()));
         if let Some(folder) = folder {
             dialog = dialog.set_directory(folder);
         }
-        let zip = |d: rfd::FileDialog| d.add_filter("Zip file", &["zip"]);
+        let zip = |d: rfd::FileDialog| d.add_filter(&zip_name, &["zip"]);
         let picked = match what {
             Browse::Folder => dialog.pick_folder(),
             Browse::OpenZip => zip(dialog).pick_file(),
@@ -73,8 +75,8 @@ fn browse(what: Browse, start: &str, ctx: &egui::Context) -> Receiver<Option<Pat
                 let name = start.as_ref().and_then(|p| p.file_name()).unwrap_or_default().to_string_lossy();
                 let dialog = match what {
                     Browse::SaveZip => zip(dialog),
-                    Browse::SaveHtml => dialog.add_filter("Web page", &["html"]),
-                    _ => dialog.add_filter("Markdown file", &["md"]),
+                    Browse::SaveHtml => dialog.add_filter(&web_name, &["html"]),
+                    _ => dialog.add_filter(&md_name, &["md"]),
                 };
                 dialog.set_file_name(name).save_file()
             }

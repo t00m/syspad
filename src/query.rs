@@ -173,7 +173,7 @@ impl Period {
         }
     }
 
-    fn week_start(self) -> Option<NaiveDate> {
+    pub fn week_start(self) -> Option<NaiveDate> {
         match self {
             Period::Week(y, w) => NaiveDate::from_isoywd_opt(y, w, chrono::Weekday::Mon),
             _ => None,

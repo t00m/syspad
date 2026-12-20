@@ -799,3 +799,76 @@ palette-quick-title = Schnell öffnen
 palette-link-title = Auf Notiz verlinken
 palette-note-hint = Tippen Sie ein paar Buchstaben eines Titels oder Projekts
 palette-no-note = Keine passende Notiz
+
+# Month and day names, period labels.
+month-1 = Januar
+month-2 = Februar
+month-3 = März
+month-4 = April
+month-5 = Mai
+month-6 = Juni
+month-7 = Juli
+month-8 = August
+month-9 = September
+month-10 = Oktober
+month-11 = November
+month-12 = Dezember
+month-short-1 = Jan.
+month-short-2 = Feb.
+month-short-3 = März
+month-short-4 = Apr.
+month-short-5 = Mai
+month-short-6 = Juni
+month-short-7 = Juli
+month-short-8 = Aug.
+month-short-9 = Sept.
+month-short-10 = Okt.
+month-short-11 = Nov.
+month-short-12 = Dez.
+weekday-1 = Montag
+weekday-2 = Dienstag
+weekday-3 = Mittwoch
+weekday-4 = Donnerstag
+weekday-5 = Freitag
+weekday-6 = Samstag
+weekday-7 = Sonntag
+weekday-short-1 = Mo.
+weekday-short-2 = Di.
+weekday-short-3 = Mi.
+weekday-short-4 = Do.
+weekday-short-5 = Fr.
+weekday-short-6 = Sa.
+weekday-short-7 = So.
+weekday-min-1 = Mo
+weekday-min-2 = Di
+weekday-min-3 = Mi
+weekday-min-4 = Do
+weekday-min-5 = Fr
+weekday-min-6 = Sa
+weekday-min-7 = So
+date-month-year = { $month } { $year }
+date-short = { $day }. { $month }
+date-short-year = { $day }. { $month } { $year }
+date-long = { $weekday }, { $day }. { $month } { $year }
+period-week-label = Woche { $week }, { $year } ({ $from } bis { $to })
+period-week-plain = Woche { $week }, { $year }
+
+# Import messages and the last texts of the window. The command line gets the English ones.
+import-cant-save = kann nicht in { $dir } speichern: { $error }
+import-bad-utf8 = kein gültiges UTF-8, fehlerhafte Bytes ersetzt
+import-secrets-hidden = { $n ->
+    [one] 1 Geheimnis verborgen
+   *[other] { $n } Geheimnisse verborgen
+}
+import-check-note = { $hidden }, prüfen Sie die Notiz
+import-cant-read = nicht lesbar: { $error }
+import-not-found = Datei nicht gefunden
+import-too-big = größer als 5 MB, nicht importiert
+import-folder = ist ein Ordner, nicht importiert
+import-binary = Binärdatei, nicht importiert
+help-title = syspad-Hilfe
+help-about = Über syspad
+save-first = Speichern Sie zuerst die Notiz
+filter-zip = ZIP-Datei
+filter-web = Webseite
+filter-md = Markdown-Datei

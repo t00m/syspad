@@ -199,12 +199,12 @@ impl Command {
             NewNote => app.ask_new_note(ctx),
             ChangeTimestamp => match app.session.meta.clone() {
                 Some(meta) => app.request(Action::Retime(meta), ctx),
-                None => app.status = Some("Save the note first".into()),
+                None => app.status = Some(crate::tr!("save-first")),
             },
             ExportHtml => match app.session.meta.clone() {
                 // The saved text is exported, as with Export…
                 Some(meta) => app.open_export_html(meta.path),
-                None => app.status = Some("Save the note first".into()),
+                None => app.status = Some(crate::tr!("save-first")),
             },
             CloseTab => app.request(Action::CloseTab(app.tabs[app.active].id), ctx),
             NextTab => app.step_tab(1, ctx),

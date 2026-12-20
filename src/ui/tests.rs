@@ -4485,6 +4485,58 @@ fn spanish_metadata_checks() {
 }
 
 #[test]
+fn spanish_dates() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    open_day(&mut h, "2026-12-01");
+    set_language(&mut h, crate::i18n::Lang::Es);
+    h.get_by_label_contains("12 diciembre (");
+    h.get_by_label_contains("01 mar (");
+    h.state_mut().sidebar.period = crate::query::Period::Month(2026, 12);
+    h.run();
+    h.get_by_label("diciembre de 2026");
+    for text in ["lu", "ma", "mi", "ju", "vi", "sá", "do"] {
+        h.get_by_label(text);
+    }
+    h.state_mut().sidebar.period = crate::query::Period::Day(chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap());
+    h.run();
+    h.get_by_label("martes, 1 dic 2026");
+    h.state_mut().sidebar.period = crate::query::Period::Week(2026, 49);
+    h.run();
+    h.get_by_label("Semana 49, 2026 (30 nov a 6 dic)");
+}
+
+/// Every label and button text the window shows now.
+fn shown_texts(h: &Harness<'_, SyspadApp>) -> Vec<String> {
+    use egui_kittest::kittest::NodeT;
+    [Role::Label, Role::Button, Role::ComboBox, Role::CheckBox, Role::TextInput]
+        .into_iter()
+        .flat_map(|role| h.query_all_by_role(role).collect::<Vec<_>>())
+        .filter_map(|n| n.accesskit_node().label().or(n.accesskit_node().value()).map(|s| s.to_string()))
+        .collect()
+}
+
+#[test]
+fn spanish_main_window_has_no_english() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    open_day(&mut h, "2026-12-01");
+    set_language(&mut h, crate::i18n::Lang::Es);
+    press(&mut h, Modifiers::COMMAND, Key::M);
+    let english = translated("", crate::i18n::Lang::Es);
+    let shown = shown_texts(&h);
+    assert!(shown.len() > 30, "{shown:?}");
+    let left: Vec<&String> = shown.iter().filter(|s| english.contains(s)).collect();
+    assert!(left.is_empty(), "English texts in Spanish: {left:?}");
+    // The same check finds the English texts once the window is English again.
+    set_language(&mut h, crate::i18n::Lang::En);
+    let shown = shown_texts(&h);
+    assert!(shown.iter().filter(|s| english.contains(s)).count() > 10, "{shown:?}");
+}
+
+#[test]
 fn failed_language_load_shows_in_status() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());

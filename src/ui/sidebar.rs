@@ -141,12 +141,12 @@ impl Node {
         }
     }
 
-    /// `2026`, `12 December` or `17 Thu`. English, as the rest of the interface.
+    /// `2026`, `12 December` or `17 Thu`, in the window's language.
     fn label(self) -> String {
         match self {
             Node::Year(y) => y.to_string(),
-            Node::Month(y, m) => NaiveDate::from_ymd_opt(y, m, 1).map(|d| d.format("%m %B").to_string()).unwrap_or_default(),
-            Node::Day(d) => d.format("%d %a").to_string(),
+            Node::Month(_, m) => format!("{m:02} {}", month_name(m)),
+            Node::Day(d) => format!("{:02} {}", d.day(), weekday_name(d, "weekday-short")),
         }
     }
 }
@@ -596,7 +596,7 @@ fn period_stepper(ui: &mut egui::Ui, period: &mut Period) {
         if ui.button(">").clicked() {
             *period = period.next();
         }
-        ui.add(egui::Label::new(period.label()).wrap());
+        ui.add(egui::Label::new(period_label(*period)).wrap());
     });
 }
 
@@ -612,8 +612,8 @@ fn calendar(ui: &mut egui::Ui, notes: &[NoteMeta], project: Option<&str>, period
         .collect();
     let today = Local::now().date_naive();
     egui::Grid::new("month").num_columns(7).spacing([4.0, 2.0]).show(ui, |ui| {
-        for name in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] {
-            ui.weak(name);
+        for n in 1..=7 {
+            ui.weak(text_of(&format!("weekday-min-{n}")));
         }
         ui.end_row();
         for week in month_grid(year, month) {
@@ -1067,6 +1067,58 @@ fn group_row(ui: &mut egui::Ui, node: Node, count: usize, is_open: bool, height:
         ui.painter().text(at, egui::Align2::LEFT_CENTER, text, font, visuals.text_color());
     }
     resp.clicked()
+}
+
+
+/// A text of the window's language by its id, for ids built at run time.
+fn text_of(id: &str) -> String {
+    crate::i18n::with(|loader| loader.get(id))
+}
+
+/// The name of a month, 1 to 12.
+fn month_name(m: u32) -> String {
+    text_of(&format!("month-{m}"))
+}
+
+/// The name of the weekday of a date: `kind` is `weekday` (Tuesday), `weekday-short` (Tue) or `weekday-min` (Tu).
+fn weekday_name(d: NaiveDate, kind: &str) -> String {
+    text_of(&format!("{kind}-{}", d.weekday().number_from_monday()))
+}
+
+/// `Dec 1`, or `Dec 1, 2026` with the year.
+fn short_date(d: NaiveDate, year: bool) -> String {
+    let month = text_of(&format!("month-short-{}", d.month()));
+    if year {
+        crate::tr!("date-short-year", month = month, day = d.day(), year = d.year())
+    } else {
+        crate::tr!("date-short", month = month, day = d.day())
+    }
+}
+
+/// What a period shows above the list, in the window's language. `Period::label` stays English.
+pub(super) fn period_label(period: Period) -> String {
+    match period {
+        Period::All => crate::tr!("sidebar-all"),
+        Period::Recent(_) => crate::tr!("period-recent"),
+        Period::Year(y) => y.to_string(),
+        Period::Month(y, m) => crate::tr!("date-month-year", month = month_name(m), year = y),
+        Period::Week(y, w) => match period.week_start() {
+            Some(mon) => {
+                let sun = mon + chrono::Duration::days(6);
+                // Show years only when the week spans two of them.
+                let both = mon.year() != sun.year();
+                crate::tr!("period-week-label", week = w, year = y, from = short_date(mon, both), to = short_date(sun, both))
+            }
+            None => crate::tr!("period-week-plain", week = w, year = y),
+        },
+        Period::Day(d) => crate::tr!(
+            "date-long",
+            weekday = weekday_name(d, "weekday"),
+            month = text_of(&format!("month-short-{}", d.month())),
+            day = d.day(),
+            year = d.year()
+        ),
+    }
 }
 
 #[cfg(test)]

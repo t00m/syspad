@@ -799,3 +799,76 @@ palette-quick-title = Quick open
 palette-link-title = Link to note
 palette-note-hint = Type a few letters of a title or project
 palette-no-note = No matching note
+
+# Month and day names, period labels.
+month-1 = January
+month-2 = February
+month-3 = March
+month-4 = April
+month-5 = May
+month-6 = June
+month-7 = July
+month-8 = August
+month-9 = September
+month-10 = October
+month-11 = November
+month-12 = December
+month-short-1 = Jan
+month-short-2 = Feb
+month-short-3 = Mar
+month-short-4 = Apr
+month-short-5 = May
+month-short-6 = Jun
+month-short-7 = Jul
+month-short-8 = Aug
+month-short-9 = Sep
+month-short-10 = Oct
+month-short-11 = Nov
+month-short-12 = Dec
+weekday-1 = Monday
+weekday-2 = Tuesday
+weekday-3 = Wednesday
+weekday-4 = Thursday
+weekday-5 = Friday
+weekday-6 = Saturday
+weekday-7 = Sunday
+weekday-short-1 = Mon
+weekday-short-2 = Tue
+weekday-short-3 = Wed
+weekday-short-4 = Thu
+weekday-short-5 = Fri
+weekday-short-6 = Sat
+weekday-short-7 = Sun
+weekday-min-1 = Mo
+weekday-min-2 = Tu
+weekday-min-3 = We
+weekday-min-4 = Th
+weekday-min-5 = Fr
+weekday-min-6 = Sa
+weekday-min-7 = Su
+date-month-year = { $month } { $year }
+date-short = { $month } { $day }
+date-short-year = { $month } { $day }, { $year }
+date-long = { $weekday }, { $month } { $day }, { $year }
+period-week-label = Week { $week }, { $year } ({ $from } to { $to })
+period-week-plain = Week { $week }, { $year }
+
+# Import messages and the last texts of the window. The command line gets the English ones.
+import-cant-save = can't save to { $dir }: { $error }
+import-bad-utf8 = not valid UTF-8, bad bytes replaced
+import-secrets-hidden = { $n ->
+    [one] 1 secret hidden
+   *[other] { $n } secrets hidden
+}
+import-check-note = { $hidden }, check the note
+import-cant-read = can't read: { $error }
+import-not-found = file not found
+import-too-big = larger than 5 MB, not imported
+import-folder = is a folder, not imported
+import-binary = binary file, not imported
+help-title = syspad help
+help-about = About syspad
+save-first = Save the note first
+filter-zip = Zip file
+filter-web = Web page
+filter-md = Markdown file

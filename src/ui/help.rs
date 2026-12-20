@@ -21,7 +21,7 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     }
     let mut open = true;
     let mut about = false;
-    let window = egui::Window::new("syspad help").open(&mut open).default_size([780.0, 560.0]).collapsible(false).resizable(true);
+    let window = egui::Window::new(crate::tr!("help-title")).id(egui::Id::unique("help-window")).open(&mut open).default_size([780.0, 560.0]).collapsible(false).resizable(true);
     window.show(ctx, |ui| {
         egui::Panel::left("help-sections").resizable(true).default_size(180.0).show(ui, |ui| {
             egui::ScrollArea::vertical().id_salt("help-sections").show(ui, |ui| {
@@ -31,7 +31,7 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
                     }
                 }
                 ui.separator();
-                about = ui.add(egui::Button::new("About syspad").frame(false)).clicked();
+                about = ui.add(egui::Button::new(crate::tr!("help-about")).frame(false)).clicked();
             });
         });
         egui::CentralPanel::default().show(ui, |ui| {
