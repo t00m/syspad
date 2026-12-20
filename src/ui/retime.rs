@@ -9,8 +9,6 @@ use super::SyspadApp;
 use crate::naming::{parse_typed, TYPED_FORMAT};
 use crate::store::{sort_notes, NoteMeta};
 
-pub(super) const BAD_FORM: &str = "Use the form YYYY-MM-DD HH:MM:SS";
-
 pub(super) struct RetimeDialog {
     pub(super) meta: NoteMeta,
     pub(super) input: String,
@@ -42,33 +40,33 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     let (mut change, mut cancel) = (false, false);
     let modal = egui::Modal::new(egui::Id::unique("retime")).show(ctx, |ui| {
         ui.set_width(420.0);
-        ui.heading("Change timestamp");
+        ui.heading(crate::tr!("retime-title"));
         ui.label(file_name(&d.meta.path));
         ui.horizontal(|ui| {
-            let label = ui.label("Timestamp:");
+            let label = ui.label(crate::tr!("retime-label"));
             let resp = ui.add(egui::TextEdit::singleline(&mut d.input).desired_width(f32::INFINITY)).labelled_by(label.id);
             if std::mem::take(&mut d.focus) {
                 resp.request_focus();
             }
             change = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         });
-        ui.label(egui::RichText::new("YYYY-MM-DD HH:MM:SS. The file is renamed; its text stays as it is.").weak());
+        ui.label(egui::RichText::new(crate::tr!("retime-help")).weak());
         if let Some(e) = &d.error {
             ui.colored_label(ui.visuals().error_fg_color, e);
         }
         ui.horizontal(|ui| {
-            change |= ui.button("Change").clicked();
-            cancel = ui.button("Cancel").clicked();
+            change |= ui.button(crate::tr!("retime-change")).clicked();
+            cancel = ui.button(crate::tr!("cancel")).clicked();
         });
     });
     cancel |= modal.should_close();
     if change {
         let (meta, input) = (d.meta.clone(), d.input.clone());
         let result = match parse_typed(&input) {
-            None => Err(BAD_FORM.to_string()),
+            None => Err(crate::tr!("retime-bad-form")),
             Some(ts) => app.store.retime(&meta, ts).map_err(|e| match e.kind() {
                 io::ErrorKind::AlreadyExists => e.to_string(),
-                _ => format!("Can't change the timestamp of {}: {e}", file_name(&meta.path)),
+                _ => crate::tr!("retime-cant", name = file_name(&meta.path).to_string(), error = e.to_string()),
             }),
         };
         match result {
@@ -106,9 +104,9 @@ impl SyspadApp {
         self.notes.push(new.clone());
         sort_notes(&mut self.notes);
         self.lists_changed();
-        self.status = Some(format!("Renamed {} to {}", file_name(old), file_name(&new.path)));
+        self.status = Some(crate::tr!("retime-renamed", old = file_name(old).to_string(), new = file_name(&new.path).to_string()));
         if let Err(e) = self.bookmarks.rename(old, &new.path) {
-            self.status = Some(format!("Changed the timestamp, but couldn't update bookmarks: {e}"));
+            self.status = Some(crate::tr!("retime-no-bookmarks", error = e.to_string()));
         }
         self.commit_saved(Some(old), &new.path);
         if let Some(done) = self.relink(old, &new.path) {

@@ -4361,6 +4361,54 @@ fn spanish_repositories_window() {
 }
 
 #[test]
+fn spanish_trash_dialog() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    open_day(&mut h, "2026-12-01");
+    set_language(&mut h, crate::i18n::Lang::Es);
+    click_nth(&mut h, "•••", 1);
+    h.get_by_label("Mover a la papelera").click();
+    h.run();
+    h.get_by_label_contains("a la papelera? Puedes recuperarla");
+    h.get_by_label("Cancelar");
+}
+
+#[test]
+fn spanish_retime_dialog() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    open_day(&mut h, "2026-12-01");
+    set_language(&mut h, crate::i18n::Lang::Es);
+    click_nth(&mut h, "•••", 1);
+    h.get_by_label("Cambiar marca de tiempo…").click();
+    h.run();
+    for text in ["Marca de tiempo:", "Cambiar", "Cancelar"] {
+        h.get_by_label(text);
+    }
+    h.get_by_label_contains("El archivo cambia de nombre");
+}
+
+#[test]
+fn spanish_about_and_templates() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = check_and_note(tmp.path());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    h.state_mut().show_about = true;
+    h.run();
+    for text in ["Sitio web", "Autor", "Licencia", "Cerrar"] {
+        h.get_by_label(text);
+    }
+    h.state_mut().show_about = false;
+    h.run();
+    h.get_by_label("➕").click();
+    h.run();
+    h.get_by_label("Elegir una plantilla");
+    h.get_by_label("Estilo libre");
+}
+
+#[test]
 fn failed_language_load_shows_in_status() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());

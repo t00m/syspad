@@ -730,16 +730,16 @@ impl SyspadApp {
             // The active tab shows the new links at once; other tabs load them when shown.
             self.reload_active();
         }
-        let notes = |n: usize| if n == 1 { "1 note".to_string() } else { format!("{n} notes") };
+        let notes = |n: usize| crate::tr!("notes-count", n = n);
         let mut parts = Vec::new();
         if !changed.is_empty() {
-            parts.push(format!("updated links in {}", notes(changed.len())));
+            parts.push(crate::tr!("links-updated", notes = notes(changed.len())));
         }
         if skipped > 0 {
-            parts.push(format!("links in {} with unsaved text not updated", notes(skipped)));
+            parts.push(crate::tr!("links-skipped", notes = notes(skipped)));
         }
         if let Some(e) = failed {
-            parts.push(format!("can't update links in {e}"));
+            parts.push(crate::tr!("links-failed", error = e));
         }
         (!parts.is_empty()).then(|| parts.join("; "))
     }

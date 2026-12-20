@@ -44,15 +44,15 @@ impl FileTypes {
 
 /// Opens the system file picker in a thread, so the window stays alive.
 pub(super) fn pick_files(ctx: &egui::Context) -> Picked {
-    pick(ctx, "Import files")
+    pick(ctx, crate::tr!("import-pick"))
 }
 
 /// The file picker of "+ Add attachment".
 pub(super) fn pick_attachments(ctx: &egui::Context) -> Picked {
-    pick(ctx, "Add attachments")
+    pick(ctx, crate::tr!("attach-pick"))
 }
 
-fn pick(ctx: &egui::Context, title: &'static str) -> Picked {
+fn pick(ctx: &egui::Context, title: String) -> Picked {
     let (tx, rx) = channel();
     let ctx = ctx.clone();
     std::thread::spawn(move || {
@@ -177,13 +177,13 @@ pub(super) fn show_file_types(app: &mut SyspadApp, ctx: &egui::Context) {
     let mut close = false;
     let modal = egui::Modal::new(egui::Id::unique("file types")).show(ctx, |ui| {
         ui.set_width(420.0);
-        ui.heading("File types");
+        ui.heading(crate::tr!("file-types-title"));
         ui.add_space(6.0);
         ui.label(line);
         ui.add_space(6.0);
         ui.separator();
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            close = ui.button("OK").clicked();
+            close = ui.button(crate::tr!("ok")).clicked();
         });
     });
     if close || modal.should_close() {
@@ -199,7 +199,7 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     let mut close = false;
     let modal = egui::Modal::new(egui::Id::unique("import")).show(ctx, |ui| {
         ui.set_width(520.0);
-        ui.heading("Import");
+        ui.heading(crate::tr!("import-title"));
         ui.add_space(6.0);
         egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
             for line in &app.import_reports {
@@ -209,7 +209,7 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         ui.add_space(6.0);
         ui.separator();
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            close = ui.button("OK").clicked();
+            close = ui.button(crate::tr!("ok")).clicked();
         });
     });
     if close || modal.should_close() {

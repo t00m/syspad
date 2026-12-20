@@ -43,7 +43,7 @@ impl SyspadApp {
     pub(super) fn reload_templates(&mut self) {
         match templates::list(self.store.dir()) {
             Ok(names) => self.templates = names,
-            Err(e) => self.status = Some(format!("Can't read the templates: {e}")),
+            Err(e) => self.status = Some(crate::tr!("templates-cant-read", error = e.to_string())),
         }
     }
 
@@ -62,7 +62,7 @@ impl SyspadApp {
                 let paths = templates::DEFAULTS.iter().map(|(name, _)| self.rel(&templates::path(self.store.dir(), name))).collect();
                 self.commit_paths(paths, crate::git::templates_message());
             }
-            Err(e) => self.status = Some(format!("Can't add the default templates: {e}")),
+            Err(e) => self.status = Some(crate::tr!("templates-cant-add", error = e.to_string())),
         }
     }
 
@@ -96,7 +96,7 @@ impl SyspadApp {
                 self.new_note();
                 self.session.start_from(templates::fill(&text, &templates::Vars::here(super::now())));
             }
-            Err(e) => self.status = Some(format!("Can't open template {name}: {e}")),
+            Err(e) => self.status = Some(crate::tr!("templates-cant-open", name = name.to_string(), error = e.to_string())),
         }
     }
 
@@ -110,7 +110,7 @@ impl SyspadApp {
                     dialog.old = Some((name, text));
                 }
                 Err(e) => {
-                    self.status = Some(format!("Can't open template {name}: {e}"));
+                    self.status = Some(crate::tr!("templates-cant-open", name = name.to_string(), error = e.to_string()));
                     return;
                 }
             }
@@ -121,7 +121,7 @@ impl SyspadApp {
     /// Closing the window must not drop a template that is being edited.
     pub(super) fn template_blocks_close(&mut self) -> bool {
         let Some(d) = self.template.as_mut().filter(|d| d.is_changed()) else { return false };
-        d.error = Some("Save or cancel this template before you close syspad".into());
+        d.error = Some(crate::tr!("templates-save-first"));
         true
     }
 }
@@ -129,23 +129,23 @@ impl SyspadApp {
 /// List of templates. A click starts a new note.
 pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
-    if ui.button("New template").clicked() {
+    if ui.button(crate::tr!("templates-new")).clicked() {
         app.edit_template(None);
     }
     ui.separator();
     if app.templates.is_empty() {
-        ui.add(egui::Label::new(egui::RichText::new("No templates. A template is the text a new note starts with.").weak()).wrap());
+        ui.add(egui::Label::new(egui::RichText::new(crate::tr!("templates-none")).weak()).wrap());
         return;
     }
-    ui.add(egui::Label::new(egui::RichText::new("Click a template to start a new note.").weak()).wrap());
+    ui.add(egui::Label::new(egui::RichText::new(crate::tr!("templates-click")).weak()).wrap());
     let (mut start, mut edit, mut delete) = (None, None, None);
     egui::ScrollArea::vertical().id_salt("template-list").show(ui, |ui| {
         for name in &app.templates {
             ui.horizontal(|ui| {
-                if sidebar::icon(ui, "✏").on_hover_text("Edit template").clicked() {
+                if sidebar::icon(ui, "✏").on_hover_text(crate::tr!("templates-edit")).clicked() {
                     edit = Some(name.clone());
                 }
-                if sidebar::icon(ui, "🗑").on_hover_text("Move template to trash").clicked() {
+                if sidebar::icon(ui, "🗑").on_hover_text(crate::tr!("templates-trash-hover")).clicked() {
                     delete = Some(name.clone());
                 }
                 if ui.add(egui::Button::selectable(false, name).truncate()).clicked() {
@@ -172,9 +172,9 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     let (mut save, mut cancel) = (false, false);
     egui::Modal::new(egui::Id::unique("template")).show(ctx, |ui| {
         ui.set_width(560.0);
-        ui.heading(if d.old.is_some() { "Edit template" } else { "New template" });
+        ui.heading(if d.old.is_some() { crate::tr!("templates-edit") } else { crate::tr!("templates-new") });
         ui.horizontal(|ui| {
-            let label = ui.label("Name:");
+            let label = ui.label(crate::tr!("templates-name"));
             let resp = ui.add(egui::TextEdit::singleline(&mut d.name).desired_width(f32::INFINITY)).labelled_by(label.id);
             if std::mem::take(&mut d.focus) {
                 resp.request_focus();
@@ -186,20 +186,20 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
                 .code_editor()
                 .desired_rows(16)
                 .desired_width(f32::INFINITY)
-                .hint_text("Text a new note starts with");
+                .hint_text(crate::tr!("templates-hint"));
             ui.add(edit);
         });
         let names: Vec<_> = templates::PLACEHOLDERS.iter().map(|(n, _)| *n).collect();
         let help: Vec<_> = templates::PLACEHOLDERS.iter().map(|(n, what)| format!("{n}: {what}")).collect();
-        ui.label(egui::RichText::new(format!("A new note fills in {}", names.join(" "))).weak()).on_hover_text(help.join("\n"));
+        ui.label(egui::RichText::new(crate::tr!("templates-fills", names = names.join(" "))).weak()).on_hover_text(help.join("\n"));
         if let Some(e) = &d.error {
             ui.colored_label(ui.visuals().error_fg_color, e);
         }
         ui.separator();
         // Only the buttons close this dialog, so a stray Esc or click never loses text.
         ui.horizontal(|ui| {
-            save = ui.button("Save template").clicked() || ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S));
-            cancel = ui.button("Cancel").clicked();
+            save = ui.button(crate::tr!("templates-save")).clicked() || ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S));
+            cancel = ui.button(crate::tr!("cancel")).clicked();
         });
     });
     if save {
@@ -207,7 +207,7 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         match templates::save(app.store.dir(), old, &d.name, &d.text) {
             Ok(name) => {
                 let old = d.old.as_ref().map(|(n, _)| n.clone());
-                app.status = Some(format!("Saved template {name}"));
+                app.status = Some(crate::tr!("templates-saved", name = name.clone()));
                 app.commit_template(old.as_deref(), &name);
                 app.template = None;
                 app.reload_templates();
@@ -238,8 +238,9 @@ fn show_new_note(app: &mut SyspadApp, ctx: &egui::Context) {
     });
     egui::Modal::new(egui::Id::unique("new-note")).show(ctx, |ui| {
         ui.set_width(320.0);
-        ui.heading("Choose a template");
-        let names = std::iter::once("Free style").chain(app.templates.iter().map(String::as_str));
+        ui.heading(crate::tr!("templates-choose"));
+        let free = crate::tr!("templates-free");
+        let names = std::iter::once(free.as_str()).chain(app.templates.iter().map(String::as_str));
         egui::ScrollArea::vertical().id_salt("new-note-list").max_height(360.0).show(ui, |ui| {
             for (i, name) in names.enumerate() {
                 let resp = ui.add(egui::Button::selectable(i == d.selected, name).min_size(egui::vec2(ui.available_width(), 0.0)));
@@ -252,7 +253,7 @@ fn show_new_note(app: &mut SyspadApp, ctx: &egui::Context) {
             }
         });
         ui.separator();
-        cancel |= ui.button("Cancel").clicked();
+        cancel |= ui.button(crate::tr!("cancel")).clicked();
     });
     if let Some(i) = pick {
         app.new_dialog = None;
@@ -270,19 +271,19 @@ fn show_delete(app: &mut SyspadApp, ctx: &egui::Context) {
     let Some(name) = app.template_delete.clone() else { return };
     let (mut yes, mut no) = (false, false);
     egui::Modal::new(egui::Id::unique("template-delete")).show(ctx, |ui| {
-        ui.label(format!("Move template {name} to the trash? You can restore it from .trash in the notes folder."));
+        ui.label(crate::tr!("templates-trash-ask", name = name.clone()));
         ui.horizontal(|ui| {
-            yes = ui.button("Move to trash").clicked();
-            no = ui.button("Cancel").clicked();
+            yes = ui.button(crate::tr!("note-trash")).clicked();
+            no = ui.button(crate::tr!("cancel")).clicked();
         });
     });
     if yes {
         app.status = Some(match app.store.trash(&templates::path(app.store.dir(), &name)) {
             Ok(_) => {
                 app.commit_template_deleted(&name);
-                format!("Moved template {name} to the trash")
+                crate::tr!("templates-trashed", name = name.clone())
             }
-            Err(e) => format!("Can't move template {name} to the trash: {e}"),
+            Err(e) => crate::tr!("templates-cant-trash", name = name.clone(), error = e.to_string()),
         });
         app.reload_templates();
     }
