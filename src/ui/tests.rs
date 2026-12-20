@@ -3302,6 +3302,22 @@ fn sync_window(h: &mut Harness<'_, SyspadApp>) {
     h.run();
 }
 
+#[test]
+fn spanish_sync_window() {
+    let r = repo();
+    with_upstream(&r);
+    r.git().run(&["remote", "set-url", "origin", "git@example.org:me/notes.git"]).unwrap();
+    let mut h = git_harness(&r);
+    set_language(&mut h, crate::i18n::Lang::Es);
+    let ctx = h.ctx.clone();
+    h.state_mut().open_sync_window(&ctx);
+    settle(&mut h, |a| a.sync.window.check.is_some());
+    h.run();
+    for text in ["Sincronizar con git", "Servidor: git@example.org:me/notes.git, rama main", "La sincronización está desactivada", "Activar sincronización", "Cerrar"] {
+        h.get_by_label(text);
+    }
+}
+
 fn close_sync_window(h: &mut Harness<'_, SyspadApp>) {
     h.get_by_label("Close").click();
     h.run();
@@ -3474,8 +3490,8 @@ fn failed_connect_gives_a_hint() {
 #[test]
 fn login_errors_get_the_login_hint() {
     let hint = super::sync::hint;
-    assert_eq!(hint("git@github.com: Permission denied (publickey)."), Some(super::sync::LOGIN));
-    assert_eq!(hint("fatal: could not read Username for 'https://github.com': terminal prompts disabled"), Some(super::sync::LOGIN));
+    assert_eq!(hint("git@github.com: Permission denied (publickey).").as_deref(), Some(super::sync::LOGIN));
+    assert_eq!(hint("fatal: could not read Username for 'https://github.com': terminal prompts disabled").as_deref(), Some(super::sync::LOGIN));
     assert_eq!(hint("git pull timed out"), None);
 }
 

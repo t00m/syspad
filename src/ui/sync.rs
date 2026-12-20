@@ -9,6 +9,7 @@ use super::SyspadApp;
 use crate::git::{Check, Event, Git, GitError, Request, Worker};
 
 /// Warning of the sync window about where notes go.
+#[cfg(test)]
 pub(super) const PRIVATE: &str = "Notes are pushed to this server. Use a private repository: notes can hold passwords and host names.";
 
 /// The sync window: what the last check found and what the user typed.
@@ -273,7 +274,7 @@ impl SyspadApp {
         self.sync.checked = true;
         self.sync.error = None;
         self.sync.next_sync = 0.0;
-        self.status = Some("Sync with git is on".into());
+        self.status = Some(crate::tr!("sync-on"));
     }
 
     fn turn_off(&mut self) {
@@ -282,7 +283,7 @@ impl SyspadApp {
         let window = std::mem::take(&mut self.sync.window);
         let worker = self.sync.worker.take();
         self.sync = SyncState { checked: true, worker, window, ..Default::default() };
-        self.status = Some("Sync with git is off".into());
+        self.status = Some(crate::tr!("sync-off"));
     }
 
     /// Checks git once when syspad starts, or the notes folder changes, with sync on.
@@ -363,8 +364,8 @@ impl SyspadApp {
                 w.check = Some(result);
             }
             Event::Connected(result) => self.connected(result),
-            Event::SetUp(Err(e)) => self.status = Some(e.to_string()),
-            Event::Committed { file, result: Err(e) } => self.status = Some(format!("Not committed {file}: {e}")),
+            Event::SetUp(Err(e)) => self.status = Some(git_error(&e)),
+            Event::Committed { file, result: Err(e) } => self.status = Some(crate::tr!("sync-not-committed", file = file.clone(), error = git_error(&e))),
             Event::Committed { .. } | Event::SetUp(Ok(())) => {}
             Event::Syncing => {
                 self.sync.running = true;
@@ -380,7 +381,7 @@ impl SyspadApp {
                     .conflicts
                     .iter()
                     .filter(|(_, copy)| !copy.is_empty())
-                    .map(|(file, copy)| format!("Sync conflict: your version of {file} saved as {copy}"))
+                    .map(|(file, copy)| crate::tr!("sync-conflict-kept", file = file.clone(), copy = copy.clone()))
                     .collect();
                 if !kept.is_empty() {
                     self.status = Some(kept.join(". "));
@@ -390,7 +391,7 @@ impl SyspadApp {
             Event::Problem(report) => {
                 // The status bar names the problem by its title.
                 if self.sync.error.is_some() {
-                    self.sync.error = Some(report.title.clone());
+                    self.sync.error = Some(shown_report(&report).title);
                 }
                 self.log_problem(&report);
                 self.sync.report = Some(*report);
@@ -399,12 +400,12 @@ impl SyspadApp {
                 // The fix worked: the timer syncs at once.
                 self.sync.report = None;
                 self.sync.next_sync = 0.0;
-                self.status = Some("Fix done: syncing".into());
+                self.status = Some(crate::tr!("sync-fix-done"));
             }
-            Event::Fixed(Err(e)) => self.status = Some(format!("Fix failed: {e}")),
+            Event::Fixed(Err(e)) => self.status = Some(crate::tr!("sync-fix-failed", error = git_error(&e))),
             Event::NotSynced(e) => {
                 self.sync.running = false;
-                self.sync.error = Some(e.to_string());
+                self.sync.error = Some(git_error(&e));
                 self.after_pull(&[]);
                 self.first_pull_done();
             }
@@ -416,7 +417,7 @@ impl SyspadApp {
         let Some(path) = self.folders.as_ref().and_then(crate::folder::FolderConfig::log_file) else { return };
         let text = crate::problem::details(report, env!("CARGO_PKG_VERSION"), std::env::consts::OS);
         if let Err(e) = crate::problem::append_log(&path, &text) {
-            self.status = Some(format!("Can't write {}: {e}", path.display()));
+            self.status = Some(crate::tr!("cant-write", path = path.display().to_string(), error = e.to_string()));
         }
     }
 
@@ -436,8 +437,8 @@ impl SyspadApp {
         if let Err(e) = result {
             self.sync.worker = None;
             self.sync.running = false;
-            self.sync.error = Some(e.to_string());
-            self.status = Some(e.to_string());
+            self.sync.error = Some(git_error(&e));
+            self.status = Some(git_error(&e));
         }
     }
 
@@ -446,7 +447,7 @@ impl SyspadApp {
         w.connecting = false;
         let skipped = std::mem::take(&mut w.skipped);
         if let Err(e) = result {
-            w.failed = Some(e.to_string());
+            w.failed = Some(git_error(&e));
             return;
         }
         self.rescan();
@@ -475,26 +476,28 @@ enum Act {
 }
 
 /// A hint for an error of git with the server, when one helps.
-pub(super) fn hint(error: &str) -> Option<&'static str> {
+pub(super) fn hint(error: &str) -> Option<String> {
     let e = error.to_lowercase();
     if ["permission denied", "could not read username", "authentication failed", "host key verification failed", "terminal prompts disabled"]
         .iter()
         .any(|s| e.contains(s))
     {
-        Some(LOGIN)
+        Some(crate::tr!("sync-login"))
     } else if ["not found", "does not appear to be a git repository", "does not exist", "could not resolve host"].iter().any(|s| e.contains(s)) {
-        Some("Check the address, that the repository exists and that your account can reach it.")
+        Some(crate::tr!("sync-hint-address"))
     } else {
         None
     }
 }
 
 /// How git logs in without syspad asking for a password.
+#[cfg(test)]
 pub(super) const LOGIN: &str = "syspad can't type a password for git. Use an SSH key with an address like git@github.com:you/notes.git, \
 or a git credential helper for https addresses. With SSH, connect once in a terminal (ssh -T git@github.com) to accept the \
 server's key. In a terminal, git ls-remote ADDRESS must work without questions.";
 
 /// What to do when the notes folder is inside another repository.
+#[cfg(test)]
 pub(super) const INSIDE_REPO: &str = "Its commits would go to that repository. Choose another notes folder in ☰ > Notes folder…, \
 or keep your notes in a folder that is not inside a git repository and connect it here.";
 
@@ -525,17 +528,13 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     let mut act = None;
     let modal = egui::Modal::new(egui::Id::unique("sync-window")).show(ctx, |ui| {
         ui.set_max_width(560.0);
-        ui.heading("Sync with git");
-        ui.label(format!(
-            "syspad commits each saved note with git and syncs the notes folder with a repository on a server: \
-             when syspad starts, every {} minutes and when you click Sync now.",
-            app.settings.git_sync_interval
-        ));
-        ui.label(format!("Notes folder: {}", app.store.dir().display()));
+        ui.heading(crate::tr!("sync-title"));
+        ui.label(crate::tr!("sync-intro", minutes = app.settings.git_sync_interval));
+        ui.label(crate::tr!("sync-notes-folder", path = app.store.dir().display().to_string()));
         ui.separator();
         act = steps(app, ui);
         ui.separator();
-        if ui.add_enabled(!app.sync.window.connecting, egui::Button::new("Close")).clicked() {
+        if ui.add_enabled(!app.sync.window.connecting, egui::Button::new(crate::tr!("close"))).clicked() {
             act = Some(Act::Close);
         }
     });
@@ -564,12 +563,12 @@ fn fix_text(fix: &crate::problem::Fix, name: &str, email: &str) -> (String, Stri
     match fix {
         Fix::Quit(busy) => (
             format!("git {busy} --quit"),
-            format!("Ends the unfinished {busy}. Your files, your commits and any autostash stay as they are. syspad then syncs."),
+            crate::tr!("sync-quit-text", busy = busy.to_string()),
         ),
-        Fix::RemoveLock(file) => (format!("Delete {file}"), "Removes the lock file. Do it only when no other git program uses the notes folder.".into()),
+        Fix::RemoveLock(file) => (crate::tr!("sync-delete-file", file = file.clone()), crate::tr!("sync-lock-text")),
         Fix::SetIdentity => (
             format!("git config user.name \"{}\" and git config user.email {}", name.trim(), email.trim()),
-            "Sets the name and email of your commits for this notes folder only.".into(),
+            crate::tr!("sync-identity-text"),
         ),
     }
 }
@@ -583,23 +582,23 @@ fn show_fix(app: &mut SyspadApp, ctx: &egui::Context) {
         ui.set_max_width(480.0);
         let w = &mut app.sync.window;
         if identity {
-            ui.heading("Set name and email");
+            ui.heading(crate::tr!("sync-set-identity"));
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut w.name).hint_text("Name"));
-                ui.add(egui::TextEdit::singleline(&mut w.email).hint_text("Email"));
+                ui.add(egui::TextEdit::singleline(&mut w.name).hint_text(crate::tr!("sync-name")));
+                ui.add(egui::TextEdit::singleline(&mut w.email).hint_text(crate::tr!("sync-email")));
             });
         } else {
-            ui.heading("Run this fix?");
+            ui.heading(crate::tr!("sync-run-fix-ask"));
         }
         let (command, changes) = fix_text(&fix, &w.name, &w.email);
         ui.monospace(command);
         ui.label(changes);
         let ready = !identity || (!w.name.trim().is_empty() && w.email.contains('@'));
         ui.horizontal(|ui| {
-            if ui.add_enabled(ready, egui::Button::new("Run fix")).clicked() {
+            if ui.add_enabled(ready, egui::Button::new(crate::tr!("sync-run-fix"))).clicked() {
                 run = Some(true);
             }
-            if ui.button("Cancel").clicked() {
+            if ui.button(crate::tr!("cancel")).clicked() {
                 run = Some(false);
             }
         });
@@ -621,61 +620,61 @@ fn steps(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<Act> {
     let Some(check) = app.sync.window.check.clone() else {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label("Checking git and the notes folder…");
+            ui.label(crate::tr!("sync-checking"));
         });
         return None;
     };
     let check = match check {
         Ok(check) => check,
         Err(GitError::Missing) => {
-            line(ui, false, "git is not installed");
-            ui.label("syspad syncs with the git program of this computer. Install git, then check again:");
+            line(ui, false, &crate::tr!("sync-no-git"));
+            ui.label(crate::tr!("sync-install-git"));
             ui.hyperlink("https://git-scm.com/downloads");
-            return ui.button("Check again").clicked().then_some(Act::Check);
+            return ui.button(crate::tr!("sync-check-again")).clicked().then_some(Act::Check);
         }
         Err(e @ GitError::InsideRepo { .. }) => {
-            line(ui, false, &e.to_string());
-            ui.label(INSIDE_REPO);
-            return ui.button("Check again").clicked().then_some(Act::Check);
+            line(ui, false, &git_error(&e));
+            ui.label(crate::tr!("sync-inside-repo"));
+            return ui.button(crate::tr!("sync-check-again")).clicked().then_some(Act::Check);
         }
         Err(e) => {
-            line(ui, false, &e.to_string());
+            line(ui, false, &git_error(&e));
             let act = app.sync.report.as_ref().and_then(|r| report_view(ui, r, app.sync.running, app.settings.git_timeout.into()));
-            return ui.button("Check again").clicked().then_some(Act::Check).or(act);
+            return ui.button(crate::tr!("sync-check-again")).clicked().then_some(Act::Check).or(act);
         }
     };
     line(ui, true, &check.version);
     let Some(up) = check.repo.as_ref().and_then(|r| r.upstream.clone()) else {
         return connect_form(app, ui, &check);
     };
-    line(ui, true, &format!("Server: {}, branch {}", up.url, up.branch));
+    line(ui, true, &crate::tr!("sync-server", url = up.url.clone(), branch = up.branch.clone()));
     let mut act = None;
     if !app.settings.git_sync {
-        line(ui, false, "Sync is off");
-        ui.label(PRIVATE);
-        if ui.button("Turn on sync").clicked() {
+        line(ui, false, &crate::tr!("sync-is-off"));
+        ui.label(crate::tr!("sync-private"));
+        if ui.button(crate::tr!("sync-turn-on")).clicked() {
             act = Some(Act::On);
         }
         return act;
     }
-    line(ui, true, "Sync is on");
+    line(ui, true, &crate::tr!("sync-is-on"));
     if app.sync.running {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label("Syncing…");
+            ui.label(crate::tr!("sync-syncing"));
         });
     } else if let Some(report) = &app.sync.report {
         act = report_view(ui, report, app.sync.running, app.settings.git_timeout.into());
     } else if let Some(e) = app.sync.error.clone() {
-        error(ui, &format!("Not synced: {e}"));
+        error(ui, &crate::tr!("sync-not-synced", error = e));
     } else if let Some(at) = app.sync.last {
-        ui.label(format!("Last sync {}", at.format("%H:%M")));
+        ui.label(crate::tr!("sync-last", at = at.format("%H:%M").to_string()));
     }
     ui.horizontal(|ui| {
-        if ui.add_enabled(app.sync_on() && !app.sync.running, egui::Button::new("Sync now")).clicked() {
+        if ui.add_enabled(app.sync_on() && !app.sync.running, egui::Button::new(crate::tr!("sync-now"))).clicked() {
             act = Some(Act::SyncNow);
         }
-        if ui.button("Turn off sync").on_hover_text("Stop committing and syncing; the repository stays as it is").clicked() {
+        if ui.button(crate::tr!("sync-turn-off")).on_hover_text(crate::tr!("sync-turn-off-hover")).clicked() {
             act = Some(Act::Off);
         }
     });
@@ -686,13 +685,14 @@ fn steps(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<Act> {
 fn report_view(ui: &mut egui::Ui, report: &crate::problem::Report, running: bool, timeout: u64) -> Option<Act> {
     use crate::problem::{Fix, hide_credentials};
     let mut act = None;
-    ui.colored_label(ui.visuals().error_fg_color, &report.title);
-    ui.label(format!("Why: {}", report.why));
-    ui.label("How to fix:");
-    for (i, step) in report.steps.iter().enumerate() {
+    let shown = shown_report(report);
+    ui.colored_label(ui.visuals().error_fg_color, &shown.title);
+    ui.label(crate::tr!("sync-why", why = shown.why.clone()));
+    ui.label(crate::tr!("sync-how"));
+    for (i, step) in shown.steps.iter().enumerate() {
         ui.label(format!("{}. {step}", i + 1));
     }
-    egui::CollapsingHeader::new("Git output").default_open(false).show(ui, |ui| {
+    egui::CollapsingHeader::new(crate::tr!("sync-git-output")).default_open(false).show(ui, |ui| {
         egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
             if let Some(check) = &report.state.check {
                 ui.monospace(check);
@@ -704,23 +704,23 @@ fn report_view(ui: &mut egui::Ui, report: &crate::problem::Report, running: bool
         });
     });
     ui.horizontal(|ui| {
-        if ui.button("Copy details").on_hover_text("Copy this report, without passwords, to ask for help").clicked() {
+        if ui.button(crate::tr!("sync-copy-details")).on_hover_text(crate::tr!("sync-copy-details-hover")).clicked() {
             ui.ctx().copy_text(crate::problem::details(report, env!("CARGO_PKG_VERSION"), std::env::consts::OS));
         }
-        if ui.button("Retry sync").clicked() {
+        if ui.button(crate::tr!("sync-retry")).clicked() {
             act = Some(Act::Retry);
         }
         for fix in &report.fixes {
             let label = match fix {
-                Fix::Quit(busy) => format!("Quit the unfinished {busy}"),
-                Fix::SetIdentity => "Set name and email".into(),
+                Fix::Quit(busy) => crate::tr!("sync-quit", busy = busy.to_string()),
+                Fix::SetIdentity => crate::tr!("sync-set-identity"),
                 Fix::RemoveLock(file) => {
                     // Only a lock older than the git timeout, while syspad runs no git, may go.
                     let age = std::fs::metadata(file).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
                     match age {
-                        Some(age) if age.as_secs() >= timeout && !running => "Remove lock file".into(),
+                        Some(age) if age.as_secs() >= timeout && !running => crate::tr!("sync-remove-lock"),
                         Some(age) => {
-                            ui.label(format!("The lock file is recent ({} s): a git program may still use it.", age.as_secs()));
+                            ui.label(crate::tr!("sync-lock-recent", s = age.as_secs()));
                             continue;
                         }
                         None => continue,
@@ -738,33 +738,33 @@ fn report_view(ui: &mut egui::Ui, report: &crate::problem::Report, running: bool
 /// The step that connects the notes folder to a server.
 fn connect_form(app: &mut SyspadApp, ui: &mut egui::Ui, check: &Check) -> Option<Act> {
     let w = &mut app.sync.window;
-    line(ui, false, "The notes folder is not connected to a server yet");
-    ui.label("1. Create an empty private repository on your git server. On GitHub: New repository, Private, without a README. A repository with the notes of another computer works too.");
-    ui.label("2. This computer must reach the server without a password:");
-    ui.label(LOGIN);
-    ui.label("3. Address of the repository:");
+    line(ui, false, &crate::tr!("sync-not-connected"));
+    ui.label(crate::tr!("sync-step-1"));
+    ui.label(crate::tr!("sync-step-2"));
+    ui.label(crate::tr!("sync-login"));
+    ui.label(crate::tr!("sync-step-3"));
     ui.add_enabled(
         !w.connecting,
         egui::TextEdit::singleline(&mut w.url).hint_text("git@github.com:you/notes.git").desired_width(f32::INFINITY),
     );
     if !check.identity {
-        ui.label("4. Your name and email, for the commits:");
+        ui.label(crate::tr!("sync-step-4"));
         ui.horizontal(|ui| {
-            ui.add_enabled(!w.connecting, egui::TextEdit::singleline(&mut w.name).hint_text("Name"));
-            ui.add_enabled(!w.connecting, egui::TextEdit::singleline(&mut w.email).hint_text("Email"));
+            ui.add_enabled(!w.connecting, egui::TextEdit::singleline(&mut w.name).hint_text(crate::tr!("sync-name")));
+            ui.add_enabled(!w.connecting, egui::TextEdit::singleline(&mut w.email).hint_text(crate::tr!("sync-email")));
         });
     }
-    ui.colored_label(ui.visuals().warn_fg_color, PRIVATE);
-    ui.label("Connect makes the notes folder a git repository if it is not one, commits its notes and syncs them. Notes already on the server come into the folder.");
+    ui.colored_label(ui.visuals().warn_fg_color, crate::tr!("sync-private"));
+    ui.label(crate::tr!("sync-connect-text"));
     let ready = !w.url.trim().is_empty() && (check.identity || (!w.name.trim().is_empty() && w.email.contains('@')));
     let mut act = None;
     ui.horizontal(|ui| {
-        if ui.add_enabled(ready && !w.connecting, egui::Button::new("Connect")).clicked() {
+        if ui.add_enabled(ready && !w.connecting, egui::Button::new(crate::tr!("sync-connect"))).clicked() {
             act = Some(Act::Connect);
         }
         if w.connecting {
             ui.spinner();
-            ui.label("Connecting…");
+            ui.label(crate::tr!("sync-connecting"));
         }
     });
     if let Some(e) = &w.failed {
@@ -791,12 +791,12 @@ impl SyspadApp {
         match choice {
             Secret::KeepLocal => {
                 self.sync.kept.push(held);
-                self.status = Some(format!("{name} stays on this computer until its next save"));
+                self.status = Some(crate::tr!("sync-kept-local", name = name.clone()));
                 return;
             }
             Secret::Redact => {
                 if let Err(e) = self.redact_file(&held.file) {
-                    self.status = Some(format!("Can't redact {name}: {e}"));
+                    self.status = Some(crate::tr!("sync-cant-redact", name = name.clone(), error = e));
                     return;
                 }
             }
@@ -830,16 +830,16 @@ pub(super) fn show_secret(app: &mut SyspadApp, ctx: &egui::Context) {
     let name = file_name(&held.file).to_string();
     let mut choice = None;
     egui::Modal::new(egui::Id::unique("sync-secret")).show(ctx, |ui| {
-        ui.heading(format!("Possible secret in {name}: not committed"));
-        ui.label("A pushed secret reaches the server and every copy of the repository.");
+        ui.heading(crate::tr!("sync-secret-title", name = name.clone()));
+        ui.label(crate::tr!("sync-secret-text"));
         ui.horizontal(|ui| {
-            if ui.button("Redact and commit").on_hover_text("Replace each secret with [REDACTED], then commit").clicked() {
+            if ui.button(crate::tr!("sync-redact")).on_hover_text(crate::tr!("sync-redact-hover")).clicked() {
                 choice = Some(Secret::Redact);
             }
-            if ui.button("Commit anyway").clicked() {
+            if ui.button(crate::tr!("sync-commit-anyway")).clicked() {
                 choice = Some(Secret::Commit);
             }
-            if ui.button("Keep local").on_hover_text("Don't commit; ask again at the next save").clicked() {
+            if ui.button(crate::tr!("sync-keep-local")).on_hover_text(crate::tr!("sync-keep-local-hover")).clicked() {
                 choice = Some(Secret::KeepLocal);
             }
         });
@@ -857,19 +857,40 @@ pub(super) fn status(app: &mut SyspadApp, ui: &mut egui::Ui) {
     ui.separator();
     let now = ui.input(|i| i.time);
     let (text, hover) = if let Some(e) = app.sync.error.as_ref().filter(|_| !app.sync.running) {
-        ("⚠ Not synced".to_string(), format!("{e}\nClick to see what to do"))
+        (crate::tr!("sync-status-error"), format!("{e}\n{}", crate::tr!("sync-click-fix")))
     } else if app.sync.running || app.sync.last.is_none() {
-        ("🔄 Syncing…".to_string(), "Pulling and pushing the notes".to_string())
+        (crate::tr!("sync-status-syncing"), crate::tr!("sync-status-syncing-hover"))
     } else {
         let at = app.sync.last.map(|t| t.format("%H:%M").to_string()).unwrap_or_default();
         let minutes = ((app.sync.next_sync - now) / 60.0).ceil().max(1.0);
-        (format!("✔ Synced {at}"), format!("Notes synced with the server at {at}. Next sync in {minutes} min.\nClick to sync now or change sync"))
+        (crate::tr!("sync-status-synced", at = at.clone()), format!("{}\n{}", crate::tr!("sync-status-synced-hover", at = at.clone(), minutes = minutes.to_string()), crate::tr!("sync-click-change")))
     };
     let button = egui::Button::new(text).frame(false);
     if ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(hover).clicked() {
         let ctx = ui.ctx().clone();
         app.open_sync_window(&ctx);
     }
+}
+
+/// A git error in the window's language. git's own first line stays as git wrote it.
+pub(super) fn git_error(e: &GitError) -> String {
+    match e {
+        GitError::Missing => crate::tr!("git-missing"),
+        GitError::NotRepo(dir) => crate::tr!("git-not-repo", path = dir.display().to_string()),
+        GitError::InsideRepo { dir, top } => crate::tr!("git-inside", dir = dir.display().to_string(), top = top.display().to_string()),
+        GitError::NoUpstream(branch) => crate::tr!("git-no-upstream", branch = branch.clone()),
+        GitError::Busy(state) => crate::tr!("git-busy", state = state.to_string()),
+        GitError::Stopped(files) => crate::tr!("git-stopped", files = files.join(", ")),
+        GitError::Detached => crate::tr!("git-detached"),
+        GitError::Open(files) => crate::tr!("git-open", n = files.len(), file = files.first().map(|f| f.0.clone()).unwrap_or_default()),
+        GitError::TimedOut(cmd) => crate::tr!("git-timed-out", cmd = cmd.clone()),
+        GitError::Failed(line) => line.clone(),
+    }
+}
+
+/// The report as the window shows it, in its language. The stored report stays English for Copy details and `sync.log`.
+pub(super) fn shown_report(report: &crate::problem::Report) -> crate::problem::Report {
+    report.error.as_ref().map_or_else(|| report.clone(), |e| crate::problem::classify(e, &report.runs, &report.state, cfg!(windows)))
 }
 
 /// The ☰ menu item.

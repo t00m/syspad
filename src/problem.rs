@@ -119,6 +119,8 @@ pub struct Report {
     /// When it happened, and in which notes folder.
     pub at: Option<chrono::NaiveDateTime>,
     pub notes_dir: std::path::PathBuf,
+    /// The error the report is about, so the window can build its texts again in its own language.
+    pub error: Option<GitError>,
 }
 
 const AUTH: &[&str] = &[
@@ -162,6 +164,7 @@ pub fn classify(error: &GitError, runs: &[Ran], state: &State, windows: bool) ->
         fixes: Vec::new(),
         at: None,
         notes_dir: Default::default(),
+        error: Some(error.clone()),
     };
     let output: String = runs.iter().map(|r| format!("{}\n{}\n", r.stderr, r.stdout)).collect();
     let text = output.to_lowercase();
