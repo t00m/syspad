@@ -4450,6 +4450,17 @@ fn spanish_metadata_panel() {
 }
 
 #[test]
+fn spanish_metadata_checks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = metadata_harness(tmp.path(), "---\nCategory: Note\nStatus: Done\nWorkType: Knowledge\n---\n\n# Disk full\n");
+    set_language(&mut h, crate::i18n::Lang::Es);
+    h.get_by_label("Status: Done no es un valor conocido. Completed se acerca");
+    h.get_by_label("Poner Status: Completed");
+    h.get_by_label("Falta Product");
+    h.get_by_label("Corregir todo");
+}
+
+#[test]
 fn failed_language_load_shows_in_status() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());

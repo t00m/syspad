@@ -590,25 +590,25 @@ pub fn check(text: &str, ctx: &Context) -> Vec<Issue> {
     }
     for (key, n) in &counts {
         if *n > 1 {
-            issue(key, format!("{key} is there {n} times. KB4IT keeps the last one"), false, fix(format!("Keep the last {key}"), vec![Edit::KeepLast(key.to_string())]));
+            issue(key, crate::tr!("check-repeated", key = (*key).to_string(), n = n.to_string()), false, fix(crate::tr!("fix-keep-last", key = key.to_string()), vec![Edit::KeepLast(key.to_string())]));
         }
         let lower = key.to_lowercase();
         if lower == "version" {
-            issue(key, format!("{key} is not used anymore"), false, fix(format!("Remove {key}"), vec![Edit::Remove(key.to_string())]));
+            issue(key, crate::tr!("check-unused", key = key.to_string()), false, fix(crate::tr!("fix-remove", key = key.to_string()), vec![Edit::Remove(key.to_string())]));
         } else if lower == "title" {
             let mut edits = vec![Edit::Remove(key.to_string())];
             if first_heading(text, &m).is_none() {
                 edits.push(Edit::HeadingText(m.values(key).join(", ")));
             }
-            issue(key, "The title goes in a # heading, not in a Title property".into(), false, fix("Move it to a # heading", edits));
+            issue(key, crate::tr!("check-title"), false, fix(crate::tr!("fix-to-heading"), edits));
         } else if let Some(name) = canonical(key).filter(|n| n != key) {
-            issue(key, format!("Write {name}, not {key}"), false, fix(format!("Rename to {name}"), vec![Edit::Rename(key.to_string(), name.into())]));
+            issue(key, crate::tr!("check-write-name", name = name.to_string(), key = key.to_string()), false, fix(crate::tr!("fix-rename", name = name.to_string()), vec![Edit::Rename(key.to_string(), name.into())]));
         } else if key.contains(char::is_whitespace) {
-            issue(key, format!("\"{key}\": property names have no spaces"), false, None);
+            issue(key, crate::tr!("check-spaces", key = key.to_string()), false, None);
         } else if key.starts_with(|c: char| c.is_lowercase()) {
             let mut name = key.chars();
             let name: String = name.next().into_iter().flat_map(char::to_uppercase).chain(name).collect();
-            issue(key, format!("Property names start with a capital: {name}"), false, fix(format!("Rename to {name}"), vec![Edit::Rename(key.to_string(), name)]));
+            issue(key, crate::tr!("check-capital", name = name.clone()), false, fix(crate::tr!("fix-rename", name = name.clone()), vec![Edit::Rename(key.to_string(), name)]));
         }
     }
 
@@ -619,8 +619,8 @@ pub fn check(text: &str, ctx: &Context) -> Vec<Issue> {
     // Mandatory properties.
     for &key in MANDATORY {
         let empty = match m.get(key) {
-            None => format!("{key} is missing"),
-            Some(f) if f.values().is_empty() => format!("{key} is empty"),
+            None => crate::tr!("check-missing", key = key.to_string()),
+            Some(f) if f.values().is_empty() => crate::tr!("check-empty", key = key.to_string()),
             Some(_) => continue,
         };
         let default = match key {
@@ -639,14 +639,14 @@ pub fn check(text: &str, ctx: &Context) -> Vec<Issue> {
             "Status" => kind.map(|k| k.status().into()),
             _ => None,
         };
-        let f = default.map(|v| Fix { label: format!("Set {key}: {v}"), edits: vec![set_edit(key, v)] });
+        let f = default.map(|v| Fix { label: crate::tr!("fix-set", key = key.to_string(), value = v.clone()), edits: vec![set_edit(key, v)] });
         issue(key, empty, false, f);
     }
 
     // One value, and a known one for the closed lists.
     for &key in SINGLE {
         if m.values(key).len() > 1 {
-            issue(key, format!("{key} takes one value"), false, None);
+            issue(key, crate::tr!("check-one-value", key = key.to_string()), false, None);
         }
     }
     for key in ["Category", "WorkType", "DocType", "Status", "Priority"] {
@@ -657,16 +657,16 @@ pub fn check(text: &str, ctx: &Context) -> Vec<Issue> {
         }
         const NEAR: &[(&str, &str)] = &[("Done", "Completed"), ("Closed", "Completed"), ("WIP", "Open"), ("In progress", "Open")];
         if let Some(c) = list.iter().find(|c| c.eq_ignore_ascii_case(&v)) {
-            issue(key, format!("Write {key}: {c}"), false, fix(format!("Set {key}: {c}"), vec![set_edit(key, *c)]));
+            issue(key, crate::tr!("check-write-value", key = key.to_string(), value = c.to_string()), false, fix(crate::tr!("fix-set", key = key.to_string(), value = c.to_string()), vec![set_edit(key, *c)]));
         } else if let (true, Some(w)) = (key == "Category", WORK_TYPES[1..].iter().find(|w| w.eq_ignore_ascii_case(&v))) {
             let c = if *w == "Meeting" { "Minutes" } else { "Record" };
-            issue(key, format!("Category: {v} is the old form. Use Category: {c} and WorkType: {w}"), false, fix(format!("Set Category: {c}, WorkType: {w}"), vec![set_edit("Category", c), set_edit("WorkType", *w)]));
+            issue(key, crate::tr!("check-old-category", value = v.clone(), category = c.to_string(), worktype = w.to_string()), false, fix(crate::tr!("fix-set-pair", category = c.to_string(), worktype = w.to_string()), vec![set_edit("Category", c), set_edit("WorkType", *w)]));
         } else if let Some(s) = NEAR.iter().find(|(a, _)| key == "Status" && a.eq_ignore_ascii_case(&v)).map(|(_, b)| *b) {
-            issue(key, format!("Status: {v} is not a known value. {s} is close"), false, fix(format!("Set Status: {s}"), vec![set_edit(key, s)]));
+            issue(key, crate::tr!("check-near-status", value = v.clone(), near = s.to_string()), false, fix(crate::tr!("fix-set", key = "Status", value = s.to_string()), vec![set_edit(key, s)]));
         } else if key == "Category" && v.eq_ignore_ascii_case("Template") {
-            issue(key, "Category: Template is not used by the kb4itdoc rules".into(), true, None);
+            issue(key, crate::tr!("check-template"), true, None);
         } else {
-            issue(key, format!("{v} is not a known {key}. Use one of: {}", list.join(", ")), false, None);
+            issue(key, crate::tr!("check-unknown", value = v.clone(), key = key.to_string(), list = list.join(", ")), false, None);
         }
     }
 
@@ -679,30 +679,30 @@ pub fn check(text: &str, ctx: &Context) -> Vec<Issue> {
         };
         if !paired {
             let f = match (c, w) {
-                (_, "Change" | "Incident" | "Task") => fix("Set Category: Record", vec![set_edit("Category", "Record")]),
-                (_, "Meeting") => fix("Set Category: Minutes", vec![set_edit("Category", "Minutes")]),
-                ("Minutes", _) => fix("Set WorkType: Meeting", vec![set_edit("WorkType", "Meeting")]),
+                (_, "Change" | "Incident" | "Task") => fix(crate::tr!("fix-set", key = "Category", value = "Record"), vec![set_edit("Category", "Record")]),
+                (_, "Meeting") => fix(crate::tr!("fix-set", key = "Category", value = "Minutes"), vec![set_edit("Category", "Minutes")]),
+                ("Minutes", _) => fix(crate::tr!("fix-set", key = "WorkType", value = "Meeting"), vec![set_edit("WorkType", "Meeting")]),
                 _ => None,
             };
             let text = match c {
-                "Record" => "A Record goes with WorkType Change, Incident or Task".to_string(),
-                "Minutes" => "Minutes go with WorkType Meeting".to_string(),
-                _ => format!("Category {c} goes with WorkType Knowledge"),
+                "Record" => crate::tr!("check-record-pair"),
+                "Minutes" => crate::tr!("check-minutes-pair"),
+                _ => crate::tr!("check-knowledge-pair", category = c.to_string()),
             };
             issue("WorkType", text, false, f);
         }
     }
     if let Some(k) = kind {
         if k.record() && m.one("DocType").is_some_and(|d| d != "Reference") {
-            issue("DocType", "Records use DocType Reference".into(), false, fix("Set DocType: Reference", vec![set_edit("DocType", "Reference")]));
+            issue("DocType", crate::tr!("check-record-doctype"), false, fix(crate::tr!("fix-set", key = "DocType", value = "Reference"), vec![set_edit("DocType", "Reference")]));
         }
         if k.priority() && m.get("Priority").is_none() {
-            issue("Priority", format!("A {} has a Priority", k.name()), true, fix("Set Priority: Normal", vec![set_edit("Priority", "Normal")]));
+            issue("Priority", crate::tr!("check-priority", kind = k.name()), true, fix(crate::tr!("fix-set", key = "Priority", value = "Normal"), vec![set_edit("Priority", "Normal")]));
         }
     }
 
     if let Some(d) = m.one("Date").filter(|d| !valid_date(d)) {
-        issue("Date", format!("Date {d} is not YYYY-MM-DD, YYYY-MM-DD HH:MM or YYYY-MM-DD HH:MM:SS"), false, None);
+        issue("Date", crate::tr!("check-date", value = d.clone()), false, None);
     }
 
     // Summary: one line, one sentence, a period at the end.
@@ -710,29 +710,29 @@ pub fn check(text: &str, ctx: &Context) -> Vec<Issue> {
         let v = &f.value;
         if !f.extra.is_empty() {
             let line = std::iter::once(v.as_str()).chain(f.extra.iter().map(|l| l.trim())).collect::<Vec<_>>().join(" ");
-            issue("Summary", "The Summary fits on one line".into(), false, fix("Join it into one line", vec![set_edit("Summary", line)]));
+            issue("Summary", crate::tr!("check-summary-line"), false, fix(crate::tr!("fix-join"), vec![set_edit("Summary", line)]));
         } else if !v.ends_with('.') {
-            issue("Summary", "End the Summary with a period".into(), false, fix("Add the period", vec![set_edit("Summary", format!("{}.", v.trim_end_matches(['!', '?', ';', ','])))]));
+            issue("Summary", crate::tr!("check-summary-period"), false, fix(crate::tr!("fix-period"), vec![set_edit("Summary", format!("{}.", v.trim_end_matches(['!', '?', ';', ','])))]));
         }
         let words = v.split_whitespace().count();
         if !(10..=25).contains(&words) {
-            issue("Summary", format!("The Summary has {words} words. Aim for 10 to 25"), true, None);
+            issue("Summary", crate::tr!("check-summary-words", n = words), true, None);
         }
         let title = first_heading(text, &m).unwrap_or_default();
         if !title.is_empty() && title.eq_ignore_ascii_case(v.trim_end_matches('.')) {
-            issue("Summary", "The Summary repeats the title. Say what the note is for".into(), false, None);
+            issue("Summary", crate::tr!("check-summary-title"), false, None);
         }
     }
 
     for f in &m.fields {
         if f.value.contains('\u{2014}') {
             let v = f.value.replace(" \u{2014} ", ", ").replace('\u{2014}', ", ");
-            issue(&f.key, format!("{} has an em dash", f.key), false, fix("Use a comma", vec![set_edit(&f.key, v)]));
+            issue(&f.key, crate::tr!("check-dash", key = f.key.clone()), false, fix(crate::tr!("fix-comma"), vec![set_edit(&f.key, v)]));
         }
         if closed(&f.key).is_none()
             && let Some(p) = f.values().into_iter().find(|v| PLACEHOLDERS.contains(&v.to_lowercase().as_str()))
         {
-            issue(&f.key, format!("{p} in {} is a placeholder. Give a real value", f.key), false, None);
+            issue(&f.key, crate::tr!("check-placeholder", value = p.clone(), key = f.key.clone()), false, None);
         }
     }
 
@@ -740,7 +740,7 @@ pub fn check(text: &str, ctx: &Context) -> Vec<Issue> {
     let tags = m.values("Tag");
     if tags.iter().any(|t| *t != t.to_lowercase()) {
         let lower: Vec<String> = tags.iter().map(|t| t.to_lowercase()).collect();
-        issue("Tag", "Tags are lowercase".into(), false, fix("Make them lowercase", vec![set_edit("Tag", join(&lower))]));
+        issue("Tag", crate::tr!("check-tags-lower"), false, fix(crate::tr!("fix-lower"), vec![set_edit("Tag", join(&lower))]));
     }
     let mut owner: BTreeMap<String, String> = BTreeMap::new();
     let latest: BTreeMap<&str, &Field> = m.fields.iter().map(|f| (f.key.as_str(), f)).collect();
@@ -750,7 +750,7 @@ pub fn check(text: &str, ctx: &Context) -> Vec<Issue> {
         }
         for v in f.values() {
             match owner.get(&v.to_lowercase()) {
-                Some(first) => issue(key, format!("{v} is in both {first} and {key}. Keep it in the more specific one"), false, None),
+                Some(first) => issue(key, crate::tr!("check-both", value = v.clone(), first = first.clone(), key = key.to_string()), false, None),
                 None => {
                     owner.insert(v.to_lowercase(), key.to_string());
                 }
@@ -763,9 +763,9 @@ pub fn check(text: &str, ctx: &Context) -> Vec<Issue> {
     for t in &tags {
         if let Some(key) = owner.get(&t.to_lowercase()) {
             let rest: Vec<String> = tags.iter().filter(|x| *x != t).cloned().collect();
-            issue("Tag", format!("{t} is already in {key}. A value goes in one property only"), false, fix(format!("Remove {t} from Tag"), vec![set_edit("Tag", join(&rest))]));
+            issue("Tag", crate::tr!("check-tag-taken", value = t.clone(), key = key.clone()), false, fix(crate::tr!("fix-remove-tag", value = t.clone()), vec![set_edit("Tag", join(&rest))]));
         } else if product(t) {
-            issue("Tag", format!("{t} looks like a product. Put it in Product or Database"), true, None);
+            issue("Tag", crate::tr!("check-tag-product", value = t.clone()), true, None);
         }
     }
 
@@ -775,23 +775,23 @@ pub fn check(text: &str, ctx: &Context) -> Vec<Issue> {
         let rest: Vec<String> = products.iter().filter(|p| *p != db).cloned().collect();
         let mut dbs = m.values("Database");
         dbs.push(db.clone());
-        issue("Product", format!("{db} is a database: it goes in Database, not Product"), false, fix(format!("Move {db} to Database"), vec![set_edit("Product", join(&rest)), set_edit("Database", join(&dbs))]));
+        issue("Product", crate::tr!("check-database", value = db.clone()), false, fix(crate::tr!("fix-move", value = db.clone(), key = "Database"), vec![set_edit("Product", join(&rest)), set_edit("Database", join(&dbs))]));
     }
     let os = m.values("OS");
     if let Some(o) = os.iter().find(|o| !OS_FAMILIES.iter().any(|f| f.eq_ignore_ascii_case(o))) {
         let rest: Vec<String> = os.iter().filter(|x| *x != o).cloned().collect();
         let mut products = products.clone();
         products.push(o.clone());
-        issue("OS", format!("OS holds Linux, Windows or Unix. {o} goes in Product"), false, fix(format!("Move {o} to Product"), vec![set_edit("OS", join(&rest)), set_edit("Product", join(&products))]));
+        issue("OS", crate::tr!("check-os", value = o.clone()), false, fix(crate::tr!("fix-move", value = o.clone(), key = "Product"), vec![set_edit("OS", join(&rest)), set_edit("Product", join(&products))]));
     }
     let paths = m.values("Filesystem");
     if paths.iter().any(|p| p.len() > 1 && p.ends_with('/')) {
         let clean: Vec<String> = paths.iter().map(|p| if p.len() > 1 { p.trim_end_matches('/').to_string() } else { p.clone() }).collect();
-        issue("Filesystem", "Filesystem paths have no slash at the end".into(), false, fix("Remove the slashes", vec![set_edit("Filesystem", join(&clean))]));
+        issue("Filesystem", crate::tr!("check-slash"), false, fix(crate::tr!("fix-slashes"), vec![set_edit("Filesystem", join(&clean))]));
     }
 
     if m.fields.windows(2).any(|w| order(&w[0].key) > order(&w[1].key)) {
-        issue("", "Properties go in alphabetical order".into(), false, fix("Sort them", vec![Edit::Sort]));
+        issue("", crate::tr!("check-order"), false, fix(crate::tr!("fix-sort"), vec![Edit::Sort]));
     }
 
     // The title: a # heading, one blank line after the metadata.
@@ -800,18 +800,18 @@ pub fn check(text: &str, ctx: &Context) -> Vec<Issue> {
     let first = rest.lines().next().unwrap_or("").trim_end();
     if first.is_empty() {
         if !counts.keys().any(|k| k.eq_ignore_ascii_case("title")) {
-            issue("", "Add a # Title heading after the metadata".into(), false, None);
+            issue("", crate::tr!("check-add-title"), false, None);
         }
     } else if first.starts_with("# ") {
         let blank = body.len() - rest.len();
         let one = body.starts_with(m.newline) && blank == m.newline.len();
         if !one {
-            issue("", "Leave one blank line between the metadata and the title".into(), false, fix("Fix the blank line", vec![Edit::OneBlankLine]));
+            issue("", crate::tr!("check-blank-line"), false, fix(crate::tr!("fix-blank-line"), vec![Edit::OneBlankLine]));
         }
     } else {
         let can = !first.starts_with("```") && !first.starts_with("~~~") && !first.starts_with('|');
-        let f = can.then(|| Fix { label: "Make the first line the title".into(), edits: vec![Edit::Heading] });
-        issue("", "Start the note with a # Title heading after the metadata".into(), false, f);
+        let f = can.then(|| Fix { label: crate::tr!("fix-first-line"), edits: vec![Edit::Heading] });
+        issue("", crate::tr!("check-start-title"), false, f);
     }
     out
 }
