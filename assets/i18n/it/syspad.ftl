@@ -378,3 +378,125 @@ attach-pick = Aggiungi allegati
 import-title = Importazione
 file-types-title = Tipi di file
 ok = OK
+
+# Files dialog, Attachments and Images, preview buttons.
+files-cant-back-up = Impossibile eseguire il backup: { $error }
+files-backed-up = { $n ->
+    [one] 1 file salvato in { $path }
+   *[other] { $n } file salvati in { $path }
+}
+files-cant-export = Impossibile esportare: { $error }
+files-exported = { $notes } esportate in { $path }
+files-no-note = Non ci sono note da esportare
+files-exported-html = { $path } esportato. Stampalo dal browser per ottenere un PDF
+files-cant-restore = Impossibile ripristinare: { $error }
+files-restored = { $n ->
+    [one] 1 file ripristinato
+   *[other] { $n } file ripristinati
+}
+files-restored-both = , { $n } accanto a una versione diversa
+files-restored-same = . { $n } già presenti
+files-cant-use = Impossibile usare { $path }: { $error }
+files-no-dialog = La finestra dei file di sistema non è disponibile. Scrivi il percorso
+files-backup-title = Backup delle note
+files-backup-text = Salva tutte le note, i modelli e i segnalibri in un file zip. Il cestino non è incluso.
+files-backup-button = Esegui backup
+files-restore-title = Ripristina note
+files-restore-text = Aggiunge le note di un backup a questa cartella di note. Niente viene eliminato o sovrascritto: se una nota è diversa, restano entrambe le versioni.
+files-restore-button = Ripristina
+files-folder-title = Cartella di note
+files-folder-text = syspad legge e salva le note qui, ora e nelle prossime sessioni. Le tue note non vengono spostate.
+files-folder-button = Usa questa cartella
+files-export-note-title = Esporta nota
+files-export-note-text = Salva una copia della nota come file Markdown.
+files-export-notes-title = Esporta note
+files-export-notes-text = Salva una copia delle note selezionate in un file zip.
+files-export-button = Esporta
+files-html-title = Esporta come HTML
+files-html-text = Salva la nota come una sola pagina web, con le immagini incluse. Un browser la mostra e la stampa come PDF.
+files-hint-restore = Un backup .zip o una cartella
+files-hint-path = Percorso completo
+files-browse = Sfoglia…
+files-choose-zip = Scegli zip…
+files-choose-folder = Scegli cartella…
+files-default-folder = Cartella predefinita
+files-default-folder-hover = Dove syspad tiene le note se non scegli nulla
+files-replace-ask = { $path } esiste già. Sostituirlo?
+files-replace = Sostituisci
+files-full-path = Indica un percorso completo
+attach-cant-read = { $kind ->
+    [image] Impossibile leggere le immagini: { $error }
+   *[attachment] Impossibile leggere gli allegati: { $error }
+}
+attach-not-found = { $kind ->
+    [image] Immagine non trovata: { $name }
+   *[attachment] Allegato non trovato: { $name }
+}
+attach-cant-add = Impossibile aggiungere { $name }: { $error }
+attach-added = { $name } aggiunto
+attach-added-attachments = { $n } allegati aggiunti
+attach-added-images = { $n } immagini aggiunte
+attach-added-files = { $n } file aggiunti
+attach-copied = { $link } copiato
+attach-add-hover = { $kind ->
+    [image] Copia i file nella cartella delle immagini, al massimo 10 MB ciascuno. Le immagini vanno in resources/images, gli altri file in resources/attachments
+   *[attachment] Copia i file nella cartella degli allegati, al massimo 10 MB ciascuno. Le immagini vanno in resources/images, gli altri file in resources/attachments
+}
+attach-add = { $kind ->
+    [image] + Aggiungi immagine
+   *[attachment] + Aggiungi allegato
+}
+attach-search = { $kind ->
+    [image] Cerca immagini
+   *[attachment] Cerca allegati
+}
+attach-none = { $kind ->
+    [image] Nessuna immagine
+   *[attachment] Nessun allegato
+}
+attach-no-match = { $kind ->
+    [image] Nessuna immagine corrisponde
+   *[attachment] Nessun allegato corrisponde
+}
+attach-click = Fai clic su un file per copiarne il collegamento.
+attach-open = Apri con il suo programma
+attach-rename = { $kind ->
+    [image] Rinomina immagine
+   *[attachment] Rinomina allegato
+}
+attach-trash-hover = { $kind ->
+    [image] Sposta l'immagine nel cestino
+   *[attachment] Sposta l'allegato nel cestino
+}
+attach-copy-link = Copia il collegamento
+attach-files = { $n } file
+attach-add-as = Aggiungi { $what } come
+attach-as-attachments = Allegati
+attach-as-attachments-hover = Copiali così come sono: immagini in resources/images, altri file in resources/attachments
+attach-as-notes = Note
+attach-as-notes-hover = Importa i file di testo come nuove note
+attach-rename-title = { $kind ->
+    [image] Rinomina immagine
+   *[attachment] Rinomina allegato
+}
+attach-links-stay = I collegamenti al vecchio nome nelle note non cambiano.
+attach-rename-button = Rinomina
+attach-renamed = { $old } rinominato in { $new }
+attach-trash-ask = { $kind ->
+    [image] Spostare l'immagine { $name } nel cestino? Puoi ripristinarla da .trash nella cartella di note.
+   *[attachment] Spostare l'allegato { $name } nel cestino? Puoi ripristinarlo da .trash nella cartella di note.
+}
+attach-trashed = { $kind ->
+    [image] Immagine { $name } spostata nel cestino
+   *[attachment] Allegato { $name } spostato nel cestino
+}
+attach-cant-trash = { $kind ->
+    [image] Impossibile spostare l'immagine { $name } nel cestino: { $error }
+   *[attachment] Impossibile spostare l'allegato { $name } nel cestino: { $error }
+}
+preview-open = Apri { $name }
+preview-undone = Segna come non fatta
+preview-done = Segna come fatta
+preview-copy = Copia
+preview-copy-block = Copia questo blocco di codice
+preview-copy-commands = Copia i comandi, senza prompt e output

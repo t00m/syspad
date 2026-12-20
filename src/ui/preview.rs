@@ -43,7 +43,7 @@ pub(super) fn take_note_click(ctx: &egui::Context) -> Option<String> {
 
 /// A link to another note: a click opens it.
 fn note_link(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>, name: &str) {
-    if ui.link(text).on_hover_text(format!("Open {name}")).clicked() {
+    if ui.link(text).on_hover_text(crate::tr!("preview-open", name = name.to_string())).clicked() {
         ui.ctx().data_mut(|d| d.insert_temp(note_click_id(), name.to_string()));
     }
 }
@@ -228,7 +228,7 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
                         // Later text of an item has no marker and lines up with its first line.
                         if let Some(task) = task {
                             let mut done = task.done;
-                            let tip = if done { "Mark as not done" } else { "Mark as done" };
+                            let tip = if done { crate::tr!("preview-undone") } else { crate::tr!("preview-done") };
                             let check = egui::Checkbox::without_text(&mut done);
                             if ui.add(check).on_hover_text(tip).clicked() {
                                 d.toggled = Some(task.at);
@@ -261,11 +261,11 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
                     });
                 // A small button in the top right corner copies the code as it is, ready to paste in a shell.
                 let corner = frame.response.rect.right_top() + egui::vec2(-4.0, 4.0);
-                let button = egui::Button::new(egui::RichText::new("Copy").small()).small();
+                let button = egui::Button::new(egui::RichText::new(crate::tr!("preview-copy")).small()).small();
                 let size = egui::vec2(48.0, body);
                 let at = egui::Rect::from_min_size(corner - egui::vec2(size.x, 0.0), size);
                 let copy = crate::markdown::code_to_copy(&lang, &text);
-                let tip = if copy == text { "Copy this code block" } else { "Copy the commands, without prompts and output" };
+                let tip = if copy == text { crate::tr!("preview-copy-block") } else { crate::tr!("preview-copy-commands") };
                 if ui.place(at, button).on_hover_text(tip).clicked() {
                     ui.ctx().copy_text(copy);
                 }

@@ -378,3 +378,125 @@ attach-pick = Añadir adjuntos
 import-title = Importar
 file-types-title = Tipos de archivo
 ok = Aceptar
+
+# Files dialog, Attachments and Images, preview buttons.
+files-cant-back-up = No se puede hacer la copia de seguridad: { $error }
+files-backed-up = { $n ->
+    [one] 1 archivo copiado en { $path }
+   *[other] { $n } archivos copiados en { $path }
+}
+files-cant-export = No se puede exportar: { $error }
+files-exported = { $notes } exportadas a { $path }
+files-no-note = No hay ninguna nota que exportar
+files-exported-html = { $path } exportado. Imprímelo desde el navegador para obtener un PDF
+files-cant-restore = No se puede restaurar: { $error }
+files-restored = { $n ->
+    [one] 1 archivo restaurado
+   *[other] { $n } archivos restaurados
+}
+files-restored-both = , { $n } junto a una versión distinta
+files-restored-same = . { $n } ya estaban
+files-cant-use = No se puede usar { $path }: { $error }
+files-no-dialog = El diálogo de archivos del sistema no está disponible. Escribe la ruta
+files-backup-title = Copia de seguridad de las notas
+files-backup-text = Guarda todas las notas, plantillas y marcadores en un archivo zip. La papelera no se incluye.
+files-backup-button = Hacer copia
+files-restore-title = Restaurar notas
+files-restore-text = Añade las notas de una copia a esta carpeta de notas. No se borra ni se sobrescribe nada: si una nota es distinta, se conservan las dos versiones.
+files-restore-button = Restaurar
+files-folder-title = Carpeta de notas
+files-folder-text = syspad lee y guarda las notas aquí, ahora y en las próximas sesiones. Tus notas no se mueven.
+files-folder-button = Usar esta carpeta
+files-export-note-title = Exportar nota
+files-export-note-text = Guarda una copia de la nota como archivo Markdown.
+files-export-notes-title = Exportar notas
+files-export-notes-text = Guarda una copia de las notas seleccionadas en un archivo zip.
+files-export-button = Exportar
+files-html-title = Exportar como HTML
+files-html-text = Guarda la nota como una sola página web, con sus imágenes dentro. Un navegador la muestra y la imprime como PDF.
+files-hint-restore = Una copia .zip o una carpeta
+files-hint-path = Ruta completa
+files-browse = Examinar…
+files-choose-zip = Elegir zip…
+files-choose-folder = Elegir carpeta…
+files-default-folder = Carpeta predeterminada
+files-default-folder-hover = Donde syspad guarda las notas si no eliges nada
+files-replace-ask = { $path } ya existe. ¿Reemplazarlo?
+files-replace = Reemplazar
+files-full-path = Indica una ruta completa
+attach-cant-read = { $kind ->
+    [image] No se pueden leer las imágenes: { $error }
+   *[attachment] No se pueden leer los adjuntos: { $error }
+}
+attach-not-found = { $kind ->
+    [image] Imagen no encontrada: { $name }
+   *[attachment] Adjunto no encontrado: { $name }
+}
+attach-cant-add = No se puede añadir { $name }: { $error }
+attach-added = { $name } añadido
+attach-added-attachments = { $n } adjuntos añadidos
+attach-added-images = { $n } imágenes añadidas
+attach-added-files = { $n } archivos añadidos
+attach-copied = Copiado { $link }
+attach-add-hover = { $kind ->
+    [image] Copiar archivos a la carpeta de imágenes, 10 MB como máximo cada uno. Las imágenes van a resources/images y el resto a resources/attachments
+   *[attachment] Copiar archivos a la carpeta de adjuntos, 10 MB como máximo cada uno. Las imágenes van a resources/images y el resto a resources/attachments
+}
+attach-add = { $kind ->
+    [image] + Añadir imagen
+   *[attachment] + Añadir adjunto
+}
+attach-search = { $kind ->
+    [image] Buscar imágenes
+   *[attachment] Buscar adjuntos
+}
+attach-none = { $kind ->
+    [image] No hay imágenes
+   *[attachment] No hay adjuntos
+}
+attach-no-match = { $kind ->
+    [image] Ninguna imagen coincide
+   *[attachment] Ningún adjunto coincide
+}
+attach-click = Haz clic en un archivo para copiar su enlace.
+attach-open = Abrir con su programa
+attach-rename = { $kind ->
+    [image] Renombrar imagen
+   *[attachment] Renombrar adjunto
+}
+attach-trash-hover = { $kind ->
+    [image] Mover la imagen a la papelera
+   *[attachment] Mover el adjunto a la papelera
+}
+attach-copy-link = Copiar su enlace
+attach-files = { $n } archivos
+attach-add-as = Añadir { $what } como
+attach-as-attachments = Adjuntos
+attach-as-attachments-hover = Copiarlos tal cual: las imágenes a resources/images y el resto a resources/attachments
+attach-as-notes = Notas
+attach-as-notes-hover = Importar los archivos de texto como notas nuevas
+attach-rename-title = { $kind ->
+    [image] Renombrar imagen
+   *[attachment] Renombrar adjunto
+}
+attach-links-stay = Los enlaces al nombre anterior en las notas no cambian.
+attach-rename-button = Renombrar
+attach-renamed = { $old } renombrado a { $new }
+attach-trash-ask = { $kind ->
+    [image] ¿Mover la imagen { $name } a la papelera? Puedes recuperarla desde .trash en la carpeta de notas.
+   *[attachment] ¿Mover el adjunto { $name } a la papelera? Puedes recuperarlo desde .trash en la carpeta de notas.
+}
+attach-trashed = { $kind ->
+    [image] Imagen { $name } movida a la papelera
+   *[attachment] Adjunto { $name } movido a la papelera
+}
+attach-cant-trash = { $kind ->
+    [image] No se puede mover la imagen { $name } a la papelera: { $error }
+   *[attachment] No se puede mover el adjunto { $name } a la papelera: { $error }
+}
+preview-open = Abrir { $name }
+preview-undone = Marcar como no hecha
+preview-done = Marcar como hecha
+preview-copy = Copiar
+preview-copy-block = Copiar este bloque de código
+preview-copy-commands = Copiar las órdenes, sin prompts ni salida

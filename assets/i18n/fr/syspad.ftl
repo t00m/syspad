@@ -378,3 +378,125 @@ attach-pick = Ajouter des pièces jointes
 import-title = Import
 file-types-title = Types de fichier
 ok = OK
+
+# Files dialog, Attachments and Images, preview buttons.
+files-cant-back-up = Sauvegarde impossible : { $error }
+files-backed-up = { $n ->
+    [one] { $n } fichier sauvegardé dans { $path }
+   *[other] { $n } fichiers sauvegardés dans { $path }
+}
+files-cant-export = Export impossible : { $error }
+files-exported = { $notes } exportées vers { $path }
+files-no-note = Il n'y a aucune note à exporter
+files-exported-html = { $path } exporté. Imprimez-le depuis le navigateur pour obtenir un PDF
+files-cant-restore = Restauration impossible : { $error }
+files-restored = { $n ->
+    [one] { $n } fichier restauré
+   *[other] { $n } fichiers restaurés
+}
+files-restored-both = , dont { $n } à côté d'une autre version
+files-restored-same = . { $n } déjà présents
+files-cant-use = Impossible d'utiliser { $path } : { $error }
+files-no-dialog = La boîte de dialogue de fichiers du système n'est pas disponible. Saisissez le chemin
+files-backup-title = Sauvegarder les notes
+files-backup-text = Enregistre toutes les notes, modèles et signets dans un fichier zip. La corbeille n'est pas incluse.
+files-backup-button = Sauvegarder
+files-restore-title = Restaurer des notes
+files-restore-text = Ajoute les notes d'une sauvegarde à ce dossier de notes. Rien n'est supprimé ni écrasé : si une note diffère, les deux versions sont gardées.
+files-restore-button = Restaurer
+files-folder-title = Dossier de notes
+files-folder-text = syspad lit et enregistre les notes ici, maintenant et lors des prochaines sessions. Vos notes ne sont pas déplacées.
+files-folder-button = Utiliser ce dossier
+files-export-note-title = Exporter la note
+files-export-note-text = Enregistre une copie de la note en fichier Markdown.
+files-export-notes-title = Exporter les notes
+files-export-notes-text = Enregistre une copie des notes sélectionnées dans un fichier zip.
+files-export-button = Exporter
+files-html-title = Exporter en HTML
+files-html-text = Enregistre la note en une seule page web, images incluses. Un navigateur l'affiche et l'imprime en PDF.
+files-hint-restore = Une sauvegarde .zip ou un dossier
+files-hint-path = Chemin complet
+files-browse = Parcourir…
+files-choose-zip = Choisir un zip…
+files-choose-folder = Choisir un dossier…
+files-default-folder = Dossier par défaut
+files-default-folder-hover = Où syspad garde les notes si vous ne choisissez rien
+files-replace-ask = { $path } existe déjà. Le remplacer ?
+files-replace = Remplacer
+files-full-path = Indiquez un chemin complet
+attach-cant-read = { $kind ->
+    [image] Impossible de lire les images : { $error }
+   *[attachment] Impossible de lire les pièces jointes : { $error }
+}
+attach-not-found = { $kind ->
+    [image] Image introuvable : { $name }
+   *[attachment] Pièce jointe introuvable : { $name }
+}
+attach-cant-add = Impossible d'ajouter { $name } : { $error }
+attach-added = { $name } ajouté
+attach-added-attachments = { $n } pièces jointes ajoutées
+attach-added-images = { $n } images ajoutées
+attach-added-files = { $n } fichiers ajoutés
+attach-copied = { $link } copié
+attach-add-hover = { $kind ->
+    [image] Copier des fichiers dans le dossier des images, 10 Mo au plus chacun. Les images vont dans resources/images, les autres fichiers dans resources/attachments
+   *[attachment] Copier des fichiers dans le dossier des pièces jointes, 10 Mo au plus chacun. Les images vont dans resources/images, les autres fichiers dans resources/attachments
+}
+attach-add = { $kind ->
+    [image] + Ajouter une image
+   *[attachment] + Ajouter une pièce jointe
+}
+attach-search = { $kind ->
+    [image] Rechercher des images
+   *[attachment] Rechercher des pièces jointes
+}
+attach-none = { $kind ->
+    [image] Aucune image
+   *[attachment] Aucune pièce jointe
+}
+attach-no-match = { $kind ->
+    [image] Aucune image ne correspond
+   *[attachment] Aucune pièce jointe ne correspond
+}
+attach-click = Cliquez sur un fichier pour copier son lien.
+attach-open = Ouvrir avec son programme
+attach-rename = { $kind ->
+    [image] Renommer l'image
+   *[attachment] Renommer la pièce jointe
+}
+attach-trash-hover = { $kind ->
+    [image] Mettre l'image à la corbeille
+   *[attachment] Mettre la pièce jointe à la corbeille
+}
+attach-copy-link = Copier son lien
+attach-files = { $n } fichiers
+attach-add-as = Ajouter { $what } comme
+attach-as-attachments = Pièces jointes
+attach-as-attachments-hover = Les copier tels quels : images dans resources/images, autres fichiers dans resources/attachments
+attach-as-notes = Notes
+attach-as-notes-hover = Importer les fichiers texte comme nouvelles notes
+attach-rename-title = { $kind ->
+    [image] Renommer l'image
+   *[attachment] Renommer la pièce jointe
+}
+attach-links-stay = Les liens vers l'ancien nom dans les notes ne changent pas.
+attach-rename-button = Renommer
+attach-renamed = { $old } renommé en { $new }
+attach-trash-ask = { $kind ->
+    [image] Mettre l'image { $name } à la corbeille ? Vous pouvez la restaurer depuis .trash dans le dossier de notes.
+   *[attachment] Mettre la pièce jointe { $name } à la corbeille ? Vous pouvez la restaurer depuis .trash dans le dossier de notes.
+}
+attach-trashed = { $kind ->
+    [image] Image { $name } mise à la corbeille
+   *[attachment] Pièce jointe { $name } mise à la corbeille
+}
+attach-cant-trash = { $kind ->
+    [image] Impossible de mettre l'image { $name } à la corbeille : { $error }
+   *[attachment] Impossible de mettre la pièce jointe { $name } à la corbeille : { $error }
+}
+preview-open = Ouvrir { $name }
+preview-undone = Marquer comme non faite
+preview-done = Marquer comme faite
+preview-copy = Copier
+preview-copy-block = Copier ce bloc de code
+preview-copy-commands = Copier les commandes, sans invites ni sortie

@@ -4409,6 +4409,32 @@ fn spanish_about_and_templates() {
 }
 
 #[test]
+fn spanish_files_dialog() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    h.state_mut().open_files(super::files::Kind::Backup);
+    h.run();
+    for text in ["Copia de seguridad de las notas", "Hacer copia", "Examinar…", "Cancelar"] {
+        h.get_by_label(text);
+    }
+}
+
+#[test]
+fn spanish_attachments_view() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    h.state_mut().sidebar.tab = super::sidebar::Tab::Images;
+    h.run();
+    h.get_by_label("+ Añadir imagen");
+    h.get_by_label("No hay imágenes");
+    h.state_mut().sidebar.tab = super::sidebar::Tab::Attachments;
+    h.run();
+    h.get_by_label("+ Añadir adjunto");
+}
+
+#[test]
 fn failed_language_load_shows_in_status() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());

@@ -378,3 +378,125 @@ attach-pick = Add attachments
 import-title = Import
 file-types-title = File types
 ok = OK
+
+# Files dialog, Attachments and Images, preview buttons.
+files-cant-back-up = Can't back up: { $error }
+files-backed-up = { $n ->
+    [one] Backed up 1 file to { $path }
+   *[other] Backed up { $n } files to { $path }
+}
+files-cant-export = Can't export: { $error }
+files-exported = Exported { $notes } to { $path }
+files-no-note = There is no note to export
+files-exported-html = Exported { $path }. Print it from the web browser to get a PDF
+files-cant-restore = Can't restore: { $error }
+files-restored = { $n ->
+    [one] Restored 1 file
+   *[other] Restored { $n } files
+}
+files-restored-both = , { $n } of them next to a different version
+files-restored-same = . { $n } already here
+files-cant-use = Can't use { $path }: { $error }
+files-no-dialog = The system file dialog is not available. Type the path
+files-backup-title = Back up notes
+files-backup-text = Saves all notes, templates and bookmarks to a zip file. The trash is not included.
+files-backup-button = Back up
+files-restore-title = Restore notes
+files-restore-text = Adds the notes of a backup to this notes folder. Nothing is deleted or overwritten: if a note differs, both versions are kept.
+files-restore-button = Restore
+files-folder-title = Notes folder
+files-folder-text = syspad reads and saves notes here, now and in future sessions. Your notes are not moved.
+files-folder-button = Use this folder
+files-export-note-title = Export note
+files-export-note-text = Saves a copy of the note as a Markdown file.
+files-export-notes-title = Export notes
+files-export-notes-text = Saves a copy of the selected notes to a zip file.
+files-export-button = Export
+files-html-title = Export as HTML
+files-html-text = Saves the note as one web page, with its images inside. A web browser shows it, and prints it as PDF.
+files-hint-restore = A .zip backup or a folder
+files-hint-path = Full path
+files-browse = Browse…
+files-choose-zip = Choose zip…
+files-choose-folder = Choose folder…
+files-default-folder = Default folder
+files-default-folder-hover = Where syspad keeps notes if you choose nothing
+files-replace-ask = { $path } already exists. Replace it?
+files-replace = Replace
+files-full-path = Give a full path
+attach-cant-read = { $kind ->
+    [image] Can't read the images: { $error }
+   *[attachment] Can't read the attachments: { $error }
+}
+attach-not-found = { $kind ->
+    [image] Image not found: { $name }
+   *[attachment] Attachment not found: { $name }
+}
+attach-cant-add = Can't add { $name }: { $error }
+attach-added = Added { $name }
+attach-added-attachments = Added { $n } attachments
+attach-added-images = Added { $n } images
+attach-added-files = Added { $n } files
+attach-copied = Copied { $link }
+attach-add-hover = { $kind ->
+    [image] Copy files into the images folder, at most 10 MB each. Images go to resources/images, other files to resources/attachments
+   *[attachment] Copy files into the attachments folder, at most 10 MB each. Images go to resources/images, other files to resources/attachments
+}
+attach-add = { $kind ->
+    [image] + Add image
+   *[attachment] + Add attachment
+}
+attach-search = { $kind ->
+    [image] Search images
+   *[attachment] Search attachments
+}
+attach-none = { $kind ->
+    [image] No images
+   *[attachment] No attachments
+}
+attach-no-match = { $kind ->
+    [image] No image matches
+   *[attachment] No attachment matches
+}
+attach-click = Click a file to copy its link.
+attach-open = Open with its program
+attach-rename = { $kind ->
+    [image] Rename image
+   *[attachment] Rename attachment
+}
+attach-trash-hover = { $kind ->
+    [image] Move image to trash
+   *[attachment] Move attachment to trash
+}
+attach-copy-link = Copy its link
+attach-files = { $n } files
+attach-add-as = Add { $what } as
+attach-as-attachments = As attachments
+attach-as-attachments-hover = Copy them as they are: images to resources/images, other files to resources/attachments
+attach-as-notes = As notes
+attach-as-notes-hover = Import text files as new notes
+attach-rename-title = { $kind ->
+    [image] Rename image
+   *[attachment] Rename attachment
+}
+attach-links-stay = Links to the old name in notes are not changed.
+attach-rename-button = Rename
+attach-renamed = Renamed { $old } to { $new }
+attach-trash-ask = { $kind ->
+    [image] Move image { $name } to the trash? You can restore it from .trash in the notes folder.
+   *[attachment] Move attachment { $name } to the trash? You can restore it from .trash in the notes folder.
+}
+attach-trashed = { $kind ->
+    [image] Moved image { $name } to the trash
+   *[attachment] Moved attachment { $name } to the trash
+}
+attach-cant-trash = { $kind ->
+    [image] Can't move image { $name } to the trash: { $error }
+   *[attachment] Can't move attachment { $name } to the trash: { $error }
+}
+preview-open = Open { $name }
+preview-undone = Mark as not done
+preview-done = Mark as done
+preview-copy = Copy
+preview-copy-block = Copy this code block
+preview-copy-commands = Copy the commands, without prompts and output

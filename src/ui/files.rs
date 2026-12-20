@@ -51,7 +51,7 @@ fn typed_path(text: &str) -> Result<PathBuf, String> {
         _ => None,
     };
     let path = path.unwrap_or_else(|| PathBuf::from(text));
-    if path.is_absolute() { Ok(path) } else { Err("Give a full path".into()) }
+    if path.is_absolute() { Ok(path) } else { Err(crate::tr!("files-full-path")) }
 }
 
 /// Opens a system dialog in a thread, so the window stays alive.
@@ -149,43 +149,54 @@ impl SyspadApp {
             Kind::Backup => {
                 let replace = replace(&path);
                 let (path, _) = with_extension(path, "zip");
-                let n = backup::backup(self.store.dir(), &path, replace).map_err(|e| format!("Can't back up: {e}"))?;
-                let files = if n == 1 { "file" } else { "files" };
-                self.status = Some(format!("Backed up {n} {files} to {}", path.display()));
+                let n = backup::backup(self.store.dir(), &path, replace).map_err(|e| crate::tr!("files-cant-back-up", error = e.to_string()))?;
+                self.status = Some(crate::tr!("files-backed-up", n = n, path = path.display().to_string()));
             }
             Kind::Export => {
                 // Copies the files as saved: unsaved changes are not in them.
                 let notes = self.files.as_ref().map(|f| f.notes.clone()).unwrap_or_default();
                 let replace = replace(&path);
                 let (path, _) = with_extension(path, if notes.len() == 1 { "md" } else { "zip" });
-                backup::export(&notes, &path, replace).map_err(|e| format!("Can't export: {e}"))?;
-                self.status = Some(format!("Exported {} to {}", super::count_notes(notes.len()), path.display()));
+                backup::export(&notes, &path, replace).map_err(|e| crate::tr!("files-cant-export", error = e.to_string()))?;
+                self.status = Some(crate::tr!("files-exported", notes = super::count_notes(notes.len()), path = path.display().to_string()));
             }
             Kind::Html => {
-                let note = self.files.as_ref().and_then(|f| f.notes.first().cloned()).ok_or("There is no note to export")?;
+                let note = self.files.as_ref().and_then(|f| f.notes.first().cloned()).ok_or_else(|| crate::tr!("files-no-note"))?;
                 let replace = replace(&path);
                 let (path, _) = with_extension(path, "html");
                 let linked_from: Vec<String> = self.backlink_rows(&super::note_name(&note)).into_iter().map(|(label, _)| label).collect();
-                backup::export_html(&note, self.store.dir(), &linked_from, &path, replace).map_err(|e| format!("Can't export: {e}"))?;
+                backup::export_html(&note, self.store.dir(), &linked_from, &path, replace).map_err(|e| crate::tr!("files-cant-export", error = e.to_string()))?;
                 // The web browser shows it at once, ready to read or print as PDF.
                 let rx = (self.open_file)(&path);
                 self.opening.push((path.display().to_string(), rx));
-                self.status = Some(format!("Exported {}. Print it from the web browser to get a PDF", path.display()));
+                self.status = Some(crate::tr!("files-exported-html", path = path.display().to_string()));
             }
             Kind::Restore => {
                 let result = backup::restore(self.store.dir(), &path);
                 self.rescan();
-                self.status = Some(result.map_err(|e| format!("Can't restore: {e}"))?.to_string());
+                self.status = Some(restored_text(&result.map_err(|e| crate::tr!("files-cant-restore", error = e.to_string()))?));
             }
             Kind::Folder => {
                 std::fs::create_dir_all(&path)
                     .and_then(|()| std::fs::read_dir(&path).map(|_| ()))
-                    .map_err(|e| format!("Can't use {}: {e}", path.display()))?;
+                    .map_err(|e| crate::tr!("files-cant-use", path = path.display().to_string(), error = e.to_string()))?;
                 self.request(Action::UseFolder(path), ctx);
             }
         }
         Ok(())
     }
+}
+
+/// What a restore did, in the window's language.
+fn restored_text(r: &backup::Restored) -> String {
+    let mut text = crate::tr!("files-restored", n = r.added.saturating_add(r.kept_both));
+    if r.kept_both > 0 {
+        text.push_str(&crate::tr!("files-restored-both", n = r.kept_both));
+    }
+    if r.same > 0 {
+        text.push_str(&crate::tr!("files-restored-same", n = r.same));
+    }
+    text
 }
 
 pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
@@ -206,37 +217,27 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         }
         Some(Err(TryRecvError::Disconnected)) => {
             d.browse = None;
-            d.error = Some("The system file dialog is not available. Type the path".into());
+            d.error = Some(crate::tr!("files-no-dialog"));
         }
         _ => {}
     }
     let (title, text, button) = match d.kind {
-        Kind::Backup => ("Back up notes", "Saves all notes, templates and bookmarks to a zip file. The trash is not included.", "Back up"),
-        Kind::Restore => (
-            "Restore notes",
-            "Adds the notes of a backup to this notes folder. Nothing is deleted or overwritten: if a note differs, both versions are kept.",
-            "Restore",
-        ),
-        Kind::Folder => (
-            "Notes folder",
-            "syspad reads and saves notes here, now and in future sessions. Your notes are not moved.",
-            "Use this folder",
-        ),
-        Kind::Export if d.notes.len() == 1 => ("Export note", "Saves a copy of the note as a Markdown file.", "Export"),
-        Kind::Export => ("Export notes", "Saves a copy of the selected notes to a zip file.", "Export"),
-        Kind::Html => (
-            "Export as HTML",
-            "Saves the note as one web page, with its images inside. A web browser shows it, and prints it as PDF.",
-            "Export",
-        ),
+        Kind::Backup => ("files-backup-title", "files-backup-text", "files-backup-button"),
+        Kind::Restore => ("files-restore-title", "files-restore-text", "files-restore-button"),
+        Kind::Folder => ("files-folder-title", "files-folder-text", "files-folder-button"),
+        Kind::Export if d.notes.len() == 1 => ("files-export-note-title", "files-export-note-text", "files-export-button"),
+        Kind::Export => ("files-export-notes-title", "files-export-notes-text", "files-export-button"),
+        Kind::Html => ("files-html-title", "files-html-text", "files-export-button"),
     };
+    let text_of = |id: &str| crate::i18n::with(|loader| loader.get(id));
+    let (title, text, button) = (text_of(title), text_of(text), text_of(button));
     let (mut go, mut cancel) = (false, false);
     let modal = egui::Modal::new(egui::Id::unique("files")).show(ctx, |ui| {
         ui.set_width(480.0);
         ui.heading(title);
         ui.label(text);
         ui.add_space(6.0);
-        let hint = if d.kind == Kind::Restore { "A .zip backup or a folder" } else { "Full path" };
+        let hint = if d.kind == Kind::Restore { crate::tr!("files-hint-restore") } else { crate::tr!("files-hint-path") };
         let resp = ui.add(egui::TextEdit::singleline(&mut d.path).hint_text(hint).desired_width(f32::INFINITY));
         if resp.changed() {
             d.error = None;
@@ -245,20 +246,20 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         go = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         ui.horizontal(|ui| {
             let choices: &[(&str, Browse)] = match d.kind {
-                Kind::Backup => &[("Browse…", Browse::SaveZip)],
-                Kind::Restore => &[("Choose zip…", Browse::OpenZip), ("Choose folder…", Browse::Folder)],
-                Kind::Folder => &[("Browse…", Browse::Folder)],
-                Kind::Export if d.notes.len() == 1 => &[("Browse…", Browse::SaveNote)],
-                Kind::Export => &[("Browse…", Browse::SaveZip)],
-                Kind::Html => &[("Browse…", Browse::SaveHtml)],
+                Kind::Backup => &[("files-browse", Browse::SaveZip)],
+                Kind::Restore => &[("files-choose-zip", Browse::OpenZip), ("files-choose-folder", Browse::Folder)],
+                Kind::Folder => &[("files-browse", Browse::Folder)],
+                Kind::Export if d.notes.len() == 1 => &[("files-browse", Browse::SaveNote)],
+                Kind::Export => &[("files-browse", Browse::SaveZip)],
+                Kind::Html => &[("files-browse", Browse::SaveHtml)],
             };
-            for (label, what) in choices {
-                if ui.add_enabled(d.browse.is_none(), egui::Button::new(*label)).clicked() {
+            for (id, what) in choices {
+                if ui.add_enabled(d.browse.is_none(), egui::Button::new(text_of(id))).clicked() {
                     d.browse = Some(browse(*what, &d.path, ctx));
                 }
             }
             if let Some(dir) = default_dir.filter(|_| d.kind == Kind::Folder)
-                && ui.button("Default folder").on_hover_text("Where syspad keeps notes if you choose nothing").clicked()
+                && ui.button(crate::tr!("files-default-folder")).on_hover_text(crate::tr!("files-default-folder-hover")).clicked()
             {
                 d.path = dir.display().to_string();
                 d.error = None;
@@ -271,12 +272,12 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         if asking {
             let file = typed_path(&d.path).ok().and_then(|p| target(d.kind, d.notes.len(), p));
             let name = file.map(|(p, _)| p.display().to_string()).unwrap_or_default();
-            ui.colored_label(ui.visuals().warn_fg_color, format!("{name} already exists. Replace it?"));
+            ui.colored_label(ui.visuals().warn_fg_color, crate::tr!("files-replace-ask", path = name));
         }
         ui.separator();
         ui.horizontal(|ui| {
-            go |= ui.button(if asking { "Replace" } else { button }).clicked();
-            cancel = ui.button("Cancel").clicked();
+            go |= ui.button(if asking { crate::tr!("files-replace") } else { button.clone() }).clicked();
+            cancel = ui.button(crate::tr!("cancel")).clicked();
         });
     });
     // Enter in the text box also counts as leaving it, so only Esc closes here.

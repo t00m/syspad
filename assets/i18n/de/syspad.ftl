@@ -378,3 +378,125 @@ attach-pick = Anhänge hinzufügen
 import-title = Import
 file-types-title = Dateitypen
 ok = OK
+
+# Files dialog, Attachments and Images, preview buttons.
+files-cant-back-up = Sicherung nicht möglich: { $error }
+files-backed-up = { $n ->
+    [one] 1 Datei gesichert in { $path }
+   *[other] { $n } Dateien gesichert in { $path }
+}
+files-cant-export = Export nicht möglich: { $error }
+files-exported = { $notes } nach { $path } exportiert
+files-no-note = Es gibt keine Notiz zum Exportieren
+files-exported-html = { $path } exportiert. Drucken Sie es im Webbrowser, um ein PDF zu erhalten
+files-cant-restore = Wiederherstellung nicht möglich: { $error }
+files-restored = { $n ->
+    [one] 1 Datei wiederhergestellt
+   *[other] { $n } Dateien wiederhergestellt
+}
+files-restored-both = , davon { $n } neben einer anderen Version
+files-restored-same = . { $n } bereits vorhanden
+files-cant-use = { $path } kann nicht verwendet werden: { $error }
+files-no-dialog = Der Dateidialog des Systems ist nicht verfügbar. Geben Sie den Pfad ein
+files-backup-title = Notizen sichern
+files-backup-text = Speichert alle Notizen, Vorlagen und Lesezeichen in einer ZIP-Datei. Der Papierkorb ist nicht enthalten.
+files-backup-button = Sichern
+files-restore-title = Notizen wiederherstellen
+files-restore-text = Fügt die Notizen einer Sicherung diesem Notizordner hinzu. Nichts wird gelöscht oder überschrieben: Weicht eine Notiz ab, bleiben beide Versionen erhalten.
+files-restore-button = Wiederherstellen
+files-folder-title = Notizordner
+files-folder-text = syspad liest und speichert Notizen hier, jetzt und in künftigen Sitzungen. Ihre Notizen werden nicht verschoben.
+files-folder-button = Diesen Ordner verwenden
+files-export-note-title = Notiz exportieren
+files-export-note-text = Speichert eine Kopie der Notiz als Markdown-Datei.
+files-export-notes-title = Notizen exportieren
+files-export-notes-text = Speichert eine Kopie der ausgewählten Notizen in einer ZIP-Datei.
+files-export-button = Exportieren
+files-html-title = Als HTML exportieren
+files-html-text = Speichert die Notiz als eine Webseite mit eingebetteten Bildern. Ein Webbrowser zeigt sie an und druckt sie als PDF.
+files-hint-restore = Eine .zip-Sicherung oder ein Ordner
+files-hint-path = Vollständiger Pfad
+files-browse = Durchsuchen…
+files-choose-zip = ZIP wählen…
+files-choose-folder = Ordner wählen…
+files-default-folder = Standardordner
+files-default-folder-hover = Wo syspad Notizen ablegt, wenn Sie nichts wählen
+files-replace-ask = { $path } existiert bereits. Ersetzen?
+files-replace = Ersetzen
+files-full-path = Geben Sie einen vollständigen Pfad an
+attach-cant-read = { $kind ->
+    [image] Die Bilder können nicht gelesen werden: { $error }
+   *[attachment] Die Anhänge können nicht gelesen werden: { $error }
+}
+attach-not-found = { $kind ->
+    [image] Bild nicht gefunden: { $name }
+   *[attachment] Anhang nicht gefunden: { $name }
+}
+attach-cant-add = { $name } kann nicht hinzugefügt werden: { $error }
+attach-added = { $name } hinzugefügt
+attach-added-attachments = { $n } Anhänge hinzugefügt
+attach-added-images = { $n } Bilder hinzugefügt
+attach-added-files = { $n } Dateien hinzugefügt
+attach-copied = { $link } kopiert
+attach-add-hover = { $kind ->
+    [image] Dateien in den Bilderordner kopieren, je höchstens 10 MB. Bilder kommen nach resources/images, andere Dateien nach resources/attachments
+   *[attachment] Dateien in den Anhangsordner kopieren, je höchstens 10 MB. Bilder kommen nach resources/images, andere Dateien nach resources/attachments
+}
+attach-add = { $kind ->
+    [image] + Bild hinzufügen
+   *[attachment] + Anhang hinzufügen
+}
+attach-search = { $kind ->
+    [image] Bilder durchsuchen
+   *[attachment] Anhänge durchsuchen
+}
+attach-none = { $kind ->
+    [image] Keine Bilder
+   *[attachment] Keine Anhänge
+}
+attach-no-match = { $kind ->
+    [image] Kein Bild passt
+   *[attachment] Kein Anhang passt
+}
+attach-click = Klicken Sie auf eine Datei, um ihren Link zu kopieren.
+attach-open = Mit dem zugehörigen Programm öffnen
+attach-rename = { $kind ->
+    [image] Bild umbenennen
+   *[attachment] Anhang umbenennen
+}
+attach-trash-hover = { $kind ->
+    [image] Bild in den Papierkorb
+   *[attachment] Anhang in den Papierkorb
+}
+attach-copy-link = Link kopieren
+attach-files = { $n } Dateien
+attach-add-as = { $what } hinzufügen als
+attach-as-attachments = Anhänge
+attach-as-attachments-hover = Unverändert kopieren: Bilder nach resources/images, andere Dateien nach resources/attachments
+attach-as-notes = Notizen
+attach-as-notes-hover = Textdateien als neue Notizen importieren
+attach-rename-title = { $kind ->
+    [image] Bild umbenennen
+   *[attachment] Anhang umbenennen
+}
+attach-links-stay = Links auf den alten Namen in Notizen werden nicht geändert.
+attach-rename-button = Umbenennen
+attach-renamed = { $old } in { $new } umbenannt
+attach-trash-ask = { $kind ->
+    [image] Bild { $name } in den Papierkorb verschieben? Sie können es aus .trash im Notizordner wiederherstellen.
+   *[attachment] Anhang { $name } in den Papierkorb verschieben? Sie können ihn aus .trash im Notizordner wiederherstellen.
+}
+attach-trashed = { $kind ->
+    [image] Bild { $name } in den Papierkorb verschoben
+   *[attachment] Anhang { $name } in den Papierkorb verschoben
+}
+attach-cant-trash = { $kind ->
+    [image] Bild { $name } kann nicht in den Papierkorb verschoben werden: { $error }
+   *[attachment] Anhang { $name } kann nicht in den Papierkorb verschoben werden: { $error }
+}
+preview-open = { $name } öffnen
+preview-undone = Als nicht erledigt markieren
+preview-done = Als erledigt markieren
+preview-copy = Kopieren
+preview-copy-block = Diesen Codeblock kopieren
+preview-copy-commands = Die Befehle kopieren, ohne Prompts und Ausgabe
