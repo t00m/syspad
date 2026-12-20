@@ -721,20 +721,23 @@ impl SyspadApp {
         }
     }
 
+    /// Notes that link to the note with this file name, as label and file name.
+    fn backlink_rows(&self, name: &str) -> Vec<(String, String)> {
+        let label = |m: &NoteMeta| {
+            let title = crate::links::plain_title(&m.title);
+            let title = if title.is_empty() { note_name(&m.path) } else { title.to_string() };
+            format!("{title} · {}", m.project)
+        };
+        self.index.linking_to(name).into_iter().map(|m| (label(m), note_name(&m.path))).collect()
+    }
+
     /// Notes that link to the note of the active tab, as label and file name.
     fn backlinks(&mut self) -> &[(String, String)] {
         let path = self.session.meta.as_ref().map(|m| m.path.clone());
         let key = path.clone().map(|p| (p, self.index_gen));
         if self.backlinks.0 != key {
             let name = path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
-            let rows = name.map(|name| {
-                let label = |m: &NoteMeta| {
-                    let title = crate::links::plain_title(&m.title);
-                    let title = if title.is_empty() { note_name(&m.path) } else { title.to_string() };
-                    format!("{title} · {}", m.project)
-                };
-                self.index.linking_to(&name).into_iter().map(|m| (label(m), note_name(&m.path))).collect()
-            });
+            let rows = name.map(|name| self.backlink_rows(&name));
             self.backlinks = (key, rows.unwrap_or_default());
         }
         &self.backlinks.1

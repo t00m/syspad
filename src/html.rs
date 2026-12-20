@@ -28,6 +28,7 @@ tr:nth-child(even) td { background: #fafafa; }
 img { max-width: 100%; height: auto; }
 ul.contains-task-list, li:has(> input[type=checkbox]) { list-style: none; }
 li > input[type=checkbox] { margin: 0 .4em 0 -1.3em; }
+.metadata { margin-top: 3em; }
 .properties { font-size: 13px; color: #444; margin: 0 0 1.5em; }
 .properties th { background: #f2f2f2; font-weight: 600; white-space: nowrap; }
 .admonition { border-left: 4px solid #aaa; background: #f8f8f8; padding: .5em 1em; margin: 1em 0; border-radius: 3px; }
@@ -43,6 +44,7 @@ li > input[type=checkbox] { margin: 0 .4em 0 -1.3em; }
   pre, table, img, .admonition, blockquote { break-inside: avoid; }
   h1, h2, h3, h4, h5 { break-after: avoid; }
   a { color: inherit; }
+  .metadata { margin-top: 0; break-before: page; }
 }
 "#;
 
@@ -181,23 +183,32 @@ fn body_html(text: &str, base: &Path) -> String {
 }
 
 /// The whole page of a note. `base` is the notes folder, where its images are.
-pub fn page(text: &str, base: &Path, title: &str) -> String {
+/// `linked_from` names the notes that link to this one; they follow the body, and the metadata comes last, on a page of its own when printed.
+pub fn page(text: &str, base: &Path, title: &str, linked_from: &[String]) -> String {
     let (props, body) = match front_matter(text) {
         Some((pairs, range)) => (pairs, &text[range.end..]),
         None => (Vec::new(), text),
     };
+    let mut links = String::new();
+    if !linked_from.is_empty() {
+        links.push_str("<section class=\"linked-from\">\n<h2>Linked from</h2>\n<ul>\n");
+        for name in linked_from {
+            links.push_str(&format!("<li>{}</li>\n", escape(name)));
+        }
+        links.push_str("</ul>\n</section>\n");
+    }
     let mut table = String::new();
     let pairs: Vec<_> = props.iter().filter(|(k, _)| !k.is_empty()).collect();
     if !pairs.is_empty() {
-        table.push_str("<table class=\"properties\">\n");
+        table.push_str("<section class=\"metadata\">\n<h2>Metadata</h2>\n<table class=\"properties\">\n");
         for (k, v) in pairs {
             table.push_str(&format!("<tr><th>{}</th><td>{}</td></tr>\n", escape(k), escape(v)));
         }
-        table.push_str("</table>\n");
+        table.push_str("</table>\n</section>\n");
     }
     format!(
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <meta name=\"generator\" content=\"syspad\">\n<title>{}</title>\n<style>{STYLE}</style>\n</head>\n<body>\n{table}{}</body>\n</html>\n",
+         <meta name=\"generator\" content=\"syspad\">\n<title>{}</title>\n<style>{STYLE}</style>\n</head>\n<body>\n{}{links}{table}</body>\n</html>\n",
         escape(title),
         body_html(body, base)
     )
@@ -220,7 +231,7 @@ mod tests {
     fn page_has_title_properties_and_body() {
         let tmp = tempfile::tempdir().unwrap();
         let text = "---\nStatus: Open\nSummary: Fix <disk>.\n---\n# Disk full\n\n- [ ] extend /var\n\n| a | b |\n|---|---|\n| 1 | 2 |\n";
-        let html = page(text, tmp.path(), "Disk full & more");
+        let html = page(text, tmp.path(), "Disk full & more", &["Patch weekend · infra".into()]);
         assert!(html.starts_with("<!DOCTYPE html>"));
         assert!(html.contains("<title>Disk full &amp; more</title>"));
         assert!(html.contains("<tr><th>Summary</th><td>Fix &lt;disk&gt;.</td></tr>"), "{html}");
@@ -228,6 +239,18 @@ mod tests {
         assert!(html.contains("type=\"checkbox\""));
         assert!(html.contains("<table>"));
         assert!(!html.contains("<script"));
+        // Body first, then the notes that link here, then the metadata.
+        let (body, links, meta) = (html.find("<h1>Disk full</h1>"), html.find("<h2>Linked from</h2>"), html.find("<h2>Metadata</h2>"));
+        assert!(body < links && links < meta && body.is_some(), "{html}");
+        assert!(html.contains("<li>Patch weekend · infra</li>"));
+        assert!(html.contains("break-before: page"));
+    }
+
+    #[test]
+    fn page_without_metadata_or_links_has_no_empty_sections() {
+        let tmp = tempfile::tempdir().unwrap();
+        let html = page("# Plain\n", tmp.path(), "Plain", &[]);
+        assert!(!html.contains("<h2>Metadata</h2>") && !html.contains("<h2>Linked from</h2>"), "{html}");
     }
 
     #[test]

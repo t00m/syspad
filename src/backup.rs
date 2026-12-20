@@ -151,11 +151,12 @@ pub fn export(notes: &[PathBuf], target: &Path, replace: bool) -> io::Result<()>
 }
 
 /// Writes one note as a self-contained HTML page. Its images, found in `notes_dir`, go inside the page.
-pub fn export_html(note: &Path, notes_dir: &Path, target: &Path, replace: bool) -> io::Result<()> {
+/// `linked_from` names the notes that link to it.
+pub fn export_html(note: &Path, notes_dir: &Path, linked_from: &[String], target: &Path, replace: bool) -> io::Result<()> {
     let text = fs::read_to_string(note).map_err(|e| context(e, note))?;
     let title = crate::links::plain_title(&crate::store::title_in(&text)).to_string();
     let title = if title.is_empty() { note.file_name().unwrap_or_default().to_string_lossy().into_owned() } else { title };
-    let page = crate::html::page(&text, notes_dir, &title);
+    let page = crate::html::page(&text, notes_dir, &title, linked_from);
     write_target(target, replace, |tmp| {
         let mut file = private_file(tmp)?;
         file.write_all(page.as_bytes())?;
