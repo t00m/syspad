@@ -167,7 +167,7 @@ A record can have a **Due** date, such as `Due: 2026-12-24`. The Tasks view and 
 
 ### Start a change from a procedure
 
-A note whose Category is Procedure shows **Start a change** at the top of the metadata pane in the preview; the command palette has it too. It opens a new Change record in the same project: Category Record, WorkType Change, Status Open, the Priority, Server, SID, Product and other properties of the procedure, a link to it, and its steps as task boxes, with the commands under each step. The record opens in the preview, unsaved. Ctrl+S saves it.
+A note whose Category is Procedure shows **Start a change** at the top of the metadata pane in the preview; the command palette has it too. It opens a new Change record in the same project, titled `Change: ` and the title of the procedure. It has Category Record, WorkType Change, Status Open, the Priority, Server, SID, Product and other properties of the procedure, a link to it, and its steps as task boxes, with the commands under each step. The record opens in the preview, unsaved. Ctrl+S saves it.
 
 In the preview of a record (a Change, Incident, Task or Meeting), ticking a box adds the time, such as `(done 2026-12-20 14:32)`, so the note shows when each step was done. Clearing the box takes the time away.
 

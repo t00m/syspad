@@ -101,7 +101,7 @@ pub fn change_from(text: &str, file_name: &str, now: NaiveDateTime) -> String {
         steps = format!("- [ ] Follow {link}");
     }
     format!(
-        "---\n{front}---\n\n# {title}\n\n## Overview\n\nRun of {link}, started {}.\n\n## Impact\n\n## Rollback\n\n## Steps\n\n{steps}\n\n## References\n\n- {link}\n",
+        "---\n{front}---\n\n# Change: {title}\n\n## Overview\n\nRun of {link}, started {}.\n\n## Impact\n\n## Rollback\n\n## Steps\n\n{steps}\n\n## References\n\n- {link}\n",
         now.format("%Y-%m-%d %H:%M")
     )
 }
@@ -147,7 +147,7 @@ mod tests {
     fn a_change_is_made_from_a_procedure() {
         let change = change_from(PROC, "20261201_090000-infra.md", now());
         assert!(is_record(&change) && !is_procedure(&change) && is_procedure(PROC));
-        assert!(change.starts_with("---\nAuthor: Tomás\nCategory: Record\nDate: 2026-12-20 14:30\nDocType: Reference\nPriority: High\nProduct: RHEL\nScope: Unix Administration\nStatus: Open\nSummary: Run the procedure Update the kernel.\nTag: kernel\nTopic: Upgrade\nWorkType: Change\n---\n\n# Update the kernel\n"), "{change}");
+        assert!(change.starts_with("---\nAuthor: Tomás\nCategory: Record\nDate: 2026-12-20 14:30\nDocType: Reference\nPriority: High\nProduct: RHEL\nScope: Unix Administration\nStatus: Open\nSummary: Run the procedure Update the kernel.\nTag: kernel\nTopic: Upgrade\nWorkType: Change\n---\n\n# Change: Update the kernel\n"), "{change}");
         assert!(change.contains("Run of [Update the kernel](20261201_090000-infra.md), started 2026-12-20 14:30."));
         assert!(change.contains("## Steps\n\n- [ ] Update the package:"));
         assert!(change.ends_with("## References\n\n- [Update the kernel](20261201_090000-infra.md)\n"));

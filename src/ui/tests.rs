@@ -8642,6 +8642,7 @@ fn a_procedure_starts_a_change_whose_ticks_keep_their_time() {
     assert!(s.text.contains("Category: Record\n") && s.text.contains("Server: web01\n") && s.text.contains("WorkType: Change\n"), "{}", s.text);
     assert!(s.text.contains("- [ ] Stop it.\n- [ ] Start it.\n"), "{}", s.text);
     assert!(s.text.contains("[Restart nginx](20261201_090000-infra.md)"), "{}", s.text);
+    assert!(s.text.contains("\n# Change: Restart nginx\n"), "{}", s.text);
     assert!(h.state().preview && s.is_dirty());
     assert_eq!(h.state().tabs.len(), 2);
     h.get_all_by_role(Role::CheckBox).next().unwrap().click();
