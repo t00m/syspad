@@ -2552,12 +2552,42 @@ fn one_note_is_exported_as_markdown() {
     export_to(&mut h, &out);
     assert!(h.state().files.is_none());
     assert_eq!(read(tmp.path(), "copy.md"), "Rotate logs");
-    // A file that exists is not replaced.
+    // A file that exists is replaced only after asking.
     fs::write(tmp.path().join("copy.md"), "mine").unwrap();
     row_menu(&mut h, 1, "Export…");
     export_to(&mut h, &out);
-    h.get_by_label_contains("already exists");
+    h.get_by_label(&format!("{} already exists. Replace it?", tmp.path().join("copy.md").display()));
     assert_eq!(read(tmp.path(), "copy.md"), "mine");
+    h.get_by_label("Replace").click();
+    h.run();
+    assert!(h.state().files.is_none());
+    assert_eq!(read(tmp.path(), "copy.md"), "Rotate logs");
+}
+
+#[test]
+fn a_changed_path_is_asked_about_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, out) = (tmp.path().join("notes"), tmp.path().join("copy"));
+    fs::create_dir(&dir).unwrap();
+    seed(&dir);
+    fs::write(tmp.path().join("copy.md"), "mine").unwrap();
+    fs::write(tmp.path().join("other.md"), "theirs").unwrap();
+    let mut h = harness(&dir);
+    open_day(&mut h, "2026-12-01");
+    row_menu(&mut h, 1, "Export…");
+    export_to(&mut h, &out);
+    h.get_by_label("Replace");
+    // Another path: the question was about the first file only.
+    h.state_mut().files.as_mut().unwrap().path = tmp.path().join("other").display().to_string();
+    h.run();
+    assert!(h.query_by_label("Replace").is_none());
+    h.get_by_label("Export").click();
+    h.run();
+    h.get_by_label_contains("other.md already exists");
+    assert_eq!((read(tmp.path(), "copy.md"), read(tmp.path(), "other.md")), ("mine".into(), "theirs".into()));
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert!(h.state().files.is_none());
 }
 
 #[test]
@@ -7852,9 +7882,17 @@ fn note_is_exported_as_html_with_its_images() {
     assert!(status.ends_with("Print it from the web browser to get a PDF"), "{status}");
     // The web browser shows the page.
     assert_eq!(*opened.lock().unwrap(), [out.join("disk.html")]);
-    // The palette exports the open note, once it is saved.
+    // The palette exports the open note, once it is saved. The page is there: Replace overwrites it.
     open_note(&mut h, "Disk full");
     palette(&mut h, "Export as HTML");
     press(&mut h, Modifiers::NONE, Key::Enter);
     h.get_by_label("Export as HTML");
+    export_to(&mut h, &out.join("disk"));
+    h.get_by_label_contains("disk.html already exists. Replace it?");
+    fs::write(out.join("disk.html"), "old").unwrap();
+    h.get_by_label("Replace").click();
+    h.run();
+    assert!(h.state().files.is_none());
+    assert!(fs::read_to_string(out.join("disk.html")).unwrap().contains("<title>Disk full</title>"));
+    assert_eq!(opened.lock().unwrap().len(), 2);
 }
