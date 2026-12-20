@@ -1,4 +1,13 @@
-//! Languages of the interface.
+//! Languages of the interface and their texts, from the Fluent files in `assets/i18n/`.
+
+use i18n_embed::fluent::FluentLanguageLoader;
+use i18n_embed::{I18nAssets, LanguageLoader};
+use rust_embed::RustEmbed;
+
+/// The translation files, built into the program.
+#[derive(RustEmbed)]
+#[folder = "assets/i18n/"]
+struct Files;
 
 /// A language syspad can show its interface in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +53,11 @@ impl Lang {
         }
     }
 
+    /// The tag as a language identifier for Fluent.
+    fn id(self) -> i18n_embed::unic_langid::LanguageIdentifier {
+        self.tag().parse().expect("tags are valid")
+    }
+
     /// True for translations no native speaker has reviewed yet.
     pub fn beta(self) -> bool {
         matches!(self, Lang::De | Lang::Fr | Lang::PtBr | Lang::It)
@@ -67,6 +81,67 @@ pub fn resolve(language: crate::settings::Language, system: Option<&str>) -> Lan
 pub fn system_locale() -> Option<String> {
     // Tests must not depend on the language of the computer that runs them.
     if cfg!(test) { None } else { sys_locale::get_locale() }
+}
+
+/// The texts of one language, English where a text has no translation.
+pub struct Texts {
+    lang: Lang,
+    loader: FluentLanguageLoader,
+}
+
+impl Texts {
+    /// The built-in texts of a language.
+    pub fn new(lang: Lang) -> Result<Self, String> {
+        Self::load(lang, &Files)
+    }
+
+    /// The English texts. They are checked at build time by `fl!`.
+    pub fn english() -> Self {
+        Self::new(Lang::En).expect("the English texts are built in")
+    }
+
+    fn load(lang: Lang, files: &dyn I18nAssets) -> Result<Self, String> {
+        let loader = FluentLanguageLoader::new("syspad", Lang::En.id());
+        let path = format!("{}/{}", lang.tag(), loader.language_file_name());
+        // i18n-embed panics on a language without a file, so check first.
+        if files.get_files(&path).is_empty() {
+            return Err(format!("{path} is missing"));
+        }
+        loader.load_languages(files, &[lang.id()]).map_err(|e| e.to_string())?;
+        // Isolation marks are for right-to-left text, which syspad does not show.
+        loader.set_use_isolating(false);
+        Ok(Self { lang, loader })
+    }
+
+    pub fn lang(&self) -> Lang {
+        self.lang
+    }
+
+    /// The loader for `fl!`.
+    pub fn loader(&self) -> &FluentLanguageLoader {
+        &self.loader
+    }
+}
+
+/// Fails, naming the file, if a translation does not parse, has a text English lacks or has an em dash.
+#[cfg(test)]
+fn check_translations(files: &[(String, String)]) -> Result<(), String> {
+    use fluent_syntax::ast::Entry;
+    let ids = |path: &str, text: &str| -> Result<Vec<String>, String> {
+        let resource = fluent_syntax::parser::parse(text).map_err(|(_, e)| format!("{path} does not parse: {e:?}"))?;
+        Ok(resource.body.iter().filter_map(|e| if let Entry::Message(m) = e { Some(m.id.name.to_string()) } else { None }).collect())
+    };
+    let english = files.iter().find(|(p, _)| p.starts_with("en/")).ok_or("no English file")?;
+    let known = ids(&english.0, &english.1)?;
+    for (path, text) in files {
+        if text.contains('\u{2014}') {
+            return Err(format!("{path} has an em dash"));
+        }
+        if let Some(id) = ids(path, text)?.into_iter().find(|id| !known.contains(id)) {
+            return Err(format!("{path} has {id}, which English lacks"));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -102,5 +177,62 @@ mod tests {
         assert_eq!(resolve(Language::System, None), Lang::En);
         // Tests always run in English, whatever the computer is set to.
         assert_eq!(system_locale(), None);
+    }
+
+    /// Translation files held in memory, for tests.
+    struct Mem(Vec<(&'static str, &'static str)>);
+
+    impl I18nAssets for Mem {
+        fn get_files(&self, file_path: &str) -> Vec<std::borrow::Cow<'_, [u8]>> {
+            self.0.iter().filter(|(p, _)| *p == file_path).map(|(_, t)| t.as_bytes().into()).collect()
+        }
+        fn filenames_iter(&self) -> Box<dyn Iterator<Item = String> + '_> {
+            Box::new(self.0.iter().map(|(p, _)| p.to_string()))
+        }
+    }
+
+    #[test]
+    fn missing_text_falls_back_to_english() {
+        let files = Mem(vec![("en/syspad.ftl", "a = Apple\nb = Banana\n"), ("es/syspad.ftl", "a = Manzana\n")]);
+        let texts = Texts::load(Lang::Es, &files).unwrap();
+        assert_eq!(texts.lang(), Lang::Es);
+        assert_eq!(texts.loader().get("a"), "Manzana");
+        assert_eq!(texts.loader().get("b"), "Banana");
+        // A language with no file is an error, not English in disguise.
+        let err = Texts::load(Lang::De, &files).err().unwrap();
+        assert!(err.contains("de/syspad.ftl"), "{err}");
+    }
+
+    #[test]
+    fn translations_are_built_in() {
+        assert!(Files::get("en/syspad.ftl").is_some());
+        assert!(Files::get("es/syspad.ftl").is_some());
+        assert_eq!(Texts::new(Lang::Es).unwrap().loader().get("settings-title"), "Ajustes");
+        assert_eq!(Texts::english().loader().get("settings-title"), "Settings");
+    }
+
+    #[test]
+    fn values_have_no_isolation_marks() {
+        let files = Mem(vec![("en/syspad.ftl", "saved = Saved in { $path }\n")]);
+        let texts = Texts::load(Lang::En, &files).unwrap();
+        let args = std::collections::HashMap::from([("path", "/tmp/x")]);
+        assert_eq!(texts.loader().get_args("saved", args), "Saved in /tmp/x");
+    }
+
+    #[test]
+    fn translations_match_english() {
+        let files: Vec<(String, String)> = Files::iter()
+            .map(|p| (p.to_string(), String::from_utf8(Files::get(&p).unwrap().data.to_vec()).unwrap()))
+            .collect();
+        check_translations(&files).unwrap();
+        let en = ("en/syspad.ftl".to_string(), "a = Apple\n".to_string());
+        let extra = ("es/syspad.ftl".to_string(), "a = Manzana\nz = Zeta\n".to_string());
+        let err = check_translations(&[en.clone(), extra]).unwrap_err();
+        assert!(err.contains("es/syspad.ftl") && err.contains('z'), "{err}");
+        let dash = ("fr/syspad.ftl".to_string(), "a = Pomme \u{2014} rouge\n".to_string());
+        let err = check_translations(&[en.clone(), dash]).unwrap_err();
+        assert!(err.contains("fr/syspad.ftl") && err.contains("em dash"), "{err}");
+        let broken = ("it/syspad.ftl".to_string(), "a = \n= nothing\n".to_string());
+        assert!(check_translations(&[en, broken]).unwrap_err().contains("it/syspad.ftl"));
     }
 }
