@@ -163,11 +163,17 @@ pub(super) fn show(
             blocks_ui(ui, blocks, &mut d);
             toggled = d.toggled;
             if !backlinks.is_empty() {
+                // A section of its own, drawn as a `## Linked from` heading of the note would be.
+                ui.add_space(body);
+                let heading = parse("## Linked from");
+                let mut h = Draw { mark: None, marked: None, target: None, toggled: None, ..d };
+                blocks_ui(ui, heading, &mut h);
                 ui.add_space(GAP * body);
-                ui.separator();
-                ui.weak("Linked from");
                 for (label, name) in backlinks {
-                    note_link(ui, label, name);
+                    ui.horizontal(|ui| {
+                        ui.label("•");
+                        note_link(ui, label, name);
+                    });
                 }
             }
         });
