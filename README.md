@@ -492,9 +492,15 @@ Help and About are in the ☰ menu. F1 opens the help.
 
 The status bar at the bottom sums up the note: its kind from the Note's metadata, such as Procedure or Change, or **Note not classified yet**, then its lines, words and characters, the cursor line and column, and how many task boxes are ticked, such as `3/7 done`. Messages from syspad follow. The sync state and the time of the note stay on the right.
 
-Text size, theme, font and whether the TOC, the metadata editor and line numbers show are the look of the window. They are saved for this computer in `syspad.conf`, next to `notes =`, and are the same for every notes folder. Git sync and its timing are saved for each notes folder in `notes/.syspad.conf`. The first start of 1.6.0 moves the look from the notes folder to `syspad.conf`, so nothing changes on screen.
+Language, text size, theme, font and whether the TOC, the metadata editor and line numbers show are the look of the window. They are saved for this computer in `syspad.conf`, next to `notes =`, and are the same for every notes folder. Git sync and its timing are saved for each notes folder in `notes/.syspad.conf`. The first start of 1.6.0 moves the look from the notes folder to `syspad.conf`, so nothing changes on screen.
 
-**☰ > Settings…** shows all the options in one window, under **This computer** (`syspad.conf`) and **This notes folder** (`notes/.syspad.conf`): text size, font, theme, TOC, line numbers, the git sync interval and the git timeout. A change is saved and used at once. **Restore defaults** resets them all, but leaves sync on or off as it is. Sync itself is turned on or off in **☰ > Sync with git…**.
+**☰ > Settings…** shows all the options in one window, under **This computer** (`syspad.conf`) and **This notes folder** (`notes/.syspad.conf`): language, text size, font, theme, TOC, line numbers, the git sync interval and the git timeout. A change is saved and used at once. **Restore defaults** resets them all, but leaves sync on or off as it is. Sync itself is turned on or off in **☰ > Sync with git…**.
+
+### Language
+
+**☰ > Settings… > Language** chooses the language of the menus: **System default**, English, Español, Deutsch, Français, Português (Brasil) or Italiano. **System default** follows the language of your computer, and English when syspad doesn't have it. The change shows at once, with no restart. It is kept as `language` in `syspad.conf` (`system`, `en`, `es`, `de`, `fr`, `pt-BR` or `it`), and **Restore defaults** sets it back to **System default**.
+
+In syspad 1.9.0 the ☰ menu and the Settings window are translated; the rest of the window is still in English. German, French, Portuguese and Italian are marked **(beta)**: they have not been reviewed by a native speaker yet. In other languages the row reads, for example, **Idioma (Language)**, so you can always find the way back to English. The help, the command line and the sync reports stay in English. Translations are built into the program, in `assets/i18n/`.
 
 Right click in the editor for Copy, Paste, Paste as code block, Lines, Insert timestamp, Insert timeline line, Run command…, Redact secrets and Select all. The timestamp looks like `20261203 09:15:00` and goes in at the cursor. Right click in the preview for Copy selection and Copy note.
 

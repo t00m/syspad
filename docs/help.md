@@ -395,6 +395,7 @@ syspad has a light and a dark theme, both with high-contrast text: near black on
 
 **This computer** is the look of the window, the same for every notes folder. It is kept in `syspad.conf`, next to the program or in your user config folder (`~/.config/syspad` on Linux, `%APPDATA%\syspad` on Windows):
 
+- **Language** of the menus: **System default**, which follows your computer, or English, Español, Deutsch, Français, Português (Brasil) or Italiano. In 1.9.0 only the ☰ menu and this window are translated. Languages marked **(beta)** are not reviewed yet. In other languages the row also says **(Language)**, so you can find your way back. This help stays in English.
 - **Text size** and **Font** of the editor and the preview. The **Aa** button changes them too. Bold text and headings use the bold face of the font. A font with no bold face uses the bold fonts built into syspad.
 - **Theme**: **System**, **Light** or **Dark**. The **Aa** button changes it too.
 - **TOC**: the list of headings at the right of the note, shown by **Outline** in the top bar.
@@ -405,7 +406,7 @@ syspad has a light and a dark theme, both with high-contrast text: near black on
 - **Sync every**: minutes between two git syncs, 1 to 1440.
 - **git timeout**: seconds a git command may run before syspad stops it, 10 to 600.
 
-**Restore defaults** resets them all but leaves sync on or off. Before 1.6.0 the look was kept in each notes folder; the first start of 1.6.0 moves it to `syspad.conf`, so nothing changes on screen.
+**Restore defaults** resets them all, the language back to **System default**, but leaves sync on or off. Before 1.6.0 the look was kept in each notes folder; the first start of 1.6.0 moves it to `syspad.conf`, so nothing changes on screen.
 
 ## Command line
 
