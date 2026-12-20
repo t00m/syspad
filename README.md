@@ -245,6 +245,8 @@ The left panel takes at most a third of the window.
 
 Click a note to open it. The ••• button, or a right click on the note, opens a menu with all actions: **Open**, **Edit**, **Duplicate**, **Change timestamp…**, **Bookmark**, **Export…**, **Export as HTML…**, **Move to trash** and, with more than one repository, **Move to repository**.
 
+The same menu opens with a right click on a tab, on a note in **Bookmarks**, and on a record, a note or a box in **Tasks**. There it starts with **Show in Notes**: it goes to the Notes view and clears only the filters that hide the note: a period that leaves it out becomes **All**, another project becomes all projects, and a search or metadata filter that doesn't find it is cleared. Its year, month and day open, the list scrolls to it, and the note opens in a tab, if it is not the active one.
+
 - **Edit** opens the note in the editor.
 - **Duplicate** saves a copy of the note as a new note, with the current time and the same project, and opens it. If the note is open with unsaved changes, syspad asks first.
 - **Change timestamp…** gives the note another date and time, for a note written after the fact. Type it as `YYYY-MM-DD HH:MM:SS` and click **Change**: syspad renames the file, for example `20261201_193400-infra.md` to `20261130_080000-infra.md`, and keeps its text, project and bookmark. The note then sorts under its new day. If another note already has that name, syspad says so and changes nothing. With unsaved changes it asks first. The command palette has it too, for the open note.
@@ -267,7 +269,7 @@ One note is saved as a `.md` file, several notes as a zip file. Notes are export
 
 - The page is one `.html` file. Its images are inside it, so it can be mailed alone. Pictures over 10 MB, and pictures on the web, stay links.
 - It looks like the preview: headings, code blocks, tables, task boxes and KB4IT admonitions. After the note come a **Linked from** section, with the notes that link to it, and a **Metadata** section with its properties as a table. Printed, the metadata starts on a page of its own. It has no scripts.
-- Open it in a web browser and print it, choosing **Save as PDF**, to get a PDF. The page has print styles: no code block, table or picture is cut between two pages.
+- Once saved, it opens in your web browser. Print it there, choosing **Save as PDF**, to get a PDF. The page has print styles: no code block, table or picture is cut between two pages.
 - The command palette has **Export as HTML…** for the open note. Like **Export…**, it exports the saved text.
 
 ## Tasks
@@ -277,7 +279,7 @@ One note is saved as a `.md` file, several notes as a zip file. Notes are export
 - **Open records**: notes whose metadata makes them a record still open: `WorkType` is Change, Incident, Task or Meeting, and `Status` is New, Open, Draft or Planned. They are grouped in one node per kind: Change, Incident, Task and Meeting. In each, the highest `Priority` comes first, from Critical to Low, then notes without one; within a priority, the newest first. Each row shows the title, then the kind, status, priority, project and date.
 - **Open boxes**: every `- [ ]` box not ticked yet, in one node per note, named by its title and project, newest note first. Boxes inside code blocks don't count, as in the status bar.
 
-Click a record to open its note. Click a box to open its note at that box. Tick the box in the preview and save: it leaves the list. The lists follow every save, and every change another program makes.
+Click a record to open its note. Click a box to open its note at that box. A right click on a record, a note or a box opens the note menu of the Notes view, with **Show in Notes** first. Tick the box in the preview and save: it leaves the list. The lists follow every save, and every change another program makes.
 
 ## Templates
 
@@ -465,6 +467,7 @@ Each note you open gets its own tab above the editor. A note is open only once: 
 - Every tab keeps its own undo history and its own preview setting, also when syspad loads a newer version of its file.
 - The tab of a note with unsaved changes is red; the active one also has a blue line at its bottom. Hover it to see the file name and `not saved`.
 - Close a tab with the × at its right end, a middle click or Ctrl+W. If the note has unsaved changes, syspad shows the tab and asks first.
+- A right click on the tab of a saved note opens the note menu of the Notes view, with **Show in Notes** first.
 - Opening another note or tab never asks about unsaved changes; several tabs can be red at once.
 - ➕, left of the tabs, and Ctrl+N start a new note. They use a tab that is still empty, if there is one.
 - When you go to a tab whose file was changed by another program, syspad loads the new text.

@@ -52,6 +52,7 @@ Each note you open gets its own tab above the editor.
 - A note opens only once: clicking its row again goes to its tab.
 - The blue ➕ left of the tabs and Ctrl+N start a new note. First they ask for a template: see [Templates](#templates).
 - Close a tab with its ×, a middle click or Ctrl+W.
+- A right click on the tab of a saved note opens its note menu, with **Show in Notes**.
 - Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous tab.
 - A note you open shows in the preview, unless it has nothing after its metadata. New notes, notes from a template and duplicates open in the editor.
 - Every tab keeps its own undo history and preview setting.
@@ -193,7 +194,9 @@ Narrow the list down with:
 
 The ••• button or a right click on a note opens its actions: **Open**, **Edit**, **Duplicate**, **Change timestamp…**, **Bookmark**, **Export…**, **Export as HTML…**, **Move to trash** and, with more than one repository, **Move to repository**.
 
-- **Export as HTML…** saves the note as one web page, with its images inside it. After the note come **Linked from**, with the notes that link to it, and **Metadata**, with its properties as a table; printed, the metadata starts on a new page. Open it in a web browser to read it, or print it there and choose **Save as PDF**. As with **Export…**, the saved text is exported. The command palette runs it for the open note.
+The same menu opens with a right click on a tab, on a note in **Bookmarks** and on a record, a note or a box in **Tasks**. There it starts with **Show in Notes**: it goes to the Notes view, clears the filters that hide the note (period, project, search or metadata), opens its day and scrolls to it. The note opens in a tab, if it is not the active one.
+
+- **Export as HTML…** saves the note as one web page, with its images inside it. After the note come **Linked from**, with the notes that link to it, and **Metadata**, with its properties as a table; printed, the metadata starts on a new page. Your web browser shows it once it is saved; print it there and choose **Save as PDF** to get a PDF. As with **Export…**, the saved text is exported. The command palette runs it for the open note.
 
 - **Change timestamp…** gives the note another date and time. Type it as `YYYY-MM-DD HH:MM:SS` and click **Change**: the file is renamed, its text, project and bookmark stay, and the note moves to its new day. If another note already has that name, syspad says the name already exists and changes nothing. Unsaved changes are asked about first. The command palette runs it for the open note.
 
@@ -211,7 +214,7 @@ The list follows the notes folder: a note another program adds, renames or remov
 - **Open records**: notes whose metadata makes them a Change, Incident, Task or Meeting with a Status of New, Open, Draft or Planned, in one node per kind. The highest Priority comes first, then the newest. Each row shows the kind, the status, the priority, the project and the date.
 - **Open boxes**: every `- [ ]` box not ticked yet, in one node per note, newest note first. Boxes in code blocks don't count.
 
-Click a row to open its note; a box opens the note at that box. Tick a box in the preview and save the note: it leaves the list.
+Click a row to open its note; a box opens the note at that box. A right click gives the note menu, with **Show in Notes**. Tick a box in the preview and save the note: it leaves the list.
 
 ## Templates
 
