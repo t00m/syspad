@@ -3492,6 +3492,7 @@ dependencies = [
  "rfd",
  "serde_json",
  "skrifa",
+ "sys-locale",
  "tempfile",
  "unicode-normalization",
  "winresource",
