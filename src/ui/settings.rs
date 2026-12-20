@@ -26,62 +26,68 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     let mut act = None;
     let modal = egui::Modal::new(egui::Id::unique("settings")).show(ctx, |ui| {
         ui.set_width(460.0);
-        ui.heading(fl!(app.texts.loader(), "settings-title"));
-        ui.strong("This computer");
-        ui.weak(format!("Saved in {}", machine.display()));
+        let t = app.texts.loader();
+        ui.heading(fl!(t, "settings-title"));
+        ui.strong(fl!(t, "settings-this-computer"));
+        ui.weak(fl!(t, "settings-saved-in", path = machine.display().to_string()));
         egui::Grid::new("settings-text").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
             let label = ui.label(language_label(app));
             language_choice(app, ui, label.id);
             ui.end_row();
-            ui.label("Text size");
-            let size = egui::DragValue::new(&mut app.settings.font_size).range(MIN_SIZE..=MAX_SIZE).speed(0.2).fixed_decimals(0).suffix(" pt");
+            ui.label(fl!(app.texts.loader(), "settings-text-size"));
+            let pt = format!(" {}", fl!(app.texts.loader(), "settings-points-unit"));
+            let size = egui::DragValue::new(&mut app.settings.font_size).range(MIN_SIZE..=MAX_SIZE).speed(0.2).fixed_decimals(0).suffix(pt);
             ui.add(size);
             ui.end_row();
-            let label = ui.label("Font");
+            let label = ui.label(fl!(app.texts.loader(), "settings-font"));
             family = font_choice(app, ui, label.id);
             ui.end_row();
-            ui.label("Theme");
+            let t = app.texts.loader();
+            ui.label(fl!(t, "settings-theme"));
             ui.horizontal(|ui| {
                 use crate::settings::Theme;
-                ui.selectable_value(&mut app.settings.theme, Theme::System, "System").on_hover_text("Light or dark, as your system");
-                ui.selectable_value(&mut app.settings.theme, Theme::Light, "Light");
-                ui.selectable_value(&mut app.settings.theme, Theme::Dark, "Dark");
+                ui.selectable_value(&mut app.settings.theme, Theme::System, fl!(t, "settings-theme-system"))
+                    .on_hover_text(fl!(t, "settings-theme-system-hover"));
+                ui.selectable_value(&mut app.settings.theme, Theme::Light, fl!(t, "settings-theme-light"));
+                ui.selectable_value(&mut app.settings.theme, Theme::Dark, fl!(t, "settings-theme-dark"));
             });
             ui.end_row();
-            ui.label("TOC");
-            ui.checkbox(&mut app.settings.outline, "Show the headings of the note at the right");
+            ui.label(fl!(t, "settings-toc"));
+            ui.checkbox(&mut app.settings.outline, fl!(t, "settings-toc-check"));
             ui.end_row();
-            ui.label("Line numbers");
-            ui.checkbox(&mut app.settings.line_numbers, "Number the lines at the left of the editor");
+            ui.label(fl!(t, "settings-line-numbers"));
+            ui.checkbox(&mut app.settings.line_numbers, fl!(t, "settings-line-numbers-check"));
             ui.end_row();
         });
         ui.separator();
-        ui.strong("This notes folder");
-        ui.weak(format!("Saved in {}", file.display()));
+        let t = app.texts.loader();
+        ui.strong(fl!(t, "settings-this-folder"));
+        ui.weak(fl!(t, "settings-saved-in", path = file.display().to_string()));
         egui::Grid::new("settings-git").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
-            ui.label("Sync");
+            ui.label(fl!(t, "settings-sync"));
             ui.horizontal(|ui| {
-                ui.label(if app.settings.git_sync { "On" } else { "Off" });
-                if ui.button("Sync with git…").on_hover_text("Set up, turn on or turn off sync").clicked() {
+                ui.label(if app.settings.git_sync { fl!(t, "settings-sync-on") } else { fl!(t, "settings-sync-off") });
+                if ui.button(fl!(t, "settings-sync-button")).on_hover_text(fl!(t, "settings-sync-button-hover")).clicked() {
                     act = Some(Act::SyncWindow);
                 }
             });
             ui.end_row();
-            ui.label("Sync every");
-            ui.add(egui::DragValue::new(&mut app.settings.git_sync_interval).range(SYNC_MINUTES).suffix(" min"))
-                .on_hover_text("Minutes between two syncs (1 to 1440)");
+            ui.label(fl!(t, "settings-sync-every"));
+            ui.add(egui::DragValue::new(&mut app.settings.git_sync_interval).range(SYNC_MINUTES).suffix(format!(" {}", fl!(t, "settings-minutes-unit"))))
+                .on_hover_text(fl!(t, "settings-sync-every-hover"));
             ui.end_row();
-            ui.label("git timeout");
-            ui.add(egui::DragValue::new(&mut app.settings.git_timeout).range(GIT_TIMEOUT).suffix(" s"))
-                .on_hover_text("Seconds a git command may run before syspad stops it (10 to 600)");
+            ui.label(fl!(t, "settings-git-timeout"));
+            ui.add(egui::DragValue::new(&mut app.settings.git_timeout).range(GIT_TIMEOUT).suffix(format!(" {}", fl!(t, "settings-seconds-unit"))))
+                .on_hover_text(fl!(t, "settings-git-timeout-hover"));
             ui.end_row();
         });
         ui.separator();
         ui.horizontal(|ui| {
-            if ui.button("Close").clicked() {
+            let t = app.texts.loader();
+            if ui.button(fl!(t, "settings-close")).clicked() {
                 act = Some(Act::Close);
             }
-            if ui.button("Restore defaults").on_hover_text("All but sync on or off").clicked() {
+            if ui.button(fl!(t, "settings-restore")).on_hover_text(fl!(t, "settings-restore-hover")).clicked() {
                 act = Some(Act::Defaults);
             }
         });
@@ -132,9 +138,10 @@ fn language_choice(app: &mut SyspadApp, ui: &mut egui::Ui, label: egui::Id) {
 fn font_choice(app: &mut SyspadApp, ui: &mut egui::Ui, label: egui::Id) -> Option<Option<String>> {
     let current = app.settings.font_family.clone();
     let mut chosen = None;
-    let text = current.clone().unwrap_or_else(|| super::editor::DEFAULT_FONT.to_string());
+    let default = fl!(app.texts.loader(), "settings-default-font");
+    let text = current.clone().unwrap_or_else(|| default.clone());
     let combo = egui::ComboBox::from_id_salt("settings-font").selected_text(text).width(260.0).show_ui(ui, |ui| {
-        if ui.selectable_label(current.is_none(), super::editor::DEFAULT_FONT).clicked() {
+        if ui.selectable_label(current.is_none(), &default).clicked() {
             chosen = Some(None);
         }
         // The system fonts load the first time the list opens.

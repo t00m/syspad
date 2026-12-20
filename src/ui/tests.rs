@@ -4123,11 +4123,50 @@ fn restore_defaults_resets_the_language() {
     let mut h = harness(tmp.path());
     assert_eq!(h.state().texts.lang(), crate::i18n::Lang::Es);
     open_settings(&mut h);
-    h.get_by_label("Restore defaults").click();
+    h.get_by_label("Restaurar valores predeterminados").click();
     h.run();
     assert_eq!(h.state().settings.language, crate::settings::Language::System);
     assert_eq!(h.state().texts.lang(), crate::i18n::Lang::En);
     assert!(conf(tmp.path()).contains("language = system\n"));
+}
+
+/// The English texts whose ids start with `prefix` and that read differently in `lang`.
+fn translated(prefix: &str, lang: crate::i18n::Lang) -> Vec<String> {
+    let (en, other) = (crate::i18n::Texts::english(), crate::i18n::Texts::new(lang).unwrap());
+    crate::i18n::message_ids(crate::i18n::Lang::En)
+        .into_iter()
+        .filter(|id| id.starts_with(prefix) && !id.ends_with("-unit"))
+        .map(|id| (en.loader().get(&id), other.loader().get(&id)))
+        .filter(|(e, o)| e != o)
+        .map(|(e, _)| e)
+        .collect()
+}
+
+#[test]
+fn spanish_settings_have_no_english() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    open_settings(&mut h);
+    for text in ["Ajustes", "Este equipo", "Esta carpeta de notas", "Tamaño del texto", "Tema", "Oscuro", "Números de línea", "Sincronizar con git…", "Cerrar", "Restaurar valores predeterminados"] {
+        h.get_by_label(text);
+    }
+    let english = translated("settings-", crate::i18n::Lang::Es);
+    assert!(english.len() > 20, "{english:?}");
+    for text in english {
+        assert!(h.query_by_label(&text).is_none(), "{text}");
+    }
+}
+
+#[test]
+fn spanish_text_keeps_its_value() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    open_settings(&mut h);
+    let file = crate::settings::path(tmp.path());
+    // Without a syspad.conf both lines name the notes folder's file.
+    assert_eq!(h.get_all_by_label(&format!("Guardado en {}", file.display())).count(), 2);
 }
 
 #[test]

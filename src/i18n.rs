@@ -123,6 +123,14 @@ impl Texts {
     }
 }
 
+/// The ids of the messages in a language's file.
+#[cfg(test)]
+pub fn message_ids(lang: Lang) -> Vec<String> {
+    let file = Files::get(&format!("{}/syspad.ftl", lang.tag())).expect("built-in file");
+    let resource = fluent_syntax::parser::parse(String::from_utf8(file.data.to_vec()).unwrap()).expect("parses");
+    resource.body.iter().filter_map(|e| if let fluent_syntax::ast::Entry::Message(m) = e { Some(m.id.name.to_string()) } else { None }).collect()
+}
+
 /// Fails, naming the file, if a translation does not parse, has a text English lacks or has an em dash.
 #[cfg(test)]
 fn check_translations(files: &[(String, String)]) -> Result<(), String> {
