@@ -43,7 +43,7 @@ pub(super) fn move_notes(app: &mut SyspadApp, notes: Vec<NoteMeta>, i: usize) {
                 if app.bookmarks.contains(&meta.path) {
                     let result = app.bookmarks.set([meta.path.as_path()], false).and_then(|()| there.set([repo.dir.join(&name).as_path()], true));
                     if let Err(e) = result {
-                        problem = Some(format!("Moved {name} to {}, but couldn't move its bookmark: {e}", repo.name));
+                        problem = Some(crate::tr!("transfer-no-bookmark", name = name.to_string(), repo = repo.name.clone(), error = e.to_string()));
                     }
                     app.commit_bookmarks();
                     if let Some((paths, _)) = commits.last_mut() {
@@ -55,11 +55,11 @@ pub(super) fn move_notes(app: &mut SyspadApp, notes: Vec<NoteMeta>, i: usize) {
                 moved.push(name);
             }
             Err(MoveError::Taken(path)) => {
-                problem = Some(format!("{path} already exists in {}", repo.name));
+                problem = Some(crate::tr!("transfer-exists", path = path.to_string(), repo = repo.name.clone()));
                 break;
             }
             Err(MoveError::Io(e)) => {
-                problem = Some(format!("Can't move {name} to {}: {e}", repo.name));
+                problem = Some(crate::tr!("transfer-cant", name = name.to_string(), repo = repo.name.clone(), error = e.to_string()));
                 break;
             }
         }
@@ -70,8 +70,8 @@ pub(super) fn move_notes(app: &mut SyspadApp, notes: Vec<NoteMeta>, i: usize) {
     }
     app.rescan();
     let done = match moved.as_slice() {
-        [one] => format!("Moved {one} to {}", repo.name),
-        more => format!("Moved {} notes to {}", more.len(), repo.name),
+        [one] => crate::tr!("transfer-moved", name = one.to_string(), repo = repo.name.clone()),
+        more => crate::tr!("transfer-moved-many", n = more.len(), repo = repo.name.clone()),
     };
     app.status = Some(problem.clone().unwrap_or_else(|| done.clone()));
     commit_in_target(app, &repo.dir, commits, done, problem.is_none());
@@ -86,7 +86,7 @@ fn commit_in_target(app: &mut SyspadApp, dir: &Path, commits: Vec<(Vec<String>, 
     }
     if commits.iter().flat_map(|(paths, _)| paths).any(|p| super::sync::holds_secret(dir, p)) {
         if show {
-            app.status = Some(format!("{done}, not committed there: it holds a secret"));
+            app.status = Some(crate::tr!("transfer-secret", done = done.to_string()));
         }
         return;
     }
@@ -106,7 +106,7 @@ pub(super) fn poll(app: &mut SyspadApp, ctx: &egui::Context) {
     app.target_commits.retain(|(done, rx)| match rx.try_recv() {
         Err(TryRecvError::Empty) => true,
         Ok(Err(e)) => {
-            errors.push(format!("{done}, not committed there: {e}"));
+            errors.push(crate::tr!("transfer-not-committed", done = done.to_string(), error = e.to_string()));
             false
         }
         Ok(Ok(())) | Err(TryRecvError::Disconnected) => false,

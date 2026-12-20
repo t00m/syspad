@@ -242,3 +242,76 @@ format-columns = Colonne
 format-rows = Righe
 format-range = { $name }: da 1 a { $max }
 format-insert = Inserisci
+
+# Notes list, sidebar, views, note menu, Tasks, repositories, moving notes.
+sidebar-selected = { $n ->
+    [one] 1 selezionata
+   *[other] { $n } selezionate
+}
+sidebar-clear = Deseleziona
+sidebar-search = Cerca note
+sidebar-project = Progetto:
+sidebar-all = Tutti
+sidebar-period = Periodo:
+sidebar-older = { $n ->
+    [one] 1 nota precedente ·
+   *[other] { $n } note precedenti ·
+}
+sidebar-show-all = Mostra tutte
+sidebar-metadata = Metadati:
+sidebar-metadata-hover = Mostra le note i cui metadati hanno questo valore
+sidebar-is = è
+sidebar-no-notes = Nessuna nota
+period-recent = Recenti
+period-year = Anno
+period-month = Mese
+period-week = Settimana
+period-day = Giorno
+view-name = Vista
+view-notes = Note
+view-bookmarks = Segnalibri
+view-templates = Modelli
+view-attachments = Allegati
+view-images = Immagini
+view-tasks = Attività
+repos-add = Aggiungi cartella…
+repos-add-hover = Scegli una cartella di note e aggiungila all'elenco
+repos-manage = Gestisci repository…
+repos-manage-hover = Rinomina, ordina o rimuovi repository
+repos-picker = Repository
+repos-picker-hover = Repository di note (Ctrl+Shift+O)
+repos-title = Repository
+repos-saved-in = Salvato in { $path }. Rimuovere un repository dall'elenco non ne elimina mai i file.
+repos-name-of = Nome di { $path }
+repos-open = Apri cartella
+repos-missing = La cartella non esiste
+repos-remove = Rimuovi
+repos-remove-hover = Toglilo dall'elenco. I suoi file restano
+repos-in-use = La cartella in uso resta nell'elenco
+repos-bad-name = Un nome non può essere vuoto né contenere |
+note-show = Mostra in Note
+note-open = Apri
+note-edit = Modifica
+note-duplicate = Duplica
+note-retime = Cambia data e ora…
+note-bookmark = Aggiungi segnalibro
+note-unbookmark = Rimuovi segnalibro
+note-export = Esporta…
+note-export-html = Esporta come HTML…
+note-trash = Sposta nel cestino
+note-move = Sposta in un repository
+tasks-filter = Filtra attività
+tasks-records = Registrazioni aperte
+tasks-records-tip = Qui compare ogni Change, Incident, Task o Meeting con Status New, Open, Draft o Planned.
+tasks-boxes = Caselle aperte
+tasks-boxes-tip = Qui compaiono le caselle `- [ ]` non spuntate di tutte le note.
+tasks-open-box = Apri la nota a questa casella
+transfer-no-bookmark = { $name } spostata in { $repo }, ma non è stato possibile spostare il segnalibro: { $error }
+transfer-exists = { $path } esiste già in { $repo }
+transfer-cant = Impossibile spostare { $name } in { $repo }: { $error }
+transfer-moved = { $name } spostata in { $repo }
+transfer-moved-many = { $n } note spostate in { $repo }
+transfer-secret = { $done }, senza commit lì: contiene un segreto
+transfer-not-committed = { $done }, senza commit lì: { $error }
+sidebar-choose = (scegli)
+repos-not-found = non trovata

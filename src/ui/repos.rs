@@ -33,34 +33,34 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     let mut act = None;
     let modal = egui::Modal::new(egui::Id::unique("repositories")).show(ctx, |ui| {
         ui.set_width(520.0);
-        ui.heading("Repositories");
-        ui.weak(format!("Saved in {}. Removing a repository from the list never deletes its files.", file.display()));
+        ui.heading(crate::tr!("repos-title"));
+        ui.weak(crate::tr!("repos-saved-in", path = file.display().to_string()));
         ui.separator();
         egui::Grid::new("repositories").num_columns(3).spacing([12.0, 6.0]).show(ui, |ui| {
             for (i, r) in app.repos.iter().enumerate() {
                 // A grid cell only offers the width of the last frame, so the field asks for its own.
                 let size = egui::vec2(160.0, ui.spacing().interact_size.y);
                 let edit = ui.add_sized(size, egui::TextEdit::singleline(&mut manager.names[i]));
-                let label = format!("Name of {}", r.dir.display());
+                let label = crate::tr!("repos-name-of", path = r.dir.display().to_string());
                 edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &label));
                 ui.label(short_path(&r.dir, home.as_deref(), 40)).on_hover_text(r.dir.display().to_string());
                 ui.horizontal(|ui| {
                     let last = i + 1 == app.repos.len();
-                    if arrow(ui, i > 0, egui_phosphor::regular::ARROW_UP, "Move up").clicked() {
+                    if arrow(ui, i > 0, egui_phosphor::regular::ARROW_UP, &crate::tr!("editor-move-up")).clicked() {
                         act = Some(Act::Up(i));
                     }
-                    if arrow(ui, !last, egui_phosphor::regular::ARROW_DOWN, "Move down").clicked() {
+                    if arrow(ui, !last, egui_phosphor::regular::ARROW_DOWN, &crate::tr!("editor-move-down")).clicked() {
                         act = Some(Act::Down(i));
                     }
                     let there = r.dir.is_dir();
-                    let open = arrow(ui, there, egui_phosphor::regular::FOLDER_OPEN, "Open folder");
-                    if open.on_disabled_hover_text("The folder is missing").clicked() {
+                    let open = arrow(ui, there, egui_phosphor::regular::FOLDER_OPEN, &crate::tr!("repos-open"));
+                    if open.on_disabled_hover_text(crate::tr!("repos-missing")).clicked() {
                         act = Some(Act::OpenFolder(i));
                     }
                     let in_use = Some(i) == current;
-                    let remove = ui.add_enabled(!in_use, egui::Button::new("Remove"));
-                    let remove = remove.on_hover_text("Take it off the list. Its files stay");
-                    if remove.on_disabled_hover_text("The folder in use stays in the list").clicked() {
+                    let remove = ui.add_enabled(!in_use, egui::Button::new(crate::tr!("repos-remove")));
+                    let remove = remove.on_hover_text(crate::tr!("repos-remove-hover"));
+                    if remove.on_disabled_hover_text(crate::tr!("repos-in-use")).clicked() {
                         act = Some(Act::Remove(i));
                     }
                 });
@@ -68,10 +68,10 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
             }
         });
         if manager.names.iter().any(|n| !valid_name(n.trim())) {
-            ui.colored_label(ui.visuals().error_fg_color, "A name can't be empty or hold |");
+            ui.colored_label(ui.visuals().error_fg_color, crate::tr!("repos-bad-name"));
         }
         ui.separator();
-        if ui.button("Close").clicked() {
+        if ui.button(crate::tr!("close")).clicked() {
             act = Some(Act::Close);
         }
     });
@@ -122,6 +122,6 @@ fn save(app: &mut SyspadApp) {
     let Some(folders) = &app.folders else { return };
     if let Err(e) = folders.save_repos(&app.repos) {
         let file = folders.file().unwrap_or_default();
-        app.status = Some(format!("Can't save the repository list to {}: {e}", file.display()));
+        app.status = Some(crate::tr!("repos-cant-save", path = file.display().to_string(), error = e.to_string()));
     }
 }

@@ -242,3 +242,76 @@ format-columns = Columns
 format-rows = Rows
 format-range = { $name }: 1 to { $max }
 format-insert = Insert
+
+# Notes list, sidebar, views, note menu, Tasks, repositories, moving notes.
+sidebar-selected = { $n ->
+    [one] 1 selected
+   *[other] { $n } selected
+}
+sidebar-clear = Clear
+sidebar-search = Search notes
+sidebar-project = Project:
+sidebar-all = All
+sidebar-period = Period:
+sidebar-older = { $n ->
+    [one] 1 older note ·
+   *[other] { $n } older notes ·
+}
+sidebar-show-all = Show all
+sidebar-metadata = Metadata:
+sidebar-metadata-hover = Show the notes whose metadata has this value
+sidebar-is = is
+sidebar-no-notes = No notes
+period-recent = Recent
+period-year = Year
+period-month = Month
+period-week = Week
+period-day = Day
+view-name = View
+view-notes = Notes
+view-bookmarks = Bookmarks
+view-templates = Templates
+view-attachments = Attachments
+view-images = Images
+view-tasks = Tasks
+repos-add = Add folder…
+repos-add-hover = Choose a notes folder and add it to the list
+repos-manage = Manage repositories…
+repos-manage-hover = Rename, order or remove repositories
+repos-picker = Repository
+repos-picker-hover = Notes repository (Ctrl+Shift+O)
+repos-title = Repositories
+repos-saved-in = Saved in { $path }. Removing a repository from the list never deletes its files.
+repos-name-of = Name of { $path }
+repos-open = Open folder
+repos-missing = The folder is missing
+repos-remove = Remove
+repos-remove-hover = Take it off the list. Its files stay
+repos-in-use = The folder in use stays in the list
+repos-bad-name = A name can't be empty or hold |
+note-show = Show in Notes
+note-open = Open
+note-edit = Edit
+note-duplicate = Duplicate
+note-retime = Change timestamp…
+note-bookmark = Bookmark
+note-unbookmark = Remove bookmark
+note-export = Export…
+note-export-html = Export as HTML…
+note-trash = Move to trash
+note-move = Move to repository
+tasks-filter = Filter tasks
+tasks-records = Open records
+tasks-records-tip = A Change, Incident, Task or Meeting whose Status is New, Open, Draft or Planned shows here.
+tasks-boxes = Open boxes
+tasks-boxes-tip = Unticked `- [ ]` boxes of every note show here.
+tasks-open-box = Open the note at this box
+transfer-no-bookmark = Moved { $name } to { $repo }, but couldn't move its bookmark: { $error }
+transfer-exists = { $path } already exists in { $repo }
+transfer-cant = Can't move { $name } to { $repo }: { $error }
+transfer-moved = Moved { $name } to { $repo }
+transfer-moved-many = Moved { $n } notes to { $repo }
+transfer-secret = { $done }, not committed there: it holds a secret
+transfer-not-committed = { $done }, not committed there: { $error }
+sidebar-choose = (choose)
+repos-not-found = not found

@@ -73,7 +73,7 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
     if app.tasks.work.as_ref().is_none_or(|(g, _)| *g != app.index_gen) {
         app.tasks.work = Some((app.index_gen, app.index.open_work()));
     }
-    let edit = egui::TextEdit::singleline(&mut app.tasks.query).hint_text("Filter tasks").desired_width(f32::INFINITY);
+    let edit = egui::TextEdit::singleline(&mut app.tasks.query).hint_text(crate::tr!("tasks-filter")).desired_width(f32::INFINITY);
     let resp = ui.add(edit);
     if std::mem::take(&mut app.tasks.focus) {
         resp.request_focus();
@@ -90,9 +90,9 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
             .iter()
             .filter(|r| matches(&query, &[&title(&r.meta), &r.meta.project, &r.work, &r.status, r.priority.as_deref().unwrap_or("")]))
             .collect();
-        node(ui, "tasks-records", "Open records", records.len(), true, filtering, |ui| {
+        node(ui, "tasks-records", &crate::tr!("tasks-records"), records.len(), true, filtering, |ui| {
             if records.is_empty() {
-                let tip = "A Change, Incident, Task or Meeting whose Status is New, Open, Draft or Planned shows here.";
+                let tip = crate::tr!("tasks-records-tip");
                 ui.add(egui::Label::new(egui::RichText::new(tip).weak()).wrap());
             }
             // One node per type of work, in the order of the types; the records keep their order.
@@ -124,9 +124,9 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
             })
             .filter(|(_, kept)| !kept.is_empty())
             .collect();
-        node(ui, "tasks-boxes", "Open boxes", boxes.iter().map(|(_, k)| k.len()).sum(), true, filtering, |ui| {
+        node(ui, "tasks-boxes", &crate::tr!("tasks-boxes"), boxes.iter().map(|(_, k)| k.len()).sum(), true, filtering, |ui| {
             if boxes.is_empty() {
-                ui.add(egui::Label::new(egui::RichText::new("Unticked `- [ ]` boxes of every note show here.").weak()).wrap());
+                ui.add(egui::Label::new(egui::RichText::new(crate::tr!("tasks-boxes-tip")).weak()).wrap());
             }
             // One node per note.
             for (meta, lines) in boxes {
@@ -136,7 +136,7 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
                         let text = if t.text.is_empty() { "(empty)".to_string() } else { format!("☐ {}", t.text) };
                         let width = ui.available_width().max(ui.spacing().interact_size.x);
                         let button = egui::Button::selectable(false, text).wrap().min_size(egui::vec2(width, 0.0));
-                        let resp = ui.add(button).on_hover_text("Open the note at this box");
+                        let resp = ui.add(button).on_hover_text(crate::tr!("tasks-open-box"));
                         menus.attach(&resp, meta, &mut action);
                         if resp.clicked() {
                             open = Some((meta.clone(), Some(t.at)));

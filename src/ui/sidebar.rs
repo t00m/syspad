@@ -400,20 +400,20 @@ fn selection_bar(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let notes: Vec<NoteMeta> = app.notes.iter().filter(|n| app.sidebar.selection.paths.contains(&n.path)).cloned().collect();
     egui::Panel::bottom("selection").resizable(false).show(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(format!("{} selected", notes.len()));
-            if ui.button("Clear").on_hover_text("Esc").clicked() {
+            ui.label(crate::tr!("sidebar-selected", n = notes.len()));
+            if ui.button(crate::tr!("sidebar-clear")).on_hover_text("Esc").clicked() {
                 app.sidebar.selection.paths.clear();
             }
         });
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Export…").clicked() {
+            if ui.button(crate::tr!("note-export")).clicked() {
                 app.open_export(notes.iter().map(|n| n.path.clone()).collect());
             }
             let marked = notes.iter().all(|n| app.bookmarks.contains(&n.path));
             if ui.button(bookmark_label(marked)).clicked() {
                 app.bookmark_all(&notes);
             }
-            if ui.button("Move to trash").clicked() {
+            if ui.button(crate::tr!("note-trash")).clicked() {
                 app.pending_delete = notes.clone();
             }
             if let Some(i) = move_menu(ui, &super::transfer::targets(app)) {
@@ -423,15 +423,15 @@ fn selection_bar(app: &mut SyspadApp, ui: &mut egui::Ui) {
     });
 }
 
-fn bookmark_label(marked: bool) -> &'static str {
-    if marked { "Remove bookmark" } else { "Bookmark" }
+fn bookmark_label(marked: bool) -> String {
+    if marked { crate::tr!("note-unbookmark") } else { crate::tr!("note-bookmark") }
 }
 
 /// Search box, project and period filters, a calendar for short periods, then the notes.
 fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     let open = app.open_notes();
     let s = &mut app.sidebar;
-    let resp = ui.add(egui::TextEdit::singleline(&mut s.query).hint_text("Search notes").desired_width(f32::INFINITY));
+    let resp = ui.add(egui::TextEdit::singleline(&mut s.query).hint_text(crate::tr!("sidebar-search")).desired_width(f32::INFINITY));
     if std::mem::take(&mut s.focus_search) {
         resp.request_focus();
         // Select the old query so typing replaces it.
@@ -441,14 +441,14 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     }
     // Both filters on one row, a separator between them. A narrow panel wraps it.
     ui.horizontal_wrapped(|ui| {
-        let label = ui.label("Project:");
-        let current = s.project.clone().unwrap_or_else(|| "All".into());
+        let label = ui.label(crate::tr!("sidebar-project"));
+        let current = s.project.clone().unwrap_or_else(|| crate::tr!("sidebar-all"));
         egui::ComboBox::from_id_salt("project-filter")
             .width(PROJECT_WIDTH)
             .selected_text(current)
             .truncate()
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut s.project, None, "All");
+                ui.selectable_value(&mut s.project, None, crate::tr!("sidebar-all"));
                 for p in &app.projects {
                     ui.selectable_value(&mut s.project, Some(p.name.clone()), format!("{} ({})", p.name, p.count));
                 }
@@ -458,7 +458,7 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
         ui.add_space(4.0);
         ui.separator();
         ui.add_space(4.0);
-        let label = ui.label("Period:");
+        let label = ui.label(crate::tr!("sidebar-period"));
         period_kind_picker(ui, &mut s.period).labelled_by(label.id);
     });
     period_stepper(ui, &mut s.period);
@@ -498,8 +498,8 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
 fn older_row(ui: &mut egui::Ui, hidden: usize) -> bool {
     ui.separator();
     ui.horizontal(|ui| {
-        ui.weak(if hidden == 1 { "1 older note ·".to_string() } else { format!("{hidden} older notes ·") });
-        ui.link("Show all").clicked()
+        ui.weak(crate::tr!("sidebar-older", n = hidden));
+        ui.link(crate::tr!("sidebar-show-all")).clicked()
     })
     .inner
 }
@@ -507,14 +507,14 @@ fn older_row(ui: &mut egui::Ui, hidden: usize) -> bool {
 /// Notes whose metadata gives a value to a property: the property, then one of its values.
 fn metadata_filter(ui: &mut egui::Ui, d: &crate::dictionary::Dictionary, s: &mut SidebarState) {
     ui.horizontal_wrapped(|ui| {
-        let label = ui.label("Metadata:").on_hover_text("Show the notes whose metadata has this value");
+        let label = ui.label(crate::tr!("sidebar-metadata")).on_hover_text(crate::tr!("sidebar-metadata-hover"));
         let before = s.meta_key.clone();
         egui::ComboBox::from_id_salt("metadata-key-filter")
             .width(PROJECT_WIDTH)
-            .selected_text(s.meta_key.clone().unwrap_or_else(|| "All".into()))
+            .selected_text(s.meta_key.clone().unwrap_or_else(|| crate::tr!("sidebar-all")))
             .truncate()
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut s.meta_key, None, "All");
+                ui.selectable_value(&mut s.meta_key, None, crate::tr!("sidebar-all"));
                 // Free text and dates make poor filters; the Period filter has the dates.
                 for (key, p) in d.properties.iter().filter(|(k, _)| !matches!(k.as_str(), "Summary" | "Date")) {
                     ui.selectable_value(&mut s.meta_key, Some(key.clone()), format!("{key} ({})", p.notes));
@@ -528,10 +528,10 @@ fn metadata_filter(ui: &mut egui::Ui, d: &crate::dictionary::Dictionary, s: &mut
         let Some(p) = s.meta_key.as_ref().and_then(|k| d.properties.get(k)) else { return };
         let mut values: Vec<(&String, &usize)> = p.values.iter().collect();
         values.sort_by(|a, b| b.1.cmp(a.1).then(a.0.to_lowercase().cmp(&b.0.to_lowercase())));
-        let is = ui.label("is");
+        let is = ui.label(crate::tr!("sidebar-is"));
         egui::ComboBox::from_id_salt("metadata-value-filter")
             .width(PROJECT_WIDTH)
-            .selected_text(s.meta_value.clone().unwrap_or_else(|| "(choose)".into()))
+            .selected_text(s.meta_value.clone().unwrap_or_else(|| crate::tr!("sidebar-choose")))
             .truncate()
             .show_ui(ui, |ui| {
                 for (v, n) in values {
@@ -553,14 +553,14 @@ fn bookmarks(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     note_list(ui, &rows, &app.bookmarks, &mut app.sidebar.selection, &open, None, &mut None)
 }
 
-fn period_kind(p: Period) -> &'static str {
+fn period_kind(p: Period) -> String {
     match p {
-        Period::Recent(_) => "Recent",
-        Period::All => "All",
-        Period::Year(..) => "Year",
-        Period::Month(..) => "Month",
-        Period::Week(..) => "Week",
-        Period::Day(_) => "Day",
+        Period::Recent(_) => crate::tr!("period-recent"),
+        Period::All => crate::tr!("sidebar-all"),
+        Period::Year(..) => crate::tr!("period-year"),
+        Period::Month(..) => crate::tr!("period-month"),
+        Period::Week(..) => crate::tr!("period-week"),
+        Period::Day(_) => crate::tr!("period-day"),
     }
 }
 
@@ -571,11 +571,11 @@ fn period_kind_picker(ui: &mut egui::Ui, period: &mut Period) -> egui::Response 
     let choices = [Period::recent(Local::now().date_naive()), Period::All, Period::year_of(day), Period::month_of(day), Period::week_of(day), Period::day_of(day)];
     egui::ComboBox::from_id_salt("period")
         .width(60.0)
-        .selected_text(kind)
+        .selected_text(kind.clone())
         .show_ui(ui, |ui| {
             for choice in choices {
                 let name = period_kind(choice);
-                if ui.selectable_label(kind == name, name).clicked() && kind != name {
+                if ui.selectable_label(kind == name, &name).clicked() && kind != name {
                     *period = choice;
                 }
             }
@@ -643,8 +643,7 @@ fn calendar(ui: &mut egui::Ui, notes: &[NoteMeta], project: Option<&str>, period
 fn note_count(ui: &mut egui::Ui, n: usize) {
     match n {
         0 => {}
-        1 => _ = ui.weak("1 note"),
-        n => _ = ui.weak(format!("{n} notes")),
+        n => _ = ui.weak(crate::tr!("notes-count", n = n)),
     }
 }
 
@@ -727,7 +726,7 @@ fn repo_picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
         .show_ui(ui, |ui| {
             for (i, r) in app.repos.iter().enumerate() {
                 let found = r.dir.is_dir();
-                let side = if found { crate::repos::branch(&r.dir) } else { Some("not found".to_string()) };
+                let side = if found { crate::repos::branch(&r.dir) } else { Some(crate::tr!("repos-not-found")) };
                 let path = crate::repos::short_path(&r.dir, home.as_deref(), 34);
                 let selected = Some(i) == current;
                 let row = full_row(ui, found, selected, repo_row(ui, &r.name, &path, selected), side.as_deref());
@@ -738,19 +737,19 @@ fn repo_picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 row.on_hover_text(r.dir.display().to_string()).on_disabled_hover_text(r.dir.display().to_string());
             }
             ui.separator();
-            if ui.button("Add folder…").on_hover_text("Choose a notes folder and add it to the list").clicked() {
+            if ui.button(crate::tr!("repos-add")).on_hover_text(crate::tr!("repos-add-hover")).clicked() {
                 picked = Some(RepoPick::Add);
             }
-            if ui.button("Manage repositories…").on_hover_text("Rename, order or remove repositories").clicked() {
+            if ui.button(crate::tr!("repos-manage")).on_hover_text(crate::tr!("repos-manage-hover")).clicked() {
                 picked = Some(RepoPick::Manage);
             }
         });
     combo.response.widget_info(|| {
-        let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Repository");
+        let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, true, crate::tr!("repos-picker"));
         info.current_text_value = Some(name.clone());
         info
     });
-    combo.response.on_hover_text("Notes repository (Ctrl+Shift+O)");
+    combo.response.on_hover_text(crate::tr!("repos-picker-hover"));
     match picked {
         Some(RepoPick::Switch(i)) => app.switch_repo(i, &ctx),
         Some(RepoPick::Add) => app.open_files(files::Kind::Folder),
@@ -790,26 +789,40 @@ fn full_row(ui: &mut egui::Ui, enabled: bool, selected: bool, text: egui::text::
     row
 }
 
+/// The name of a view in the window's language.
+pub(super) fn view_label(tab: Tab) -> String {
+    match tab {
+        Tab::Notes => crate::tr!("view-notes"),
+        Tab::Bookmarks => crate::tr!("view-bookmarks"),
+        Tab::Templates => crate::tr!("view-templates"),
+        Tab::Attachments => crate::tr!("view-attachments"),
+        Tab::Images => crate::tr!("view-images"),
+        Tab::Tasks => crate::tr!("view-tasks"),
+    }
+}
+
 /// The view dropdown. Returns the view picked this frame.
 fn view_picker(ui: &mut egui::Ui, current: Tab) -> Option<Tab> {
-    let (_, icon, name, _) = VIEWS.iter().find(|v| v.0 == current).copied().unwrap_or(VIEWS[0]);
+    let (_, icon, _, _) = VIEWS.iter().find(|v| v.0 == current).copied().unwrap_or(VIEWS[0]);
+    let name = view_label(current);
     let mut picked = None;
     let combo = egui::ComboBox::from_id_salt("view")
         .width(ui.available_width())
-        .selected_text(icon_text(ui, icon, name))
+        .selected_text(icon_text(ui, icon, &name))
         .show_ui(ui, |ui| {
-            for (n, (tab, icon, name, _)) in VIEWS.into_iter().enumerate() {
+            for (n, (tab, icon, _, _)) in VIEWS.into_iter().enumerate() {
                 let key = format!("Ctrl+{}", n + 1);
-                let row = full_row(ui, true, tab == current, icon_text(ui, icon, name), Some(&key));
-                row.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, tab == current, name));
+                let name = view_label(tab);
+                let row = full_row(ui, true, tab == current, icon_text(ui, icon, &name), Some(&key));
+                row.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, tab == current, &name));
                 if row.clicked() {
                     picked = Some(tab);
                 }
             }
         });
     combo.response.widget_info(|| {
-        let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "View");
-        info.current_text_value = Some(name.to_string());
+        let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, true, crate::tr!("view-name"));
+        info.current_text_value = Some(name.clone());
         info
     });
     picked
@@ -848,23 +861,23 @@ pub(super) fn note_menu(
     in_notes: bool,
     clicked: &mut Option<RowAction>,
 ) {
-    let mut item = |label: &str, action: fn(NoteMeta) -> RowAction| {
+    let mut item = |label: String, action: fn(NoteMeta) -> RowAction| {
         if ui.button(label).clicked() {
             *clicked = Some(action(note.clone()));
             ui.close();
         }
     };
     if !in_notes {
-        item("Show in Notes", RowAction::ShowInNotes);
+        item(crate::tr!("note-show"), RowAction::ShowInNotes);
     }
-    item("Open", RowAction::Open);
-    item("Edit", RowAction::Edit);
-    item("Duplicate", RowAction::Duplicate);
-    item("Change timestamp…", RowAction::Retime);
+    item(crate::tr!("note-open"), RowAction::Open);
+    item(crate::tr!("note-edit"), RowAction::Edit);
+    item(crate::tr!("note-duplicate"), RowAction::Duplicate);
+    item(crate::tr!("note-retime"), RowAction::Retime);
     item(bookmark_label(marked), RowAction::Bookmark);
-    item("Export…", RowAction::Export);
-    item("Export as HTML…", RowAction::ExportHtml);
-    item("Move to trash", RowAction::Delete);
+    item(crate::tr!("note-export"), RowAction::Export);
+    item(crate::tr!("note-export-html"), RowAction::ExportHtml);
+    item(crate::tr!("note-trash"), RowAction::Delete);
     if let Some(target) = move_menu(ui, targets) {
         *clicked = Some(RowAction::MoveTo(note.clone(), target));
     }
@@ -876,7 +889,7 @@ fn move_menu(ui: &mut egui::Ui, targets: &[(usize, String)]) -> Option<usize> {
         return None;
     }
     let mut picked = None;
-    ui.menu_button("Move to repository", |ui| {
+    ui.menu_button(crate::tr!("note-move"), |ui| {
         for (i, name) in targets {
             if ui.button(name).clicked() {
                 picked = Some(*i);
@@ -907,7 +920,7 @@ fn note_list(
 ) -> Option<RowAction> {
     if list.is_empty() {
         selection.paths.clear();
-        ui.weak("No notes");
+        ui.weak(crate::tr!("sidebar-no-notes"));
         return None;
     }
     let newest = list[0].0.timestamp.date();

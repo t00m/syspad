@@ -242,3 +242,76 @@ format-columns = Colonnes
 format-rows = Lignes
 format-range = { $name } : de 1 à { $max }
 format-insert = Insérer
+
+# Notes list, sidebar, views, note menu, Tasks, repositories, moving notes.
+sidebar-selected = { $n ->
+    [one] { $n } sélectionnée
+   *[other] { $n } sélectionnées
+}
+sidebar-clear = Désélectionner
+sidebar-search = Rechercher des notes
+sidebar-project = Projet :
+sidebar-all = Tous
+sidebar-period = Période :
+sidebar-older = { $n ->
+    [one] { $n } note plus ancienne ·
+   *[other] { $n } notes plus anciennes ·
+}
+sidebar-show-all = Tout afficher
+sidebar-metadata = Métadonnées :
+sidebar-metadata-hover = Afficher les notes dont les métadonnées ont cette valeur
+sidebar-is = est
+sidebar-no-notes = Aucune note
+period-recent = Récentes
+period-year = Année
+period-month = Mois
+period-week = Semaine
+period-day = Jour
+view-name = Vue
+view-notes = Notes
+view-bookmarks = Signets
+view-templates = Modèles
+view-attachments = Pièces jointes
+view-images = Images
+view-tasks = Tâches
+repos-add = Ajouter un dossier…
+repos-add-hover = Choisir un dossier de notes et l'ajouter à la liste
+repos-manage = Gérer les dépôts…
+repos-manage-hover = Renommer, ordonner ou retirer des dépôts
+repos-picker = Dépôt
+repos-picker-hover = Dépôt de notes (Ctrl+Shift+O)
+repos-title = Dépôts
+repos-saved-in = Enregistré dans { $path }. Retirer un dépôt de la liste ne supprime jamais ses fichiers.
+repos-name-of = Nom de { $path }
+repos-open = Ouvrir le dossier
+repos-missing = Le dossier est introuvable
+repos-remove = Retirer
+repos-remove-hover = Le retirer de la liste. Ses fichiers restent
+repos-in-use = Le dossier utilisé reste dans la liste
+repos-bad-name = Un nom ne peut pas être vide ni contenir |
+note-show = Afficher dans Notes
+note-open = Ouvrir
+note-edit = Modifier
+note-duplicate = Dupliquer
+note-retime = Changer l'horodatage…
+note-bookmark = Ajouter un signet
+note-unbookmark = Retirer le signet
+note-export = Exporter…
+note-export-html = Exporter en HTML…
+note-trash = Mettre à la corbeille
+note-move = Déplacer vers un dépôt
+tasks-filter = Filtrer les tâches
+tasks-records = Enregistrements ouverts
+tasks-records-tip = Chaque Change, Incident, Task ou Meeting dont le Status est New, Open, Draft ou Planned apparaît ici.
+tasks-boxes = Cases ouvertes
+tasks-boxes-tip = Les cases `- [ ]` non cochées de toutes les notes apparaissent ici.
+tasks-open-box = Ouvrir la note à cette case
+transfer-no-bookmark = { $name } déplacée vers { $repo }, mais son signet n'a pas pu suivre : { $error }
+transfer-exists = { $path } existe déjà dans { $repo }
+transfer-cant = Impossible de déplacer { $name } vers { $repo } : { $error }
+transfer-moved = { $name } déplacée vers { $repo }
+transfer-moved-many = { $n } notes déplacées vers { $repo }
+transfer-secret = { $done }, pas de commit là-bas : elle contient un secret
+transfer-not-committed = { $done }, pas de commit là-bas : { $error }
+sidebar-choose = (choisir)
+repos-not-found = introuvable

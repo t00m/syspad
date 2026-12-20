@@ -242,3 +242,76 @@ format-columns = Spalten
 format-rows = Zeilen
 format-range = { $name }: 1 bis { $max }
 format-insert = Einfügen
+
+# Notes list, sidebar, views, note menu, Tasks, repositories, moving notes.
+sidebar-selected = { $n ->
+    [one] 1 ausgewählt
+   *[other] { $n } ausgewählt
+}
+sidebar-clear = Auswahl aufheben
+sidebar-search = Notizen durchsuchen
+sidebar-project = Projekt:
+sidebar-all = Alle
+sidebar-period = Zeitraum:
+sidebar-older = { $n ->
+    [one] 1 ältere Notiz ·
+   *[other] { $n } ältere Notizen ·
+}
+sidebar-show-all = Alle zeigen
+sidebar-metadata = Metadaten:
+sidebar-metadata-hover = Die Notizen zeigen, deren Metadaten diesen Wert haben
+sidebar-is = ist
+sidebar-no-notes = Keine Notizen
+period-recent = Neueste
+period-year = Jahr
+period-month = Monat
+period-week = Woche
+period-day = Tag
+view-name = Ansicht
+view-notes = Notizen
+view-bookmarks = Lesezeichen
+view-templates = Vorlagen
+view-attachments = Anhänge
+view-images = Bilder
+view-tasks = Aufgaben
+repos-add = Ordner hinzufügen…
+repos-add-hover = Einen Notizordner wählen und zur Liste hinzufügen
+repos-manage = Repositories verwalten…
+repos-manage-hover = Repositories umbenennen, ordnen oder entfernen
+repos-picker = Repository
+repos-picker-hover = Notiz-Repository (Ctrl+Shift+O)
+repos-title = Repositories
+repos-saved-in = Gespeichert in { $path }. Ein Repository aus der Liste zu entfernen löscht nie seine Dateien.
+repos-name-of = Name von { $path }
+repos-open = Ordner öffnen
+repos-missing = Der Ordner fehlt
+repos-remove = Entfernen
+repos-remove-hover = Von der Liste nehmen. Die Dateien bleiben
+repos-in-use = Der verwendete Ordner bleibt in der Liste
+repos-bad-name = Ein Name darf nicht leer sein und kein | enthalten
+note-show = In Notizen zeigen
+note-open = Öffnen
+note-edit = Bearbeiten
+note-duplicate = Duplizieren
+note-retime = Zeitstempel ändern…
+note-bookmark = Lesezeichen setzen
+note-unbookmark = Lesezeichen entfernen
+note-export = Exportieren…
+note-export-html = Als HTML exportieren…
+note-trash = In den Papierkorb
+note-move = In Repository verschieben
+tasks-filter = Aufgaben filtern
+tasks-records = Offene Einträge
+tasks-records-tip = Hier erscheint jeder Change, Incident, Task oder Meeting mit Status New, Open, Draft oder Planned.
+tasks-boxes = Offene Kästchen
+tasks-boxes-tip = Hier erscheinen die nicht abgehakten `- [ ]`-Kästchen aller Notizen.
+tasks-open-box = Die Notiz bei diesem Kästchen öffnen
+transfer-no-bookmark = { $name } nach { $repo } verschoben, aber das Lesezeichen konnte nicht mitgehen: { $error }
+transfer-exists = { $path } existiert bereits in { $repo }
+transfer-cant = { $name } kann nicht nach { $repo } verschoben werden: { $error }
+transfer-moved = { $name } nach { $repo } verschoben
+transfer-moved-many = { $n } Notizen nach { $repo } verschoben
+transfer-secret = { $done }, dort nicht committet: sie enthält ein Geheimnis
+transfer-not-committed = { $done }, dort nicht committet: { $error }
+sidebar-choose = (wählen)
+repos-not-found = nicht gefunden

@@ -242,3 +242,76 @@ format-columns = Colunas
 format-rows = Linhas
 format-range = { $name }: de 1 a { $max }
 format-insert = Inserir
+
+# Notes list, sidebar, views, note menu, Tasks, repositories, moving notes.
+sidebar-selected = { $n ->
+    [one] 1 selecionada
+   *[other] { $n } selecionadas
+}
+sidebar-clear = Limpar seleção
+sidebar-search = Buscar notas
+sidebar-project = Projeto:
+sidebar-all = Todos
+sidebar-period = Período:
+sidebar-older = { $n ->
+    [one] 1 nota mais antiga ·
+   *[other] { $n } notas mais antigas ·
+}
+sidebar-show-all = Mostrar todas
+sidebar-metadata = Metadados:
+sidebar-metadata-hover = Mostrar as notas cujos metadados têm este valor
+sidebar-is = é
+sidebar-no-notes = Nenhuma nota
+period-recent = Recentes
+period-year = Ano
+period-month = Mês
+period-week = Semana
+period-day = Dia
+view-name = Visão
+view-notes = Notas
+view-bookmarks = Favoritos
+view-templates = Modelos
+view-attachments = Anexos
+view-images = Imagens
+view-tasks = Tarefas
+repos-add = Adicionar pasta…
+repos-add-hover = Escolher uma pasta de notas e adicioná-la à lista
+repos-manage = Gerenciar repositórios…
+repos-manage-hover = Renomear, ordenar ou remover repositórios
+repos-picker = Repositório
+repos-picker-hover = Repositório de notas (Ctrl+Shift+O)
+repos-title = Repositórios
+repos-saved-in = Salvo em { $path }. Remover um repositório da lista nunca apaga seus arquivos.
+repos-name-of = Nome de { $path }
+repos-open = Abrir pasta
+repos-missing = A pasta não existe
+repos-remove = Remover
+repos-remove-hover = Tirá-lo da lista. Os arquivos ficam
+repos-in-use = A pasta em uso fica na lista
+repos-bad-name = Um nome não pode estar vazio nem conter |
+note-show = Mostrar em Notas
+note-open = Abrir
+note-edit = Editar
+note-duplicate = Duplicar
+note-retime = Alterar data e hora…
+note-bookmark = Adicionar favorito
+note-unbookmark = Remover favorito
+note-export = Exportar…
+note-export-html = Exportar como HTML…
+note-trash = Mover para a lixeira
+note-move = Mover para repositório
+tasks-filter = Filtrar tarefas
+tasks-records = Registros abertos
+tasks-records-tip = Aqui aparece cada Change, Incident, Task ou Meeting cujo Status é New, Open, Draft ou Planned.
+tasks-boxes = Caixas abertas
+tasks-boxes-tip = Aqui aparecem as caixas `- [ ]` não marcadas de todas as notas.
+tasks-open-box = Abrir a nota nesta caixa
+transfer-no-bookmark = { $name } movida para { $repo }, mas não foi possível mover seu favorito: { $error }
+transfer-exists = { $path } já existe em { $repo }
+transfer-cant = Não é possível mover { $name } para { $repo }: { $error }
+transfer-moved = { $name } movida para { $repo }
+transfer-moved-many = { $n } notas movidas para { $repo }
+transfer-secret = { $done }, sem commit lá: contém um segredo
+transfer-not-committed = { $done }, sem commit lá: { $error }
+sidebar-choose = (escolher)
+repos-not-found = não encontrada

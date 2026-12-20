@@ -4318,6 +4318,49 @@ fn spanish_run_window() {
 }
 
 #[test]
+fn spanish_notes_list() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    open_day(&mut h, "2026-12-01");
+    set_language(&mut h, crate::i18n::Lang::Es);
+    for text in ["Proyecto:", "Periodo:"] {
+        h.get_by_label(text);
+    }
+    h.get_by_role_and_label(Role::ComboBox, "Vista");
+    click_nth(&mut h, "•••", 1);
+    for text in ["Abrir", "Editar", "Duplicar", "Cambiar marca de tiempo…", "Añadir marcador", "Exportar…", "Exportar como HTML…", "Mover a la papelera"] {
+        h.get_by_label(text);
+    }
+    for text in translated("note-", crate::i18n::Lang::Es) {
+        assert!(h.query_by_label(&text).is_none(), "{text}");
+    }
+}
+
+#[test]
+fn spanish_tasks_view() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    h.state_mut().sidebar.tab = super::sidebar::Tab::Tasks;
+    h.run();
+    h.get_by_label_contains("Registros abiertos");
+    h.get_by_label_contains("Casillas abiertas");
+    h.get_by_role_and_label(Role::ComboBox, "Vista");
+}
+
+#[test]
+fn spanish_repositories_window() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    super::repos::open(h.state_mut());
+    h.run();
+    h.get_by_label("Repositorios");
+    h.get_by_label("Cerrar");
+}
+
+#[test]
 fn failed_language_load_shows_in_status() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
