@@ -4219,13 +4219,21 @@ fn spanish_menu_has_no_english() {
 }
 
 #[test]
-fn palette_names_stay_english() {
+fn spanish_palette() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     set_language(&mut h, crate::i18n::Lang::Es);
-    palette(&mut h, "");
-    h.get_by_label("Settings…");
-    h.get_by_label("Back up…");
+    palette(&mut h, "ajustes");
+    h.get_by_label("Paleta de órdenes");
+    h.get_by_label("Ajustes…");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    palette(&mut h, "guardar");
+    // The top bar has its own Guardar button; the palette row is the second.
+    assert_eq!(h.get_all_by_label("Guardar").count(), 2);
+    assert!(h.query_by_label("Save").is_none());
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    palette(&mut h, "ordenar");
+    h.get_by_label("Líneas: Ordenar");
 }
 
 #[test]
@@ -5926,7 +5934,7 @@ fn palette_has_every_editor_menu_item() {
     right_click(&mut h, at);
     h.get_by_label("Lines").hover();
     h.run();
-    let names: Vec<String> = super::palette::Command::ALL.iter().map(|c| c.name().into_owned()).collect();
+    let names: Vec<String> = super::palette::Command::ALL.iter().map(|c| c.name()).collect();
     let menu: Vec<String> = buttons(&h).into_iter().filter(|l| !before.contains(l) && l != "Lines").collect();
     // Copy, Paste and the rest of the editor menu, and the eight Lines commands.
     assert!(menu.len() >= 15, "{menu:?}");

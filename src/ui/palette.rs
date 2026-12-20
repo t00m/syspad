@@ -79,63 +79,62 @@ impl Command {
         Command::ALL.into_iter().chain(super::format::all().into_iter().map(Format)).collect()
     }
 
-    pub(super) fn name(self) -> std::borrow::Cow<'static, str> {
-        if let Format(action) = self {
-            return format!("Format: {}", action.name()).into();
-        }
+    /// The name in the window's language. The palette finds a command by the words of this name.
+    pub(super) fn name(self) -> String {
+        let lines = |id: &str| crate::tr!("palette-lines", name = crate::i18n::with(|loader| loader.get(id)));
+        let view = |tab: Tab| crate::tr!("palette-view", name = sidebar::view_label(tab));
         match self {
-            Save => "Save",
-            NewNote => "New note",
-            ChangeTimestamp => "Change timestamp…",
-            ExportHtml => "Export as HTML…",
-            CloseTab => "Close tab",
-            NextTab => "Next tab",
-            PreviousTab => "Previous tab",
-            Preview => "Preview",
-            FindInNote => "Find in this note",
-            ReplaceInNote => "Replace in this note",
-            SearchNotes => "Search notes",
-            GoToProject => "Go to the project field",
-            GoToLine => "Go to line",
-            RunShell => "Run command…",
-            Metadata => "Note's metadata",
-            Outline => "Outline (TOC)",
-            Copy => "Copy",
-            Paste => "Paste",
-            PasteAsCode => "Paste as code block",
-            InsertTimestamp => "Insert timestamp",
-            InsertTimeline => "Insert timeline line",
-            RedactSecrets => "Redact secrets",
-            LinkToNote => "Link to note…",
-            SelectAll => "Select all",
-            Sort => "Lines: Sort",
-            Unique => "Lines: Unique",
-            Reverse => "Lines: Reverse",
-            Trim => "Lines: Trim trailing spaces",
-            Duplicate => "Lines: Duplicate",
-            DeleteLines => "Lines: Delete",
-            MoveUp => "Lines: Move up",
-            MoveDown => "Lines: Move down",
-            BackUp => "Back up…",
-            Restore => "Restore…",
-            NotesFolder => "Notes folder…",
-            ImportFiles => "Import files…",
-            FileTypes => "Register or unregister file types",
-            SyncWithGit => "Sync with git…",
-            Settings => "Settings…",
-            Help => "Help…",
-            About => "About syspad…",
-            Rescan => "Rescan the notes folder",
-            QuickOpen => "Quick open a note",
-            ViewNotes => "View: Notes",
-            ViewBookmarks => "View: Bookmarks",
-            ViewTemplates => "View: Templates",
-            ViewAttachments => "View: Attachments",
-            ViewImages => "View: Images",
-            ViewTasks => "View: Tasks",
-            Format(_) => unreachable!("named above"),
+            Format(action) => crate::tr!("palette-format", name = super::format::label(action)),
+            Save => crate::tr!("palette-save"),
+            NewNote => crate::tr!("palette-new-note"),
+            ChangeTimestamp => crate::tr!("palette-retime"),
+            ExportHtml => crate::tr!("palette-export-html"),
+            CloseTab => crate::tr!("palette-close-tab"),
+            NextTab => crate::tr!("palette-next-tab"),
+            PreviousTab => crate::tr!("palette-previous-tab"),
+            Preview => crate::tr!("palette-preview"),
+            FindInNote => crate::tr!("palette-find"),
+            ReplaceInNote => crate::tr!("palette-replace"),
+            SearchNotes => crate::tr!("palette-search"),
+            GoToProject => crate::tr!("palette-project"),
+            GoToLine => crate::tr!("palette-goto-line"),
+            RunShell => crate::tr!("palette-run"),
+            Metadata => crate::tr!("palette-metadata"),
+            Outline => crate::tr!("palette-outline"),
+            Copy => crate::tr!("palette-copy"),
+            Paste => crate::tr!("palette-paste"),
+            PasteAsCode => crate::tr!("palette-paste-code"),
+            InsertTimestamp => crate::tr!("palette-timestamp"),
+            InsertTimeline => crate::tr!("palette-timeline"),
+            RedactSecrets => crate::tr!("palette-redact"),
+            LinkToNote => crate::tr!("palette-link"),
+            SelectAll => crate::tr!("palette-select-all"),
+            Sort => lines("editor-sort"),
+            Unique => lines("editor-unique"),
+            Reverse => lines("editor-reverse"),
+            Trim => lines("editor-trim"),
+            Duplicate => lines("editor-duplicate"),
+            DeleteLines => lines("editor-delete"),
+            MoveUp => lines("editor-move-up"),
+            MoveDown => lines("editor-move-down"),
+            BackUp => crate::tr!("palette-back-up"),
+            Restore => crate::tr!("palette-restore"),
+            NotesFolder => crate::tr!("palette-folder"),
+            ImportFiles => crate::tr!("palette-import"),
+            FileTypes => crate::tr!("palette-file-types"),
+            SyncWithGit => crate::tr!("palette-sync"),
+            Settings => crate::tr!("palette-settings"),
+            Help => crate::tr!("palette-help"),
+            About => crate::tr!("palette-about"),
+            Rescan => crate::tr!("palette-rescan"),
+            QuickOpen => crate::tr!("palette-quick-open"),
+            ViewNotes => view(Tab::Notes),
+            ViewBookmarks => view(Tab::Bookmarks),
+            ViewTemplates => view(Tab::Templates),
+            ViewAttachments => view(Tab::Attachments),
+            ViewImages => view(Tab::Images),
+            ViewTasks => view(Tab::Tasks),
         }
-        .into()
     }
 
     pub(super) fn key(self) -> Option<&'static str> {
@@ -334,22 +333,22 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     let rows: Vec<Row> = match &palette.notes {
         Some(notes) => notes.iter().map(|m| Row { label: note_label(m), key: None, enabled: true }).collect(),
         None => {
-            let actions = commands.iter().map(|c| Row { label: c.name().to_string(), key: c.key(), enabled: c.enabled(app) });
+            let actions = commands.iter().map(|c| Row { label: c.name(), key: c.key(), enabled: c.enabled(app) });
             // Then the repositories, after the commands so their indexes stay apart.
             let repos = app.repos.iter().enumerate().map(|(i, r)| Row {
-                label: format!("Repository: {}", r.name),
+                label: crate::tr!("palette-repository", name = r.name.clone()),
                 key: None,
                 enabled: app.can_switch_to(i),
             });
             // Then the moves of the open note, after the repositories.
-            let moves = palette_moves(app).into_iter().map(|(_, name)| Row { label: format!("Move to repository: {name}"), key: None, enabled: true });
+            let moves = palette_moves(app).into_iter().map(|(_, name)| Row { label: crate::tr!("palette-move", name = name), key: None, enabled: true });
             actions.chain(repos).chain(moves).collect()
         }
     };
     let (title, hint, empty) = match palette.notes {
-        Some(_) if palette.link => ("Link to note", "Type a few letters of a title or project", "No matching note"),
-        Some(_) => ("Quick open", "Type a few letters of a title or project", "No matching note"),
-        None => ("Command palette", "Type a few letters of an action", "No matching action"),
+        Some(_) if palette.link => (crate::tr!("palette-link-title"), crate::tr!("palette-note-hint"), crate::tr!("palette-no-note")),
+        Some(_) => (crate::tr!("palette-quick-title"), crate::tr!("palette-note-hint"), crate::tr!("palette-no-note")),
+        None => (crate::tr!("palette-title"), crate::tr!("palette-hint"), crate::tr!("palette-empty")),
     };
     let order = crate::fuzzy::rank(&palette.query, &rows, |r| r.label.clone());
     let (up, down, enter) = ctx.input_mut(|i| {
