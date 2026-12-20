@@ -395,7 +395,7 @@ syspad has a light and a dark theme, both with high-contrast text: near black on
 
 **This computer** is the look of the window, the same for every notes folder. It is kept in `syspad.conf`, next to the program or in your user config folder (`~/.config/syspad` on Linux, `%APPDATA%\syspad` on Windows):
 
-- **Language** of the menus: **System default**, which follows your computer, or English, Español, Deutsch, Français, Português (Brasil) or Italiano. In 1.9.0 only the ☰ menu and this window are translated. Languages marked **(beta)** are not reviewed yet. In other languages the row also says **(Language)**, so you can find your way back. This help stays in English.
+- **Language** of the window: **System default**, which follows your computer, or English, Español, Deutsch, Français, Português (Brasil) or Italiano. Everything but this help, the command line and **Copy details** of a sync report follows it; KB4IT property names and values stay as they are. Languages marked **(beta)** are not reviewed yet. In other languages the row also says **(Language)**, so you can find your way back. This help stays in English.
 - **Text size** and **Font** of the editor and the preview. The **Aa** button changes them too. Bold text and headings use the bold face of the font. A font with no bold face uses the bold fonts built into syspad.
 - **Theme**: **System**, **Light** or **Dark**. The **Aa** button changes it too.
 - **TOC**: the list of headings at the right of the note, shown by **Outline** in the top bar.
