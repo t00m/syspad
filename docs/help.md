@@ -160,7 +160,7 @@ A note can start with metadata: lines such as `Author: Tomás Vírseda` between 
 
 syspad keeps the values your notes use in `.syspad-metadata.json` in the notes folder, and updates it each time it reads or saves notes. It is made from the notes, so git sync leaves it out.
 
-In the preview, the metadata is not part of the note. With **Metadata** on, it shows at the right to read and copy. To change it, switch off the preview. Each value is a link: a click adds it as a filter of the Notes view and shows that view. Click more values to add up filters, such as Product is RHEL and Status is Draft. A value in use as a filter is bold. Summary and Date are plain text. When Find matches a metadata value, it shows there with its row marked.
+In the preview, the metadata is not part of the note. With **Metadata** on, it shows at the right to read and copy. To change it, click **Edit** at the top of the pane: the pane becomes the metadata editor and the note stays in the preview. **Done** shows the values to read again. Nothing is saved until Ctrl+S. A note without metadata gets it the same way. Each value is a link: a click adds it as a filter of the Notes view and shows that view. Click more values to add up filters, such as Product is RHEL and Status is Draft. A value in use as a filter is bold. Summary and Date are plain text. When Find matches a metadata value, it shows there with its row marked.
 
 ## Find in a note
 

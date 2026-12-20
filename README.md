@@ -12,7 +12,7 @@ syspad is a Markdown notepad built for system administrators. Take notes fast: c
 - **Hide secrets**: `--redact` and **Redact secrets** replace passwords, tokens and private keys with `[REDACTED]`.
 - **Browse and search**: a tree by year, month and day. Filter by words, project, period and metadata. Quick open (Ctrl+O) and a command palette (Ctrl+Shift+P).
 - **Metadata filters**: in the preview, click a metadata value, such as Product RHEL, to filter the Notes view. Click more values to add up filters.
-- **KB4IT metadata**: a metadata editor that suggests values and checks the KB4IT rules, with fixes.
+- **KB4IT metadata**: a metadata editor that suggests values and checks the KB4IT rules, with fixes. It works in the editor and, with **Edit**, in the preview.
 - **Preview**: headings, tables, images, task boxes you can tick, KB4IT admonitions, and a Copy button on code blocks. An outline panel lists the headings.
 - **Formatting toolbar**: bold, lists, tables, code blocks, links and admonitions, with shortcuts.
 - **Links between notes**, with a **Linked from** section and links that follow renames.

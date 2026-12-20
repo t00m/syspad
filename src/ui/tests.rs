@@ -4726,11 +4726,48 @@ fn preview_pane_without_metadata() {
     let tmp = tempfile::tempdir().unwrap();
     let h = preview_harness(tmp.path(), "# Disk full\n\nClean the logs.\n", true);
     h.get_by_label("This note has no metadata.");
-    h.get_by_label("Switch off Preview to add it.");
+    h.get_by_label("Click Edit to add it.");
     let tmp = tempfile::tempdir().unwrap();
     let h = preview_harness(tmp.path(), "---\nAuthor: Tomás\n\n# Disk full\n", true);
     h.get_by_label("This note has no metadata.");
     assert!(h.query_all_by_role(Role::Label).any(|n| n.value().is_some_and(|v| v.contains("Author: Tomás"))), "the unclosed block is not in the body");
+}
+
+#[test]
+fn metadata_is_edited_in_the_preview_with_the_edit_button() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = preview_harness(tmp.path(), PANE_NOTE, true);
+    assert!(h.query_by_role_and_label(Role::TextInput, "Author").is_none());
+    h.get_by_role_and_label(Role::Button, &format!("{} Edit", egui_phosphor::regular::PENCIL_SIMPLE)).click();
+    h.run();
+    // The pane edits, and the note stays in the preview.
+    field(&h, "Summary").click();
+    h.run();
+    type_text(&mut h, "Clean the logs of web01.");
+    assert!(h.state().preview);
+    assert!(h.state().session.text.contains("\nSummary: Clean the logs of web01.\n"), "{}", h.state().session.text);
+    assert!(h.state().session.is_dirty());
+    h.get_by_role_and_label(Role::Button, &format!("{} Done", egui_phosphor::regular::CHECK)).click();
+    h.run();
+    assert!(h.query_by_role_and_label(Role::TextInput, "Author").is_none());
+    h.get_by_label("Clean the logs of web01.");
+    // The editor of the edit mode has no such button, and the preview starts to read again.
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    assert!(h.query_by_role_and_label(Role::Button, &format!("{} Edit", egui_phosphor::regular::PENCIL_SIMPLE)).is_none());
+    press(&mut h, Modifiers::COMMAND, Key::P);
+    assert!(h.query_by_role_and_label(Role::TextInput, "Author").is_none());
+}
+
+#[test]
+fn metadata_is_added_in_the_preview() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = preview_harness(tmp.path(), "# Disk full\n\nClean the logs.\n", true);
+    h.get_by_role_and_label(Role::Button, &format!("{} Edit", egui_phosphor::regular::PENCIL_SIMPLE)).click();
+    h.run();
+    h.get_by_label("Add metadata").click();
+    h.run();
+    assert!(h.state().preview);
+    assert!(h.state().session.text.starts_with("---\n"), "{}", h.state().session.text);
 }
 
 #[test]

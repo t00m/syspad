@@ -24,6 +24,8 @@ pub(super) struct Panel {
     kind: Option<Kind>,
     /// Field to put the cursor in on the next frame.
     focus: Option<String>,
+    /// In the preview, the pane shows the editor instead of the values to read.
+    editing: bool,
 }
 
 /// Opens or closes the editor, and remembers it.
@@ -38,11 +40,19 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let mut open = app.settings.metadata || hit.is_some();
     let panel = egui::Panel::right("metadata").resizable(true).default_size(WIDTH).min_size(220.0);
     let preview = app.preview;
+    if !preview {
+        app.meta_panel.editing = false;
+    }
     let mut picked = None;
     panel.show_collapsible(ui, &mut open, |ui| {
-        ui.heading(crate::tr!("meta-title"));
-        egui::ScrollArea::vertical().id_salt("metadata").show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.heading(crate::tr!("meta-title"));
             if preview {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| edit_button(ui, &mut app.meta_panel.editing));
+            }
+        });
+        egui::ScrollArea::vertical().id_salt("metadata").show(ui, |ui| {
+            if preview && !app.meta_panel.editing {
                 picked = read_only(ui, &app.session.text, hit.as_deref(), app.find.scroll, &app.sidebar.meta_filters);
             } else {
                 body(app, ui);
@@ -56,6 +66,19 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     if hit.is_none() && open != app.settings.metadata {
         app.settings.metadata = open;
         app.save_settings();
+    }
+}
+
+/// Edit switches the pane to the editor while the note stays in the preview. Done switches back.
+fn edit_button(ui: &mut egui::Ui, editing: &mut bool) {
+    use egui_phosphor::regular as ph;
+    let (icon, label, hover) = if *editing {
+        (ph::CHECK, crate::tr!("meta-done"), crate::tr!("meta-done-hover"))
+    } else {
+        (ph::PENCIL_SIMPLE, crate::tr!("meta-edit"), crate::tr!("meta-edit-hover"))
+    };
+    if ui.button(format!("{icon} {label}")).on_hover_text(hover).clicked() {
+        *editing = !*editing;
     }
 }
 

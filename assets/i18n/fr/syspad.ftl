@@ -506,7 +506,11 @@ preview-copy-commands = Copier les commandes, sans invites ni sortie
 # Metadata panel.
 meta-title = Métadonnées de la note
 meta-none = Cette note n'a pas de métadonnées.
-meta-preview-off = Désactivez l'aperçu pour les ajouter.
+meta-preview-off = Cliquez sur Modifier pour les ajouter.
+meta-edit = Modifier
+meta-edit-hover = Modifier les métadonnées ici. La note reste dans l'aperçu.
+meta-done = Terminé
+meta-done-hover = Afficher les métadonnées en lecture
 meta-filter-hover = Afficher les notes dont { $key } est { $value }. Les filtres s'additionnent.
 meta-about = Les métadonnées décrivent la note avec des propriétés comme Author, Category, Product et Tag. syspad suit pour elles les règles de KB4IT.
 meta-kind = Type de note :

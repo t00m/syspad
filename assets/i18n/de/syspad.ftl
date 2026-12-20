@@ -506,7 +506,11 @@ preview-copy-commands = Die Befehle kopieren, ohne Prompts und Ausgabe
 # Metadata panel.
 meta-title = Metadaten der Notiz
 meta-none = Diese Notiz hat keine Metadaten.
-meta-preview-off = Schalten Sie die Vorschau aus, um sie hinzuzufügen.
+meta-preview-off = Klicken Sie auf Bearbeiten, um sie hinzuzufügen.
+meta-edit = Bearbeiten
+meta-edit-hover = Die Metadaten hier bearbeiten. Die Notiz bleibt in der Vorschau.
+meta-done = Fertig
+meta-done-hover = Die Metadaten zum Lesen zeigen
 meta-filter-hover = Die Notizen zeigen, deren { $key } { $value } ist. Filter addieren sich.
 meta-about = Metadaten beschreiben die Notiz mit Eigenschaften wie Author, Category, Product und Tag. syspad folgt dabei den Regeln von KB4IT.
 meta-kind = Art der Notiz:

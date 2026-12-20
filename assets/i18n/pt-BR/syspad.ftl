@@ -506,7 +506,11 @@ preview-copy-commands = Copiar os comandos, sem prompts e saída
 # Metadata panel.
 meta-title = Metadados da nota
 meta-none = Esta nota não tem metadados.
-meta-preview-off = Desative a pré-visualização para adicioná-los.
+meta-preview-off = Clique em Editar para adicioná-los.
+meta-edit = Editar
+meta-edit-hover = Editar os metadados aqui. A nota continua na pré-visualização.
+meta-done = Concluir
+meta-done-hover = Mostrar os metadados para leitura
 meta-filter-hover = Mostrar as notas cujo { $key } é { $value }. Os filtros se somam.
 meta-about = Os metadados descrevem a nota com propriedades como Author, Category, Product e Tag. O syspad segue as regras do KB4IT para elas.
 meta-kind = Tipo de nota:
