@@ -111,3 +111,134 @@ editor-project = Progetto
 editor-project-hover = Progetto di questa nota. Vuoto: sconosciuto
 editor-smaller = Testo più piccolo
 editor-larger = Testo più grande
+
+# Tabs, status bar, status messages, find bar, Run a command, drafts, Formatting toolbar, Table.
+tabs-new-note = Nuova nota
+tabs-not-saved-yet = Non ancora salvata
+tabs-not-saved = { $name }, non salvata
+tabs-new-hover = Nuova nota (Ctrl+N)
+tabs-close = Chiudi scheda
+cant-read = Impossibile leggere { $path }: { $error }
+cant-open = Impossibile aprire { $path }: { $error }
+status-unclassified = Nota non ancora classificata
+status-words = { $n ->
+    [one] 1 parola
+   *[other] { $n } parole
+}
+status-characters = { $n ->
+    [one] 1 carattere
+   *[other] { $n } caratteri
+}
+status-position = Rg { $line }, Col { $column }
+status-done = { $done }/{ $total } fatte
+status-done-hover = Caselle spuntate dell'elenco attività
+notes-count = { $n ->
+    [one] 1 nota
+   *[other] { $n } note
+}
+repos-secret-address = L'indirizzo remoto di { $name } contiene un nome utente o una password, quindi non viene conservato
+repos-cant-save = Impossibile salvare l'elenco dei repository in { $path }: { $error }
+folder-now = Cartella di note: { $path }
+folder-not-remembered = Uso { $path }, ma non posso ricordarlo: { $error }
+folder-shared = Cartella di note: { $path }. Anche un'altra finestra di syspad la mostra
+folder-missing = { $path } non esiste ancora. Il primo salvataggio lo crea
+cant-write = Impossibile scrivere { $path }: { $error }
+settings-cant-save = Impossibile salvare le impostazioni in { $path }: { $error }
+font-not-found = Carattere { $name } non trovato
+font-not-found-default = Carattere { $name } non trovato, uso quello predefinito
+texts-cant-load = Impossibile caricare i testi in { $language }: { $error }
+save-empty = Niente da salvare: la nota è vuota
+save-changed = Il file è stato modificato da un altro programma
+save-cant = Impossibile salvare in { $path }: { $error }
+saved = { $name } salvato
+saved-no-bookmarks = Salvato, ma impossibile aggiornare i segnalibri: { $error }
+saved-not-removed = Salvato, ma impossibile rimuovere { $path }
+duplicate-cant = Impossibile duplicare { $name }: { $error }
+duplicated = Duplicata come { $name }
+bookmarks-cant-save = Impossibile salvare i segnalibri: { $error }
+bookmarks-cant-update = Impossibile aggiornare i segnalibri: { $error }
+note-not-found = Nota non trovata: { $name }
+trash-cant = Impossibile spostare { $name } nel cestino: { $error }
+trashed = { $name } spostata nel cestino
+trashed-many = { $n ->
+    [one] 1 nota spostata nel cestino
+   *[other] { $n } note spostate nel cestino
+}
+find-replaced-last = Sostituita l'ultima occorrenza
+find-nothing-to-replace = Nessuna occorrenza da sostituire
+find-replaced = { $n ->
+    [one] 1 occorrenza sostituita
+   *[other] { $n } occorrenze sostituite
+}
+find-hint = Trova in questa nota
+find-none = Nessuna occorrenza
+find-position = { $at } di { $n }
+find-count = { $n ->
+    [one] 1 occorrenza
+   *[other] { $n } occorrenze
+}
+find-previous = Occorrenza precedente (Shift+F3)
+find-next = Occorrenza successiva (F3)
+find-close-hover = Chiudi la barra di ricerca (Esc)
+find-hide-replace = Nascondi la riga di sostituzione
+find-replace-hover = Sostituisci le occorrenze (Ctrl+H)
+find-replace-toggle = Sostituisci…
+find-with = Sostituisci con
+find-replace = Sostituisci
+find-replace-one-hover = Sostituisci questa occorrenza e vai alla successiva (Invio)
+find-replace-all = Sostituisci tutto
+find-replace-all-hover = Sostituisci tutte le occorrenze in questa nota
+close = Chiudi
+cancel = Annulla
+run-cant = Impossibile eseguire { $shell }: { $error }
+run-title = Esegui un comando
+run-about = Viene eseguito in { $shell }, senza input e senza terminale. I comandi che chiedono una password o hanno bisogno di un terminale, come top, qui non funzionano.
+run-about-home = Viene eseguito in { $shell } in { $home }, senza input e senza terminale. I comandi che chiedono una password o hanno bisogno di un terminale, come top, qui non funzionano.
+run-hint = Comando, ad esempio df -h
+run-stop = Ferma
+run-run = Esegui
+run-running = In esecuzione, { $secs } s
+run-ended = Terminato dopo { $secs } s, { $ending }
+run-ending-stopped = fermato
+run-ending-code = codice di uscita { $code }
+run-ending-signal = terminato da un segnale
+run-insert = Inserisci nella nota
+run-insert-hover = Inserisci il comando, il codice di uscita e l'output al cursore
+run-hide-secrets = Nascondi i segreti
+run-stop-close = Ferma e chiudi
+drafts-title = Trovato testo non salvato
+drafts-about = syspad si è chiuso prima di salvare questo testo. Ripristina ne apre uno come nota non salvata.
+drafts-restore = Ripristina
+drafts-discard = Scarta
+drafts-discard-all = Scarta tutto
+drafts-later = Più tardi
+drafts-later-hover = Conservali per il prossimo avvio
+format-bold = Grassetto
+format-italic = Corsivo
+format-strike = Barrato
+format-code = Codice in linea
+format-heading = Titolo
+format-normal = Testo normale
+format-heading-n = Titolo { $n }
+format-bullet = Elenco puntato
+format-numbered = Elenco numerato
+format-task = Elenco attività
+format-quote = Citazione
+format-code-block = Blocco di codice
+format-plain = Senza linguaggio
+format-code-block-plain = Blocco di codice senza linguaggio
+format-code-block-lang = Blocco di codice { $lang }
+format-table = Tabella
+format-table-dots = Tabella…
+format-link = Collegamento
+format-rule = Linea orizzontale
+format-admonition = Riquadro
+format-admonition-kind = Riquadro { $kind }
+format-horizontal = Orizzontale
+format-horizontal-hover = Intestazioni nella prima riga
+format-vertical = Verticale
+format-vertical-hover = Intestazioni nella prima colonna
+format-columns = Colonne
+format-rows = Righe
+format-range = { $name }: da 1 a { $max }
+format-insert = Inserisci

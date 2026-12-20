@@ -111,3 +111,134 @@ editor-project = Project
 editor-project-hover = Project of this note. Empty: unknown
 editor-smaller = Smaller text
 editor-larger = Larger text
+
+# Tabs, status bar, status messages, find bar, Run a command, drafts, Formatting toolbar, Table.
+tabs-new-note = New note
+tabs-not-saved-yet = Not saved yet
+tabs-not-saved = { $name }, not saved
+tabs-new-hover = New note (Ctrl+N)
+tabs-close = Close tab
+cant-read = Can't read { $path }: { $error }
+cant-open = Can't open { $path }: { $error }
+status-unclassified = Note not classified yet
+status-words = { $n ->
+    [one] 1 word
+   *[other] { $n } words
+}
+status-characters = { $n ->
+    [one] 1 character
+   *[other] { $n } characters
+}
+status-position = Ln { $line }, Col { $column }
+status-done = { $done }/{ $total } done
+status-done-hover = Ticked boxes of the task list
+notes-count = { $n ->
+    [one] 1 note
+   *[other] { $n } notes
+}
+repos-secret-address = The remote address of { $name } holds a user name or password, so it is not kept
+repos-cant-save = Can't save the repository list to { $path }: { $error }
+folder-now = Notes folder: { $path }
+folder-not-remembered = Using { $path }, but can't remember it: { $error }
+folder-shared = Notes folder: { $path }. Another syspad window shows it too
+folder-missing = { $path } does not exist yet. The first save creates it
+cant-write = Can't write { $path }: { $error }
+settings-cant-save = Can't save settings to { $path }: { $error }
+font-not-found = Font { $name } not found
+font-not-found-default = Font { $name } not found, using the default
+texts-cant-load = Can't load the { $language } texts: { $error }
+save-empty = Nothing to save: the note is empty
+save-changed = The file was changed by another program
+save-cant = Can't save to { $path }: { $error }
+saved = Saved { $name }
+saved-no-bookmarks = Saved, but couldn't update bookmarks: { $error }
+saved-not-removed = Saved, but couldn't remove { $path }
+duplicate-cant = Can't duplicate { $name }: { $error }
+duplicated = Duplicated as { $name }
+bookmarks-cant-save = Can't save bookmarks: { $error }
+bookmarks-cant-update = Can't update bookmarks: { $error }
+note-not-found = Note not found: { $name }
+trash-cant = Can't move { $name } to the trash: { $error }
+trashed = Moved { $name } to the trash
+trashed-many = { $n ->
+    [one] Moved 1 note to the trash
+   *[other] Moved { $n } notes to the trash
+}
+find-replaced-last = Replaced the last match
+find-nothing-to-replace = No matches to replace
+find-replaced = { $n ->
+    [one] Replaced 1 match
+   *[other] Replaced { $n } matches
+}
+find-hint = Find in this note
+find-none = No matches
+find-position = { $at } of { $n }
+find-count = { $n ->
+    [one] 1 match
+   *[other] { $n } matches
+}
+find-previous = Previous match (Shift+F3)
+find-next = Next match (F3)
+find-close-hover = Close the find bar (Esc)
+find-hide-replace = Hide the replace row
+find-replace-hover = Replace matches (Ctrl+H)
+find-replace-toggle = Replace…
+find-with = Replace with
+find-replace = Replace
+find-replace-one-hover = Replace this match and go to the next (Enter)
+find-replace-all = Replace all
+find-replace-all-hover = Replace every match in this note
+close = Close
+cancel = Cancel
+run-cant = Can't run { $shell }: { $error }
+run-title = Run a command
+run-about = Runs in { $shell }, with no input and no terminal. Commands that ask for a password or need a terminal, such as top, can't work here.
+run-about-home = Runs in { $shell } in { $home }, with no input and no terminal. Commands that ask for a password or need a terminal, such as top, can't work here.
+run-hint = Command, such as df -h
+run-stop = Stop
+run-run = Run
+run-running = Running, { $secs } s
+run-ended = Ended after { $secs } s, { $ending }
+run-ending-stopped = stopped
+run-ending-code = exit code { $code }
+run-ending-signal = ended by a signal
+run-insert = Insert into note
+run-insert-hover = Insert the command, its exit code and output at the cursor
+run-hide-secrets = Hide secrets
+run-stop-close = Stop and close
+drafts-title = Unsaved text found
+drafts-about = syspad closed before this text was saved. Restore opens one of them as an unsaved note.
+drafts-restore = Restore
+drafts-discard = Discard
+drafts-discard-all = Discard all
+drafts-later = Later
+drafts-later-hover = Keep them for the next start
+format-bold = Bold
+format-italic = Italic
+format-strike = Strikethrough
+format-code = Inline code
+format-heading = Heading
+format-normal = Normal text
+format-heading-n = Heading { $n }
+format-bullet = Bullet list
+format-numbered = Numbered list
+format-task = Task list
+format-quote = Quote
+format-code-block = Code block
+format-plain = Plain
+format-code-block-plain = Code block plain
+format-code-block-lang = Code block { $lang }
+format-table = Table
+format-table-dots = Table…
+format-link = Link
+format-rule = Horizontal rule
+format-admonition = Admonition
+format-admonition-kind = Admonition { $kind }
+format-horizontal = Horizontal
+format-horizontal-hover = Headers in the first row
+format-vertical = Vertical
+format-vertical-hover = Headers in the first column
+format-columns = Columns
+format-rows = Rows
+format-range = { $name }: 1 to { $max }
+format-insert = Insert

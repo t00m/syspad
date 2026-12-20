@@ -76,7 +76,7 @@ impl SyspadApp {
 
 /// Row of the start dialog: note or "New note", project, time.
 fn row_label(draft: &Draft) -> String {
-    let name = draft.note.as_deref().unwrap_or(super::tabs::BLANK);
+    let name = draft.note.clone().unwrap_or_else(|| crate::tr!("tabs-new-note"));
     format!("{name} · {} · {}", draft.project, draft.time.format("%Y-%m-%d %H:%M"))
 }
 
@@ -87,15 +87,15 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     }
     let (mut restore, mut discard, mut all, mut later) = (None, None, false, false);
     egui::Modal::new(egui::Id::unique("drafts")).show(ctx, |ui| {
-        ui.heading("Unsaved text found");
-        ui.label("syspad closed before this text was saved. Restore opens one of them as an unsaved note.");
+        ui.heading(crate::tr!("drafts-title"));
+        ui.label(crate::tr!("drafts-about"));
         egui::Grid::new("draft-rows").num_columns(3).show(ui, |ui| {
             for (i, (_, draft)) in app.found_drafts.iter().enumerate() {
                 ui.label(row_label(draft));
-                if ui.button("Restore").clicked() {
+                if ui.button(crate::tr!("drafts-restore")).clicked() {
                     restore = Some(i);
                 }
-                if ui.button("Discard").clicked() {
+                if ui.button(crate::tr!("drafts-discard")).clicked() {
                     discard = Some(i);
                 }
                 ui.end_row();
@@ -103,8 +103,8 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         });
         ui.separator();
         ui.horizontal(|ui| {
-            all = ui.button("Discard all").clicked();
-            later = ui.button("Later").on_hover_text("Keep them for the next start").clicked();
+            all = ui.button(crate::tr!("drafts-discard-all")).clicked();
+            later = ui.button(crate::tr!("drafts-later")).on_hover_text(crate::tr!("drafts-later-hover")).clicked();
         });
     });
     if let Some(i) = restore {

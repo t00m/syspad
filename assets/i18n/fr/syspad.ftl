@@ -111,3 +111,134 @@ editor-project = Projet
 editor-project-hover = Projet de cette note. Vide : inconnu
 editor-smaller = Texte plus petit
 editor-larger = Texte plus grand
+
+# Tabs, status bar, status messages, find bar, Run a command, drafts, Formatting toolbar, Table.
+tabs-new-note = Nouvelle note
+tabs-not-saved-yet = Pas encore enregistrée
+tabs-not-saved = { $name }, non enregistrée
+tabs-new-hover = Nouvelle note (Ctrl+N)
+tabs-close = Fermer l'onglet
+cant-read = Impossible de lire { $path } : { $error }
+cant-open = Impossible d'ouvrir { $path } : { $error }
+status-unclassified = Note pas encore classée
+status-words = { $n ->
+    [one] { $n } mot
+   *[other] { $n } mots
+}
+status-characters = { $n ->
+    [one] { $n } caractère
+   *[other] { $n } caractères
+}
+status-position = Ln { $line }, Col { $column }
+status-done = { $done }/{ $total } faites
+status-done-hover = Cases cochées de la liste de tâches
+notes-count = { $n ->
+    [one] { $n } note
+   *[other] { $n } notes
+}
+repos-secret-address = L'adresse distante de { $name } contient un nom d'utilisateur ou un mot de passe, elle n'est donc pas conservée
+repos-cant-save = Impossible d'enregistrer la liste des dépôts dans { $path } : { $error }
+folder-now = Dossier de notes : { $path }
+folder-not-remembered = { $path } est utilisé, mais ne peut pas être mémorisé : { $error }
+folder-shared = Dossier de notes : { $path }. Une autre fenêtre de syspad l'affiche aussi
+folder-missing = { $path } n'existe pas encore. Le premier enregistrement le crée
+cant-write = Impossible d'écrire { $path } : { $error }
+settings-cant-save = Impossible d'enregistrer les paramètres dans { $path } : { $error }
+font-not-found = Police { $name } introuvable
+font-not-found-default = Police { $name } introuvable, la police par défaut est utilisée
+texts-cant-load = Impossible de charger les textes en { $language } : { $error }
+save-empty = Rien à enregistrer : la note est vide
+save-changed = Le fichier a été modifié par un autre programme
+save-cant = Impossible d'enregistrer dans { $path } : { $error }
+saved = { $name } enregistré
+saved-no-bookmarks = Enregistré, mais impossible de mettre à jour les signets : { $error }
+saved-not-removed = Enregistré, mais impossible de supprimer { $path }
+duplicate-cant = Impossible de dupliquer { $name } : { $error }
+duplicated = Dupliquée sous { $name }
+bookmarks-cant-save = Impossible d'enregistrer les signets : { $error }
+bookmarks-cant-update = Impossible de mettre à jour les signets : { $error }
+note-not-found = Note introuvable : { $name }
+trash-cant = Impossible de mettre { $name } à la corbeille : { $error }
+trashed = { $name } mise à la corbeille
+trashed-many = { $n ->
+    [one] { $n } note mise à la corbeille
+   *[other] { $n } notes mises à la corbeille
+}
+find-replaced-last = Dernière occurrence remplacée
+find-nothing-to-replace = Aucune occurrence à remplacer
+find-replaced = { $n ->
+    [one] { $n } occurrence remplacée
+   *[other] { $n } occurrences remplacées
+}
+find-hint = Rechercher dans cette note
+find-none = Aucune occurrence
+find-position = { $at } sur { $n }
+find-count = { $n ->
+    [one] { $n } occurrence
+   *[other] { $n } occurrences
+}
+find-previous = Occurrence précédente (Shift+F3)
+find-next = Occurrence suivante (F3)
+find-close-hover = Fermer la barre de recherche (Échap)
+find-hide-replace = Masquer la ligne de remplacement
+find-replace-hover = Remplacer les occurrences (Ctrl+H)
+find-replace-toggle = Remplacer…
+find-with = Remplacer par
+find-replace = Remplacer
+find-replace-one-hover = Remplacer cette occurrence et passer à la suivante (Entrée)
+find-replace-all = Tout remplacer
+find-replace-all-hover = Remplacer toutes les occurrences de cette note
+close = Fermer
+cancel = Annuler
+run-cant = Impossible d'exécuter { $shell } : { $error }
+run-title = Exécuter une commande
+run-about = S'exécute dans { $shell }, sans entrée ni terminal. Les commandes qui demandent un mot de passe ou ont besoin d'un terminal, comme top, ne fonctionnent pas ici.
+run-about-home = S'exécute dans { $shell } dans { $home }, sans entrée ni terminal. Les commandes qui demandent un mot de passe ou ont besoin d'un terminal, comme top, ne fonctionnent pas ici.
+run-hint = Commande, par exemple df -h
+run-stop = Arrêter
+run-run = Exécuter
+run-running = En cours, { $secs } s
+run-ended = Terminé après { $secs } s, { $ending }
+run-ending-stopped = arrêtée
+run-ending-code = code de sortie { $code }
+run-ending-signal = terminée par un signal
+run-insert = Insérer dans la note
+run-insert-hover = Insérer la commande, son code de sortie et sa sortie au curseur
+run-hide-secrets = Masquer les secrets
+run-stop-close = Arrêter et fermer
+drafts-title = Texte non enregistré trouvé
+drafts-about = syspad s'est fermé avant l'enregistrement de ce texte. Restaurer en ouvre un comme note non enregistrée.
+drafts-restore = Restaurer
+drafts-discard = Abandonner
+drafts-discard-all = Tout abandonner
+drafts-later = Plus tard
+drafts-later-hover = Les garder pour le prochain démarrage
+format-bold = Gras
+format-italic = Italique
+format-strike = Barré
+format-code = Code en ligne
+format-heading = Titre
+format-normal = Texte normal
+format-heading-n = Titre { $n }
+format-bullet = Liste à puces
+format-numbered = Liste numérotée
+format-task = Liste de tâches
+format-quote = Citation
+format-code-block = Bloc de code
+format-plain = Sans langage
+format-code-block-plain = Bloc de code sans langage
+format-code-block-lang = Bloc de code { $lang }
+format-table = Tableau
+format-table-dots = Tableau…
+format-link = Lien
+format-rule = Ligne horizontale
+format-admonition = Encadré
+format-admonition-kind = Encadré { $kind }
+format-horizontal = Horizontal
+format-horizontal-hover = En-têtes dans la première ligne
+format-vertical = Vertical
+format-vertical-hover = En-têtes dans la première colonne
+format-columns = Colonnes
+format-rows = Lignes
+format-range = { $name } : de 1 à { $max }
+format-insert = Insérer

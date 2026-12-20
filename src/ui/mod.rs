@@ -296,7 +296,7 @@ impl SyspadApp {
         app.add_default_templates();
         if missing {
             // A typo or a drive that is not plugged in.
-            app.status = Some(format!("{} does not exist yet. The first save creates it", app.store.dir().display()));
+            app.status = Some(crate::tr!("folder-missing", path = app.store.dir().display().to_string()));
         }
         app.use_drafts(folders.drafts_dir());
         app.repos = folders.repos();
@@ -330,12 +330,12 @@ impl SyspadApp {
         let mut url = git.inspect().ok().and_then(|r| r.upstream).map(|u| u.url);
         if url.as_deref().is_some_and(crate::repos::secret_in) {
             url = None;
-            self.status = Some(format!("The remote address of {name} holds a user name or password, so it is not kept"));
+            self.status = Some(crate::tr!("repos-secret-address", name = name.to_string()));
         }
         self.repos.push(crate::repos::Repo { name, dir, url });
         if let Err(e) = folders.save_repos(&self.repos) {
             let file = folders.file().unwrap_or_default();
-            self.status = Some(format!("Can't save the repository list to {}: {e}", file.display()));
+            self.status = Some(crate::tr!("repos-cant-save", path = file.display().to_string(), error = e.to_string()));
         }
     }
 
@@ -359,17 +359,17 @@ impl SyspadApp {
     /// Closes all tabs, shows another notes folder and remembers it.
     fn use_folder(&mut self, dir: PathBuf) {
         self.close_all_tabs();
-        self.status = Some(format!("Notes folder: {}", dir.display()));
+        self.status = Some(crate::tr!("folder-now", path = dir.display().to_string()));
         if let Some(folders) = &self.folders
             && let Err(e) = folders.save(&dir)
         {
-            self.status = Some(format!("Using {}, but can't remember it: {e}", dir.display()));
+            self.status = Some(crate::tr!("folder-not-remembered", path = dir.display().to_string(), error = e.to_string()));
         }
         // Later starts on the new folder come here; those on the old one get their own window.
         if let Some(server) = &mut self.instance
             && !server.move_to(&dir)
         {
-            self.status = Some(format!("Notes folder: {}. Another syspad window shows it too", dir.display()));
+            self.status = Some(crate::tr!("folder-shared", path = dir.display().to_string()));
         }
         self.bookmarks = Bookmarks::load(&dir);
         self.folder_missing = !dir.exists();
@@ -421,7 +421,7 @@ impl SyspadApp {
         drop(known);
         match scanned {
             Ok(notes) => self.notes = notes,
-            Err(e) => self.status = Some(format!("Can't read {}: {e}", self.store.dir().display())),
+            Err(e) => self.status = Some(crate::tr!("cant-read", path = self.store.dir().display().to_string(), error = e.to_string())),
         }
         let mut read = read.into_inner();
         let store = &self.store;
@@ -460,7 +460,7 @@ impl SyspadApp {
         self.index_gen += 1;
         self.dictionary = self.index.dictionary();
         if let Err(e) = self.dictionary.save(self.store.dir()) {
-            self.status = Some(format!("Can't write {}: {e}", crate::dictionary::FILE_NAME));
+            self.status = Some(crate::tr!("cant-write", path = crate::dictionary::FILE_NAME, error = e.to_string()));
         }
         metadata::forget_missing(self);
         // Forget filters that point to a project with no notes left.
@@ -494,7 +494,7 @@ impl SyspadApp {
             self.settings.save(&file)
         };
         if let Err(e) = saved {
-            self.status = Some(format!("Can't save settings to {}: {e}", file.display()));
+            self.status = Some(crate::tr!("settings-cant-save", path = file.display().to_string(), error = e.to_string()));
         }
     }
 
@@ -503,7 +503,7 @@ impl SyspadApp {
         let keys = crate::settings::LOOK_KEYS;
         if let Err(e) = folders.write_keys(|k| keys.contains(&k), &self.settings.look_text()) {
             let file = folders.file().unwrap_or_default();
-            self.status = Some(format!("Can't save settings to {}: {e}", file.display()));
+            self.status = Some(crate::tr!("settings-cant-save", path = file.display().to_string(), error = e.to_string()));
         }
     }
 
@@ -522,7 +522,7 @@ impl SyspadApp {
             None => None,
         };
         if family.is_some() && data.is_none() {
-            self.status = Some(format!("Font {} not found", family.unwrap_or_default()));
+            self.status = Some(crate::tr!("font-not-found", name = family.unwrap_or_default()));
             return;
         }
         ctx.set_fonts(definitions(data, self.bold_of(family.as_deref())));
@@ -553,7 +553,7 @@ impl SyspadApp {
             }
             Err(e) => {
                 self.texts_failed = Some(want);
-                self.status = Some(format!("Can't load the {} texts: {e}", want.native()));
+                self.status = Some(crate::tr!("texts-cant-load", language = want.native(), error = e));
             }
         }
     }
@@ -578,7 +578,7 @@ impl SyspadApp {
             self.font_families();
             data = self.system_fonts.as_ref().and_then(|(fonts, _)| fonts.data(&family));
             if data.is_none() {
-                self.status = Some(format!("Font {family} not found, using the default"));
+                self.status = Some(crate::tr!("font-not-found-default", name = family.to_string()));
             }
         }
         // The editor families exist from the next pass on.
@@ -595,12 +595,12 @@ impl SyspadApp {
     fn save_error(&mut self, e: SaveError) {
         self.save_failed = true;
         self.status = Some(match e {
-            SaveError::Empty => e.to_string(),
+            SaveError::Empty => crate::tr!("save-empty"),
             SaveError::Changed => {
                 self.conflict = true;
-                e.to_string()
+                crate::tr!("save-changed")
             }
-            SaveError::Io(_) => format!("Can't save to {}: {e}", self.store.dir().display()),
+            SaveError::Io(_) => crate::tr!("save-cant", path = self.store.dir().display().to_string(), error = e.to_string()),
         });
     }
 
@@ -635,12 +635,12 @@ impl SyspadApp {
             }
         }
         let name = new.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
-        self.status = name.map(|n| format!("Saved {n}"));
+        self.status = name.map(|n| crate::tr!("saved", name = n.to_string()));
         if let (Some(old), Some(new)) = (&old, &new)
             && old != new
             && let Err(e) = self.bookmarks.rename(old, new)
         {
-            self.status = Some(format!("Saved, but couldn't update bookmarks: {e}"));
+            self.status = Some(crate::tr!("saved-no-bookmarks", error = e.to_string()));
         }
         if let Some(new) = &new {
             self.commit_saved(old.as_deref(), new);
@@ -655,7 +655,7 @@ impl SyspadApp {
             self.status = Some(format!("{}, {done}", self.status.clone().unwrap_or_default()));
         }
         if let Some(old) = old.filter(|o| Some(o) != new.as_ref() && o.exists()) {
-            self.status = Some(format!("Saved, but couldn't remove {}", old.display()));
+            self.status = Some(crate::tr!("saved-not-removed", path = old.display().to_string()));
         }
     }
 
@@ -665,7 +665,7 @@ impl SyspadApp {
         let text = match self.store.load(&meta.path) {
             Ok(text) => text,
             Err(e) => {
-                self.status = Some(format!("Can't duplicate {name}: {e}"));
+                self.status = Some(crate::tr!("duplicate-cant", name = name.to_string(), error = e.to_string()));
                 return;
             }
         };
@@ -677,15 +677,15 @@ impl SyspadApp {
                 self.open_note(copy);
                 // A copy is made to be changed.
                 self.preview = false;
-                self.status = Some(format!("Duplicated as {copy_name}"));
+                self.status = Some(crate::tr!("duplicated", name = copy_name.to_string()));
             }
-            Err(e) => self.status = Some(format!("Can't duplicate {name}: {e}")),
+            Err(e) => self.status = Some(crate::tr!("duplicate-cant", name = name.to_string(), error = e.to_string())),
         }
     }
 
     fn toggle_bookmark(&mut self, meta: &NoteMeta) {
         if let Err(e) = self.bookmarks.toggle(&meta.path) {
-            self.status = Some(format!("Can't save bookmarks: {e}"));
+            self.status = Some(crate::tr!("bookmarks-cant-save", error = e.to_string()));
         }
         self.commit_bookmarks();
     }
@@ -752,7 +752,7 @@ impl SyspadApp {
                 let meta = meta.clone();
                 self.request(Action::Open { meta, edit: false, query: String::new() }, ctx);
             }
-            None => self.status = Some(format!("Note not found: {name}")),
+            None => self.status = Some(crate::tr!("note-not-found", name = name.to_string())),
         }
     }
 
@@ -787,7 +787,7 @@ impl SyspadApp {
     fn bookmark_all(&mut self, notes: &[NoteMeta]) {
         let on = !notes.iter().all(|n| self.bookmarks.contains(&n.path));
         if let Err(e) = self.bookmarks.set(notes.iter().map(|n| n.path.as_path()), on) {
-            self.status = Some(format!("Can't save bookmarks: {e}"));
+            self.status = Some(crate::tr!("bookmarks-cant-save", error = e.to_string()));
         }
         self.commit_bookmarks();
     }
@@ -804,18 +804,18 @@ impl SyspadApp {
                     }
                     moved.push((name, meta.path));
                 }
-                Err(e) => errors.push(format!("Can't move {name} to the trash: {e}")),
+                Err(e) => errors.push(crate::tr!("trash-cant", name = name.to_string(), error = e.to_string())),
             }
         }
         if let Err(e) = self.bookmarks.set(moved.iter().map(|(_, p)| p.as_path()), false) {
-            errors.push(format!("Can't update bookmarks: {e}"));
+            errors.push(crate::tr!("bookmarks-cant-update", error = e.to_string()));
         }
         self.commit_deleted(&moved.iter().map(|(_, p)| p.clone()).collect::<Vec<_>>());
         self.commit_bookmarks();
         let done = match moved.as_slice() {
             [] => None,
-            [(name, _)] if errors.is_empty() => Some(format!("Moved {name} to the trash")),
-            _ => Some(format!("Moved {} to the trash", count_notes(moved.len()))),
+            [(name, _)] if errors.is_empty() => Some(crate::tr!("trashed", name = name.to_string())),
+            _ => Some(crate::tr!("trashed-many", n = moved.len())),
         };
         self.status = Some(done.into_iter().chain(errors).collect::<Vec<_>>().join(". "));
         self.rescan();
@@ -1081,12 +1081,12 @@ impl eframe::App for SyspadApp {
                 if !self.preview {
                     let (line, column) = crate::edit::position(&self.session.text, editor::caret(self, &ctx));
                     ui.separator();
-                    ui.label(format!("Ln {line}, Col {column}"));
+                    ui.label(crate::tr!("status-position", line = line, column = column));
                 }
                 let (done, total) = crate::markdown::task_count(&self.session.text);
                 if total > 0 {
                     ui.separator();
-                    ui.label(format!("{done}/{total} done")).on_hover_text("Ticked boxes of the task list");
+                    ui.label(crate::tr!("status-done", done = done, total = total)).on_hover_text(crate::tr!("status-done-hover"));
                 }
                 if let Some(status) = &self.status {
                     ui.separator();
@@ -1145,12 +1145,11 @@ fn summary(text: &str) -> [String; 4] {
         let kind = crate::metadata::Kind::of(category.as_deref(), work_type.as_deref());
         kind.map(|k| k.name().to_string()).or(category)
     });
-    let count = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
     [
-        kind.unwrap_or_else(|| "Note not classified yet".to_string()),
-        count(text.lines().count(), "line"),
-        count(text.split_whitespace().count(), "word"),
-        count(text.chars().count(), "character"),
+        kind.unwrap_or_else(|| crate::tr!("status-unclassified")),
+        crate::tr!("status-lines", n = text.lines().count()),
+        crate::tr!("status-words", n = text.split_whitespace().count()),
+        crate::tr!("status-characters", n = text.chars().count()),
     ]
 }
 
@@ -1168,7 +1167,7 @@ fn folder_stamp(dir: &std::path::Path) -> Option<std::time::SystemTime> {
 }
 
 fn count_notes(n: usize) -> String {
-    if n == 1 { "1 note".into() } else { format!("{n} notes") }
+    crate::tr!("notes-count", n = n)
 }
 
 /// Current local time without fractions of a second.

@@ -111,3 +111,134 @@ editor-project = Proyecto
 editor-project-hover = Proyecto de esta nota. Vacío: desconocido
 editor-smaller = Texto más pequeño
 editor-larger = Texto más grande
+
+# Tabs, status bar, status messages, find bar, Run a command, drafts, Formatting toolbar, Table.
+tabs-new-note = Nota nueva
+tabs-not-saved-yet = Aún sin guardar
+tabs-not-saved = { $name }, sin guardar
+tabs-new-hover = Nota nueva (Ctrl+N)
+tabs-close = Cerrar pestaña
+cant-read = No se puede leer { $path }: { $error }
+cant-open = No se puede abrir { $path }: { $error }
+status-unclassified = Nota sin clasificar
+status-words = { $n ->
+    [one] 1 palabra
+   *[other] { $n } palabras
+}
+status-characters = { $n ->
+    [one] 1 carácter
+   *[other] { $n } caracteres
+}
+status-position = Lín { $line }, Col { $column }
+status-done = { $done }/{ $total } hechas
+status-done-hover = Casillas marcadas de la lista de tareas
+notes-count = { $n ->
+    [one] 1 nota
+   *[other] { $n } notas
+}
+repos-secret-address = La dirección remota de { $name } contiene un usuario o una contraseña, así que no se guarda
+repos-cant-save = No se puede guardar la lista de repositorios en { $path }: { $error }
+folder-now = Carpeta de notas: { $path }
+folder-not-remembered = Se usa { $path }, pero no se puede recordar: { $error }
+folder-shared = Carpeta de notas: { $path }. Otra ventana de syspad también la muestra
+folder-missing = { $path } todavía no existe. El primer guardado lo crea
+cant-write = No se puede escribir { $path }: { $error }
+settings-cant-save = No se pueden guardar los ajustes en { $path }: { $error }
+font-not-found = No se encuentra la fuente { $name }
+font-not-found-default = No se encuentra la fuente { $name }, se usa la predeterminada
+texts-cant-load = No se pueden cargar los textos en { $language }: { $error }
+save-empty = Nada que guardar: la nota está vacía
+save-changed = Otro programa cambió el archivo
+save-cant = No se puede guardar en { $path }: { $error }
+saved = Guardado { $name }
+saved-no-bookmarks = Guardado, pero no se pudieron actualizar los marcadores: { $error }
+saved-not-removed = Guardado, pero no se pudo quitar { $path }
+duplicate-cant = No se puede duplicar { $name }: { $error }
+duplicated = Duplicada como { $name }
+bookmarks-cant-save = No se pueden guardar los marcadores: { $error }
+bookmarks-cant-update = No se pueden actualizar los marcadores: { $error }
+note-not-found = Nota no encontrada: { $name }
+trash-cant = No se puede mover { $name } a la papelera: { $error }
+trashed = { $name } movida a la papelera
+trashed-many = { $n ->
+    [one] 1 nota movida a la papelera
+   *[other] { $n } notas movidas a la papelera
+}
+find-replaced-last = Reemplazada la última coincidencia
+find-nothing-to-replace = No hay coincidencias que reemplazar
+find-replaced = { $n ->
+    [one] 1 coincidencia reemplazada
+   *[other] { $n } coincidencias reemplazadas
+}
+find-hint = Buscar en esta nota
+find-none = Sin coincidencias
+find-position = { $at } de { $n }
+find-count = { $n ->
+    [one] 1 coincidencia
+   *[other] { $n } coincidencias
+}
+find-previous = Coincidencia anterior (Shift+F3)
+find-next = Coincidencia siguiente (F3)
+find-close-hover = Cerrar la barra de búsqueda (Esc)
+find-hide-replace = Ocultar la fila de reemplazo
+find-replace-hover = Reemplazar coincidencias (Ctrl+H)
+find-replace-toggle = Reemplazar…
+find-with = Reemplazar por
+find-replace = Reemplazar
+find-replace-one-hover = Reemplazar esta coincidencia e ir a la siguiente (Enter)
+find-replace-all = Reemplazar todo
+find-replace-all-hover = Reemplazar todas las coincidencias de esta nota
+close = Cerrar
+cancel = Cancelar
+run-cant = No se puede ejecutar { $shell }: { $error }
+run-title = Ejecutar una orden
+run-about = Se ejecuta en { $shell }, sin entrada y sin terminal. Las órdenes que piden una contraseña o necesitan un terminal, como top, no funcionan aquí.
+run-about-home = Se ejecuta en { $shell } en { $home }, sin entrada y sin terminal. Las órdenes que piden una contraseña o necesitan un terminal, como top, no funcionan aquí.
+run-hint = Orden, como df -h
+run-stop = Detener
+run-run = Ejecutar
+run-running = Ejecutando, { $secs } s
+run-ended = Terminó tras { $secs } s, { $ending }
+run-ending-stopped = detenida
+run-ending-code = código de salida { $code }
+run-ending-signal = terminada por una señal
+run-insert = Insertar en la nota
+run-insert-hover = Insertar la orden, su código de salida y su salida en el cursor
+run-hide-secrets = Ocultar secretos
+run-stop-close = Detener y cerrar
+drafts-title = Texto sin guardar encontrado
+drafts-about = syspad se cerró antes de guardar este texto. Restaurar abre uno de ellos como nota sin guardar.
+drafts-restore = Restaurar
+drafts-discard = Descartar
+drafts-discard-all = Descartar todo
+drafts-later = Más tarde
+drafts-later-hover = Guardarlos para el próximo inicio
+format-bold = Negrita
+format-italic = Cursiva
+format-strike = Tachado
+format-code = Código en línea
+format-heading = Título
+format-normal = Texto normal
+format-heading-n = Título { $n }
+format-bullet = Lista con viñetas
+format-numbered = Lista numerada
+format-task = Lista de tareas
+format-quote = Cita
+format-code-block = Bloque de código
+format-plain = Sin lenguaje
+format-code-block-plain = Bloque de código sin lenguaje
+format-code-block-lang = Bloque de código { $lang }
+format-table = Tabla
+format-table-dots = Tabla…
+format-link = Enlace
+format-rule = Línea horizontal
+format-admonition = Aviso
+format-admonition-kind = Aviso { $kind }
+format-horizontal = Horizontal
+format-horizontal-hover = Cabeceras en la primera fila
+format-vertical = Vertical
+format-vertical-hover = Cabeceras en la primera columna
+format-columns = Columnas
+format-rows = Filas
+format-range = { $name }: de 1 a { $max }
+format-insert = Insertar

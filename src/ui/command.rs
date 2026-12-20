@@ -51,7 +51,7 @@ fn start(d: &mut CommandDialog, ctx: &egui::Context) {
             d.result = None;
             d.error = None;
         }
-        Err(e) => d.error = Some(format!("Can't run {SHELL}: {e}")),
+        Err(e) => d.error = Some(crate::tr!("run-cant", shell = SHELL, error = e.to_string())),
     }
 }
 
@@ -73,18 +73,16 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     let (mut close, mut insert) = (false, false);
     egui::Modal::new(egui::Id::unique("run-command")).show(ctx, |ui| {
         ui.set_width(640.0);
-        ui.heading("Run a command");
-        let folder = home().map(|h| format!(" in {}", h.display())).unwrap_or_default();
-        ui.label(
-            egui::RichText::new(format!(
-                "Runs in {SHELL}{folder}, with no input and no terminal. Commands that ask for a password or need a terminal, such as top, can't work here."
-            ))
-            .weak(),
-        );
+        ui.heading(crate::tr!("run-title"));
+        let about = match home() {
+            Some(home) => crate::tr!("run-about-home", shell = SHELL, home = home.display().to_string()),
+            None => crate::tr!("run-about", shell = SHELL),
+        };
+        ui.label(egui::RichText::new(about).weak());
         let field = egui::TextEdit::singleline(&mut d.command)
             .code_editor()
             .desired_width(f32::INFINITY)
-            .hint_text("Command, such as df -h");
+            .hint_text(crate::tr!("run-hint"));
         let resp = ui.add_enabled(!running, field);
         if std::mem::take(&mut d.focus) {
             resp.request_focus();
@@ -92,24 +90,28 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         ui.horizontal(|ui| {
             if running {
-                if ui.button("Stop").clicked()
+                if ui.button(crate::tr!("run-stop")).clicked()
                     && let Some((job, ..)) = &mut d.job
                 {
                     job.stop();
                 }
-            } else if ui.add_enabled(!d.command.trim().is_empty(), egui::Button::new("Run")).clicked() || enter {
+            } else if ui.add_enabled(!d.command.trim().is_empty(), egui::Button::new(crate::tr!("run-run"))).clicked() || enter {
                 start(d, ctx);
             }
             match (&d.job, &d.result) {
                 (Some((.., started)), _) => {
                     ui.spinner();
-                    ui.label(format!("Running, {:.0} s", started.elapsed().as_secs_f32().floor()));
+                    ui.label(crate::tr!("run-running", secs = format!("{:.0}", started.elapsed().as_secs_f32().floor())));
                     // The clock needs a frame now and then, even without output.
                     ctx.request_repaint_after_secs(0.5);
                 }
                 (None, Some((.., secs, ran))) => {
-                    let ending = run::ending(ran);
-                    let text = format!("Ended after {secs:.1} s, {ending}");
+                    let ending = match ran.code {
+                        _ if ran.stopped => crate::tr!("run-ending-stopped"),
+                        Some(code) => crate::tr!("run-ending-code", code = code),
+                        None => crate::tr!("run-ending-signal"),
+                    };
+                    let text = crate::tr!("run-ended", secs = format!("{secs:.1}"), ending = ending);
                     if ran.code == Some(0) {
                         ui.label(text);
                     } else {
@@ -143,10 +145,10 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         ui.separator();
         ui.horizontal(|ui| {
             if d.result.is_some() && !running {
-                insert = ui.button("Insert into note").on_hover_text("Insert the command, its exit code and output at the cursor").clicked();
-                ui.checkbox(&mut d.redact, "Hide secrets");
+                insert = ui.button(crate::tr!("run-insert")).on_hover_text(crate::tr!("run-insert-hover")).clicked();
+                ui.checkbox(&mut d.redact, crate::tr!("run-hide-secrets"));
             }
-            let label = if running { "Stop and close" } else { "Close" };
+            let label = if running { crate::tr!("run-stop-close") } else { crate::tr!("close") };
             close = ui.button(label).clicked();
         });
     });

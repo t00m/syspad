@@ -8,8 +8,30 @@ use crate::format::{Action, Layout, Prefix, ADMONITIONS, LANGUAGES};
 /// Hover text of a choice: its name, and its key if it has one.
 fn hint(action: Action) -> String {
     match action.key() {
-        Some(key) => format!("{} ({key})", action.name()),
-        None => action.name(),
+        Some(key) => format!("{} ({key})", label(action)),
+        None => label(action),
+    }
+}
+
+/// The name of a choice in the window's language.
+pub(super) fn label(action: Action) -> String {
+    match action {
+        Action::Bold => crate::tr!("format-bold"),
+        Action::Italic => crate::tr!("format-italic"),
+        Action::Strike => crate::tr!("format-strike"),
+        Action::Code => crate::tr!("format-code"),
+        Action::Heading(0) => crate::tr!("format-normal"),
+        Action::Heading(n) => crate::tr!("format-heading-n", n = n),
+        Action::List(Prefix::Bullet) => crate::tr!("format-bullet"),
+        Action::List(Prefix::Numbered) => crate::tr!("format-numbered"),
+        Action::List(Prefix::Task) => crate::tr!("format-task"),
+        Action::List(Prefix::Quote) => crate::tr!("format-quote"),
+        Action::CodeBlock("") => crate::tr!("format-code-block-plain"),
+        Action::CodeBlock(lang) => crate::tr!("format-code-block-lang", lang = lang),
+        Action::Table => crate::tr!("format-table-dots"),
+        Action::Link => crate::tr!("format-link"),
+        Action::Rule => crate::tr!("format-rule"),
+        Action::Admonition(kind) => crate::tr!("format-admonition-kind", kind = kind),
     }
 }
 
@@ -37,7 +59,7 @@ pub(super) fn toolbar(app: &mut SyspadApp, ui: &mut egui::Ui) {
     ui.horizontal_wrapped(|ui| {
         let mut button = |ui: &mut egui::Ui, icon: &str, action: Action| {
             // Table… opens a dialog; the button itself is plain "Table".
-            let name = action.name().trim_end_matches('…').to_string();
+            let name = label(action).trim_end_matches('…').to_string();
             if editor::bar_button(ui, icon, &name, None, true).on_hover_text(hint(action)).clicked() {
                 picked = Some(action);
             }
@@ -48,9 +70,9 @@ pub(super) fn toolbar(app: &mut SyspadApp, ui: &mut egui::Ui) {
         button(ui, ph::CODE, Action::Code);
         editor::bar_separator(ui);
         let mut chosen = None;
-        menu(ui, ph::TEXT_H, "Heading", |ui| {
+        menu(ui, ph::TEXT_H, &crate::tr!("format-heading"), |ui| {
             for level in 0..=5 {
-                if ui.button(Action::Heading(level).name()).clicked() {
+                if ui.button(label(Action::Heading(level))).clicked() {
                     chosen = Some(Action::Heading(level));
                 }
             }
@@ -61,8 +83,8 @@ pub(super) fn toolbar(app: &mut SyspadApp, ui: &mut egui::Ui) {
         button(ui, ph::LIST_CHECKS, Action::List(Prefix::Task));
         button(ui, ph::QUOTES, Action::List(Prefix::Quote));
         editor::bar_separator(ui);
-        menu(ui, ph::CODE_BLOCK, "Code block", |ui| {
-            if ui.button("Plain").clicked() {
+        menu(ui, ph::CODE_BLOCK, &crate::tr!("format-code-block"), |ui| {
+            if ui.button(crate::tr!("format-plain")).clicked() {
                 chosen = Some(Action::CodeBlock(""));
             }
             for lang in LANGUAGES {
@@ -75,7 +97,7 @@ pub(super) fn toolbar(app: &mut SyspadApp, ui: &mut egui::Ui) {
         button(ui, ph::LINK, Action::Link);
         button(ui, ph::MINUS, Action::Rule);
         editor::bar_separator(ui);
-        menu(ui, ph::INFO, "Admonition", |ui| {
+        menu(ui, ph::INFO, &crate::tr!("format-admonition"), |ui| {
             for kind in ADMONITIONS {
                 if ui.button(kind).clicked() {
                     chosen = Some(Action::Admonition(kind));
@@ -112,11 +134,11 @@ fn size(typed: &str, max: usize) -> Option<usize> {
 pub(super) fn show_table(app: &mut SyspadApp, ctx: &egui::Context) {
     let Some(state) = &mut app.table else { return };
     let (mut insert, mut close) = (false, false);
-    let window = egui::Window::new("Table").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_TOP, [0.0, 80.0]);
+    let window = egui::Window::new(crate::tr!("format-table")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_TOP, [0.0, 80.0]);
     window.show(ctx, |ui| {
         ui.horizontal(|ui| {
-            ui.radio_value(&mut state.layout, Layout::Horizontal, "Horizontal").on_hover_text("Headers in the first row");
-            ui.radio_value(&mut state.layout, Layout::Vertical, "Vertical").on_hover_text("Headers in the first column");
+            ui.radio_value(&mut state.layout, Layout::Horizontal, crate::tr!("format-horizontal")).on_hover_text(crate::tr!("format-horizontal-hover"));
+            ui.radio_value(&mut state.layout, Layout::Vertical, crate::tr!("format-vertical")).on_hover_text(crate::tr!("format-vertical-hover"));
         });
         let field = |ui: &mut egui::Ui, name: &str, text: &mut String, max: usize| {
             ui.horizontal(|ui| {
@@ -124,15 +146,15 @@ pub(super) fn show_table(app: &mut SyspadApp, ctx: &egui::Context) {
                 ui.add(egui::TextEdit::singleline(text).desired_width(60.0)).labelled_by(label.id);
             });
             if size(text, max).is_none() {
-                ui.colored_label(ui.visuals().error_fg_color, format!("{name}: 1 to {max}"));
+                ui.colored_label(ui.visuals().error_fg_color, crate::tr!("format-range", name = name, max = max));
             }
         };
-        field(ui, "Columns", &mut state.cols, 20);
-        field(ui, "Rows", &mut state.rows, 100);
+        field(ui, &crate::tr!("format-columns"), &mut state.cols, 20);
+        field(ui, &crate::tr!("format-rows"), &mut state.rows, 100);
         let valid = size(&state.cols, 20).is_some() && size(&state.rows, 100).is_some();
         ui.horizontal(|ui| {
-            insert = ui.add_enabled(valid, egui::Button::new("Insert")).clicked();
-            close = ui.button("Cancel").clicked();
+            insert = ui.add_enabled(valid, egui::Button::new(crate::tr!("format-insert"))).clicked();
+            close = ui.button(crate::tr!("cancel")).clicked();
         });
         let (enter, escape) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
         insert |= enter && valid;

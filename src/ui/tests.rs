@@ -4268,6 +4268,56 @@ fn spanish_editor_menu() {
 }
 
 #[test]
+fn spanish_status_bar() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    h.get_by_label_contains("Nota nueva");
+    type_text(&mut h, "a b\nc");
+    h.run();
+    for text in ["Nota sin clasificar", "2 líneas", "3 palabras", "5 caracteres"] {
+        h.get_by_label(text);
+    }
+    h.get_by_label_contains("Lín ");
+    h.get_by_role_and_label(Role::Button, "Negrita");
+}
+
+#[test]
+fn spanish_save_status() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    type_text(&mut h, "hola");
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    let status = h.state().status.clone().unwrap_or_default();
+    assert!(status.starts_with("Guardado "), "{status}");
+}
+
+#[test]
+fn spanish_find_bar() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    type_text(&mut h, "hola");
+    press(&mut h, Modifiers::COMMAND, Key::G);
+    type_text(&mut h, "zzz");
+    h.run();
+    h.get_by_label("Sin coincidencias");
+    h.get_by_label("Reemplazar…");
+}
+
+#[test]
+fn spanish_run_window() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    h.state_mut().open_command();
+    h.run();
+    h.get_by_label("Ejecutar una orden");
+    h.get_by_label("Cerrar");
+}
+
+#[test]
 fn failed_language_load_shows_in_status() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());

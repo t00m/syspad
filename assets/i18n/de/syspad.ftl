@@ -111,3 +111,134 @@ editor-project = Projekt
 editor-project-hover = Projekt dieser Notiz. Leer: unbekannt
 editor-smaller = Kleinerer Text
 editor-larger = Größerer Text
+
+# Tabs, status bar, status messages, find bar, Run a command, drafts, Formatting toolbar, Table.
+tabs-new-note = Neue Notiz
+tabs-not-saved-yet = Noch nicht gespeichert
+tabs-not-saved = { $name }, nicht gespeichert
+tabs-new-hover = Neue Notiz (Ctrl+N)
+tabs-close = Tab schließen
+cant-read = { $path } kann nicht gelesen werden: { $error }
+cant-open = { $path } kann nicht geöffnet werden: { $error }
+status-unclassified = Notiz noch nicht eingeordnet
+status-words = { $n ->
+    [one] 1 Wort
+   *[other] { $n } Wörter
+}
+status-characters = { $n ->
+    [one] 1 Zeichen
+   *[other] { $n } Zeichen
+}
+status-position = Z { $line }, Sp { $column }
+status-done = { $done }/{ $total } erledigt
+status-done-hover = Abgehakte Kästchen der Aufgabenliste
+notes-count = { $n ->
+    [one] 1 Notiz
+   *[other] { $n } Notizen
+}
+repos-secret-address = Die entfernte Adresse von { $name } enthält einen Benutzernamen oder ein Passwort und wird daher nicht gespeichert
+repos-cant-save = Die Repository-Liste kann nicht in { $path } gespeichert werden: { $error }
+folder-now = Notizordner: { $path }
+folder-not-remembered = { $path } wird verwendet, kann aber nicht gemerkt werden: { $error }
+folder-shared = Notizordner: { $path }. Ein anderes syspad-Fenster zeigt ihn auch
+folder-missing = { $path } existiert noch nicht. Das erste Speichern legt ihn an
+cant-write = { $path } kann nicht geschrieben werden: { $error }
+settings-cant-save = Einstellungen können nicht in { $path } gespeichert werden: { $error }
+font-not-found = Schrift { $name } nicht gefunden
+font-not-found-default = Schrift { $name } nicht gefunden, die Standardschrift wird verwendet
+texts-cant-load = Die Texte auf { $language } können nicht geladen werden: { $error }
+save-empty = Nichts zu speichern: die Notiz ist leer
+save-changed = Die Datei wurde von einem anderen Programm geändert
+save-cant = Speichern in { $path } nicht möglich: { $error }
+saved = { $name } gespeichert
+saved-no-bookmarks = Gespeichert, aber die Lesezeichen konnten nicht aktualisiert werden: { $error }
+saved-not-removed = Gespeichert, aber { $path } konnte nicht entfernt werden
+duplicate-cant = { $name } kann nicht dupliziert werden: { $error }
+duplicated = Dupliziert als { $name }
+bookmarks-cant-save = Lesezeichen können nicht gespeichert werden: { $error }
+bookmarks-cant-update = Lesezeichen können nicht aktualisiert werden: { $error }
+note-not-found = Notiz nicht gefunden: { $name }
+trash-cant = { $name } kann nicht in den Papierkorb verschoben werden: { $error }
+trashed = { $name } in den Papierkorb verschoben
+trashed-many = { $n ->
+    [one] 1 Notiz in den Papierkorb verschoben
+   *[other] { $n } Notizen in den Papierkorb verschoben
+}
+find-replaced-last = Letzter Treffer ersetzt
+find-nothing-to-replace = Keine Treffer zum Ersetzen
+find-replaced = { $n ->
+    [one] 1 Treffer ersetzt
+   *[other] { $n } Treffer ersetzt
+}
+find-hint = In dieser Notiz suchen
+find-none = Keine Treffer
+find-position = { $at } von { $n }
+find-count = { $n ->
+    [one] 1 Treffer
+   *[other] { $n } Treffer
+}
+find-previous = Vorheriger Treffer (Shift+F3)
+find-next = Nächster Treffer (F3)
+find-close-hover = Suchleiste schließen (Esc)
+find-hide-replace = Ersetzen-Zeile ausblenden
+find-replace-hover = Treffer ersetzen (Ctrl+H)
+find-replace-toggle = Ersetzen…
+find-with = Ersetzen durch
+find-replace = Ersetzen
+find-replace-one-hover = Diesen Treffer ersetzen und zum nächsten gehen (Enter)
+find-replace-all = Alle ersetzen
+find-replace-all-hover = Alle Treffer in dieser Notiz ersetzen
+close = Schließen
+cancel = Abbrechen
+run-cant = { $shell } kann nicht ausgeführt werden: { $error }
+run-title = Einen Befehl ausführen
+run-about = Läuft in { $shell }, ohne Eingabe und ohne Terminal. Befehle, die ein Passwort verlangen oder ein Terminal brauchen, wie top, funktionieren hier nicht.
+run-about-home = Läuft in { $shell } in { $home }, ohne Eingabe und ohne Terminal. Befehle, die ein Passwort verlangen oder ein Terminal brauchen, wie top, funktionieren hier nicht.
+run-hint = Befehl, etwa df -h
+run-stop = Stoppen
+run-run = Ausführen
+run-running = Läuft, { $secs } s
+run-ended = Beendet nach { $secs } s, { $ending }
+run-ending-stopped = gestoppt
+run-ending-code = Exit-Code { $code }
+run-ending-signal = durch ein Signal beendet
+run-insert = In die Notiz einfügen
+run-insert-hover = Befehl, Exit-Code und Ausgabe am Cursor einfügen
+run-hide-secrets = Geheimnisse verbergen
+run-stop-close = Stoppen und schließen
+drafts-title = Ungespeicherter Text gefunden
+drafts-about = syspad wurde geschlossen, bevor dieser Text gespeichert war. Wiederherstellen öffnet einen davon als ungespeicherte Notiz.
+drafts-restore = Wiederherstellen
+drafts-discard = Verwerfen
+drafts-discard-all = Alle verwerfen
+drafts-later = Später
+drafts-later-hover = Für den nächsten Start behalten
+format-bold = Fett
+format-italic = Kursiv
+format-strike = Durchgestrichen
+format-code = Code im Text
+format-heading = Überschrift
+format-normal = Normaler Text
+format-heading-n = Überschrift { $n }
+format-bullet = Aufzählung
+format-numbered = Nummerierte Liste
+format-task = Aufgabenliste
+format-quote = Zitat
+format-code-block = Codeblock
+format-plain = Ohne Sprache
+format-code-block-plain = Codeblock ohne Sprache
+format-code-block-lang = Codeblock { $lang }
+format-table = Tabelle
+format-table-dots = Tabelle…
+format-link = Link
+format-rule = Horizontale Linie
+format-admonition = Hinweisbox
+format-admonition-kind = Hinweisbox { $kind }
+format-horizontal = Horizontal
+format-horizontal-hover = Überschriften in der ersten Zeile
+format-vertical = Vertikal
+format-vertical-hover = Überschriften in der ersten Spalte
+format-columns = Spalten
+format-rows = Zeilen
+format-range = { $name }: 1 bis { $max }
+format-insert = Einfügen

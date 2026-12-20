@@ -128,7 +128,7 @@ impl SyspadApp {
         self.preview = false;
         let left = self.find.matches(&self.session.text).len();
         if left == 0 {
-            self.status = Some("Replaced the last match".into());
+            self.status = Some(crate::tr!("find-replaced-last"));
         } else {
             self.step_match(true, ctx);
         }
@@ -138,7 +138,7 @@ impl SyspadApp {
     pub(super) fn replace_all(&mut self, ctx: &egui::Context) {
         let matches = self.find.matches(&self.session.text).to_vec();
         if matches.is_empty() {
-            self.status = Some("No matches to replace".into());
+            self.status = Some(crate::tr!("find-nothing-to-replace"));
             return;
         }
         let at = editor::cursor(self, ctx);
@@ -155,7 +155,7 @@ impl SyspadApp {
         self.preview = false;
         self.focus_editor = true;
         let n = matches.len();
-        self.status = Some(if n == 1 { "Replaced 1 match".into() } else { format!("Replaced {n} matches") });
+        self.status = Some(crate::tr!("find-replaced", n = n));
     }
 }
 
@@ -170,7 +170,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         let id = egui::Id::unique(FIND_ID);
         // Read before the text box takes the key.
         let (enter, shift) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.modifiers.shift));
-        let edit = egui::TextEdit::singleline(&mut app.find.query).id(id).hint_text("Find in this note").desired_width(200.0);
+        let edit = egui::TextEdit::singleline(&mut app.find.query).id(id).hint_text(crate::tr!("find-hint")).desired_width(200.0);
         let resp = ui.add(edit);
         if std::mem::take(&mut app.find.focus) {
             resp.request_focus();
@@ -192,22 +192,21 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         let at = current.and_then(|c| matches.iter().position(|m| *m == c));
         let count = match (at, matches.len()) {
             (_, 0) if find_term(&app.find.query).is_empty() => String::new(),
-            (_, 0) => "No matches".into(),
-            (Some(i), n) => format!("{} of {n}", i + 1),
-            (None, 1) => "1 match".into(),
-            (None, n) => format!("{n} matches"),
+            (_, 0) => crate::tr!("find-none"),
+            (Some(i), n) => crate::tr!("find-position", at = i.saturating_add(1), n = n),
+            (None, n) => crate::tr!("find-count", n = n),
         };
-        if ui.button("<").on_hover_text("Previous match (Shift+F3)").clicked() {
+        if ui.button("<").on_hover_text(crate::tr!("find-previous")).clicked() {
             step = Some(false);
         }
-        if ui.button(">").on_hover_text("Next match (F3)").clicked() {
+        if ui.button(">").on_hover_text(crate::tr!("find-next")).clicked() {
             step = Some(true);
         }
         ui.label(count);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            close = ui.button("Close").on_hover_text("Close the find bar (Esc)").clicked();
-            let tip = if app.find.replacing { "Hide the replace row" } else { "Replace matches (Ctrl+H)" };
-            if ui.selectable_label(app.find.replacing, "Replace…").on_hover_text(tip).clicked() {
+            close = ui.button(crate::tr!("close")).on_hover_text(crate::tr!("find-close-hover")).clicked();
+            let tip = if app.find.replacing { crate::tr!("find-hide-replace") } else { crate::tr!("find-replace-hover") };
+            if ui.selectable_label(app.find.replacing, crate::tr!("find-replace-toggle")).on_hover_text(tip).clicked() {
                 app.find.replacing = !app.find.replacing;
                 app.find.focus_with = app.find.replacing;
             }
@@ -218,7 +217,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             let id = egui::Id::unique("replace-in-note");
             let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-            let edit = egui::TextEdit::singleline(&mut app.find.with).id(id).hint_text("Replace with").desired_width(200.0);
+            let edit = egui::TextEdit::singleline(&mut app.find.with).id(id).hint_text(crate::tr!("find-with")).desired_width(200.0);
             let resp = ui.add(edit);
             if std::mem::take(&mut app.find.focus_with) {
                 resp.request_focus();
@@ -228,8 +227,8 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 one = true;
             }
             let none = app.find.matches(&app.session.text).is_empty();
-            one |= ui.add_enabled(!none, egui::Button::new("Replace")).on_hover_text("Replace this match and go to the next (Enter)").clicked();
-            all = ui.add_enabled(!none, egui::Button::new("Replace all")).on_hover_text("Replace every match in this note").clicked();
+            one |= ui.add_enabled(!none, egui::Button::new(crate::tr!("find-replace"))).on_hover_text(crate::tr!("find-replace-one-hover")).clicked();
+            all = ui.add_enabled(!none, egui::Button::new(crate::tr!("find-replace-all"))).on_hover_text(crate::tr!("find-replace-all-hover")).clicked();
         });
     }
     ui.separator();

@@ -13,9 +13,6 @@ use crate::store::NoteMeta;
 const TAB_WIDTH: f32 = 150.0;
 /// Width of the close icon at the right end of a tab.
 const CLOSE_WIDTH: f32 = 16.0;
-/// Title of a tab with no text yet.
-pub(super) const BLANK: &str = "New note";
-
 pub(super) struct Tab {
     pub id: u64,
     /// Id of the text box. A new one means a new undo history, cursor and scroll position.
@@ -125,7 +122,7 @@ impl SyspadApp {
             Err(e) if e.kind() == ErrorKind::NotFound => {
                 self.status = Some(format!("{} is gone. Ctrl+S writes it again", meta.path.display()));
             }
-            Err(e) => self.status = Some(format!("Can't read {}: {e}", meta.path.display())),
+            Err(e) => self.status = Some(crate::tr!("cant-read", path = meta.path.display().to_string(), error = e.to_string())),
         }
     }
 
@@ -181,7 +178,7 @@ impl SyspadApp {
                 self.preview = crate::markdown::has_body(&text);
                 self.show_note(meta, text);
             }
-            Err(e) => self.status = Some(format!("Can't open {}: {e}", meta.path.display())),
+            Err(e) => self.status = Some(crate::tr!("cant-open", path = meta.path.display().to_string(), error = e.to_string())),
         }
     }
 
@@ -254,7 +251,7 @@ impl SyspadApp {
 fn title(s: &Session) -> String {
     let line = crate::store::title_in(&s.text);
     let line = line.trim_start_matches('#').trim();
-    if line.is_empty() { BLANK.into() } else { line.into() }
+    if line.is_empty() { crate::tr!("tabs-new-note") } else { line.into() }
 }
 
 /// How a tab differs from a plain or selected tab: `None` keeps egui's own look.
@@ -286,7 +283,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         let high = ui.spacing().interact_size.y + 2.0 * ui.spacing().button_padding.y;
         let fill = new_button_fill(ui.visuals());
         let plus = egui::Button::new(egui::RichText::new("➕").color(egui::Color32::WHITE)).fill(fill).min_size(egui::vec2(0.0, high));
-        if ui.add(plus).on_hover_text("New note (Ctrl+N)").clicked() {
+        if ui.add(plus).on_hover_text(crate::tr!("tabs-new-hover")).clicked() {
             new = true;
         }
         egui::ScrollArea::horizontal().id_salt("tabs").show(ui, |ui| {
@@ -296,8 +293,8 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                     let name = session.meta.as_ref().and_then(|m| m.path.file_name());
                     let dirty = session.is_dirty();
                     let hint = match name {
-                        None => "Not saved yet".into(),
-                        Some(n) if dirty => format!("{}, not saved", n.to_string_lossy()),
+                        None => crate::tr!("tabs-not-saved-yet"),
+                        Some(n) if dirty => crate::tr!("tabs-not-saved", name = n.to_string_lossy().into_owned()),
                         Some(n) => n.to_string_lossy().into_owned(),
                     };
                     let look = tab_look(dirty, i == app.active, ui.visuals());
@@ -338,7 +335,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                         }
                         let icon = egui::Button::new(egui::RichText::new("×").size(18.0)).frame(false);
                         let place = shown.rect(slot).unwrap_or(resp.rect);
-                        let close = ui.place(place, icon).on_hover_text("Close tab");
+                        let close = ui.place(place, icon).on_hover_text(crate::tr!("tabs-close"));
                         if let Some(edge) = look.edge {
                             let r = resp.rect;
                             ui.painter().hline(r.x_range(), r.bottom() - 1.0, egui::Stroke::new(2.0, edge));
