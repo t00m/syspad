@@ -10,8 +10,8 @@ use crate::metadata::{self as meta, Kind};
 const WIDTH: f32 = 380.0;
 /// Most suggestions shown under a field.
 const SUGGESTIONS: usize = 10;
+#[cfg(test)]
 pub(super) const TITLE: &str = "Note's metadata";
-const NO_METADATA: &str = "This note has no metadata.";
 
 #[derive(Default)]
 pub(super) struct Panel {
@@ -38,7 +38,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let panel = egui::Panel::right("metadata").resizable(true).default_size(WIDTH).min_size(220.0);
     let preview = app.preview;
     panel.show_collapsible(ui, &mut open, |ui| {
-        ui.heading(TITLE);
+        ui.heading(crate::tr!("meta-title"));
         egui::ScrollArea::vertical().id_salt("metadata").show(ui, |ui| {
             if preview {
                 read_only(ui, &app.session.text, hit.as_deref(), app.find.scroll);
@@ -84,8 +84,8 @@ fn found_key(app: &SyspadApp) -> Option<String> {
 /// The row of `hit` gets the tint of a find match, and comes into view when `scroll` asks.
 fn read_only(ui: &mut egui::Ui, text: &str, hit: Option<&str>, scroll: bool) {
     let Some((pairs, _)) = crate::markdown::front_matter(text) else {
-        ui.label(NO_METADATA);
-        ui.weak("Switch off Preview to add it.");
+        ui.label(crate::tr!("meta-none"));
+        ui.weak(crate::tr!("meta-preview-off"));
         return;
     };
     let weak = ui.visuals().weak_text_color();
@@ -127,13 +127,13 @@ fn body(app: &mut SyspadApp, ui: &mut egui::Ui) {
 }
 
 fn add_metadata(app: &mut SyspadApp, ui: &mut egui::Ui) {
-    ui.label(NO_METADATA);
-    ui.label("Metadata describes the note with properties such as Author, Category, Product and Tag. syspad follows the rules of KB4IT for them.");
+    ui.label(crate::tr!("meta-none"));
+    ui.label(crate::tr!("meta-about"));
     ui.add_space(4.0);
     let kind = app.meta_panel.kind.unwrap_or(Kind::Procedure);
     let mut chosen = kind;
     ui.horizontal(|ui| {
-        let label = ui.label("Kind of note:");
+        let label = ui.label(crate::tr!("meta-kind"));
         egui::ComboBox::from_id_salt("metadata-kind")
             .selected_text(kind.name())
             .show_ui(ui, |ui| {
@@ -146,22 +146,22 @@ fn add_metadata(app: &mut SyspadApp, ui: &mut egui::Ui) {
     });
     app.meta_panel.kind = Some(chosen);
     ui.weak(kind_hint(chosen));
-    if ui.button("Add metadata").on_hover_text("Adds the properties KB4IT needs at the top of the note").clicked() {
+    if ui.button(crate::tr!("meta-add")).on_hover_text(crate::tr!("meta-add-hover")).clicked() {
         let author = app.dictionary.most_used("Author").unwrap_or_default();
         change(app, |t| meta::add(t, chosen, &author, super::now()));
     }
 }
 
-fn kind_hint(k: Kind) -> &'static str {
+fn kind_hint(k: Kind) -> String {
     match k {
-        Kind::Procedure => "Operational procedure, runbook or recurring check",
-        Kind::Note => "Concept, background, comparison or observation",
-        Kind::Post => "Blog-style post, announcement or article",
-        Kind::Report => "Status, analysis or capacity report with findings",
-        Kind::Change => "Record of a planned or completed change",
-        Kind::Incident => "Record of a disruption or degradation of a service",
-        Kind::Task => "Record of a work item to track until done",
-        Kind::Meeting => "Minutes of a meeting, review or discussion",
+        Kind::Procedure => crate::tr!("meta-kind-procedure"),
+        Kind::Note => crate::tr!("meta-kind-note"),
+        Kind::Post => crate::tr!("meta-kind-post"),
+        Kind::Report => crate::tr!("meta-kind-report"),
+        Kind::Change => crate::tr!("meta-kind-change"),
+        Kind::Incident => crate::tr!("meta-kind-incident"),
+        Kind::Task => crate::tr!("meta-kind-task"),
+        Kind::Meeting => crate::tr!("meta-kind-meeting"),
     }
 }
 
@@ -186,13 +186,13 @@ fn fields(app: &mut SyspadApp, ui: &mut egui::Ui, block: &meta::Metadata) {
             let label = egui::RichText::new(key.as_str());
             let label = if mandatory && value.is_empty() { label.color(ui.visuals().warn_fg_color) } else { label };
             let label = ui.label(label);
-            let label = if mandatory { label.on_hover_text("Every KB4IT document needs it") } else { label };
+            let label = if mandatory { label.on_hover_text(crate::tr!("meta-required")) } else { label };
             match meta::closed(key) {
                 Some(list) => choice(app, ui, key, &value, list, width, label.id),
                 None => text_field(app, ui, key, &value, width, label.id),
             }
             if key == "Date" {
-                if ui.small_button("Now").on_hover_text("Today's date; a record gets the time too").clicked() {
+                if ui.small_button(crate::tr!("meta-now")).on_hover_text(crate::tr!("meta-now-hover")).clicked() {
                     let record = Kind::of(block.get("Category").map(|f| f.value.as_str()), block.get("WorkType").map(|f| f.value.as_str()))
                         .is_some_and(Kind::record);
                     let date = super::now().format(if record { "%Y-%m-%d %H:%M" } else { "%Y-%m-%d" }).to_string();
@@ -203,9 +203,9 @@ fn fields(app: &mut SyspadApp, ui: &mut egui::Ui, block: &meta::Metadata) {
             } else if !mandatory {
                 let button = ui.small_button("✖");
                 // Screen readers say what the cross does.
-                let name = format!("Remove {key}");
+                let name = crate::tr!("meta-remove", key = key.clone());
                 button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
-                if button.on_hover_text(format!("Remove {key}")).clicked() {
+                if button.on_hover_text(&name).clicked() {
                     removed = Some(key.clone());
                 }
             } else {
@@ -224,7 +224,7 @@ fn fields(app: &mut SyspadApp, ui: &mut egui::Ui, block: &meta::Metadata) {
 /// A property with a closed list of values. Category and WorkType keep each other in step.
 fn choice(app: &mut SyspadApp, ui: &mut egui::Ui, key: &str, value: &str, list: &[&str], width: f32, label: egui::Id) {
     let mut chosen = None;
-    let shown = if value.is_empty() { "(choose)" } else { value };
+    let shown = if value.is_empty() { crate::tr!("sidebar-choose") } else { value.to_string() };
     egui::ComboBox::from_id_salt(("metadata-choice", key))
         .selected_text(shown)
         .width(width)
@@ -244,12 +244,12 @@ fn choice(app: &mut SyspadApp, ui: &mut egui::Ui, key: &str, value: &str, list: 
     }
 }
 
-fn hint(key: &str) -> &'static str {
+fn hint(key: &str) -> String {
     match key {
-        "Summary" => "One sentence: what the note is for.",
-        "Date" => "YYYY-MM-DD HH:MM",
-        "Tag" => "lowercase, words",
-        _ => "Comma-separated",
+        "Summary" => crate::tr!("meta-hint-summary"),
+        "Date" => "YYYY-MM-DD HH:MM".to_string(),
+        "Tag" => crate::tr!("meta-hint-tag"),
+        _ => crate::tr!("meta-hint-list"),
     }
 }
 
@@ -310,8 +310,8 @@ fn new_property(app: &mut SyspadApp, ui: &mut egui::Ui, block: &meta::Metadata) 
     let taken: Vec<String> = block.fields.iter().map(|f| f.key.clone()).chain(meta::MANDATORY.iter().map(|k| k.to_string())).collect();
     let mut add = None;
     ui.horizontal(|ui| {
-        let label = ui.label("Add property:");
-        let edit = egui::TextEdit::singleline(&mut app.meta_panel.new_key).hint_text("Name, such as OS or SID").desired_width(140.0);
+        let label = ui.label(crate::tr!("meta-add-property"));
+        let edit = egui::TextEdit::singleline(&mut app.meta_panel.new_key).hint_text(crate::tr!("meta-property-hint")).desired_width(140.0);
         let resp = ui.add(edit).labelled_by(label.id);
         let typed = app.meta_panel.new_key.trim().to_string();
         let options: Vec<String> = app.dictionary.suggest_keys(&typed, &taken).into_iter().take(SUGGESTIONS).collect();
@@ -325,7 +325,7 @@ fn new_property(app: &mut SyspadApp, ui: &mut egui::Ui, block: &meta::Metadata) 
             }
         });
         let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let button = ui.add_enabled(!typed.is_empty() && !typed.contains(':'), egui::Button::new("Add"));
+        let button = ui.add_enabled(!typed.is_empty() && !typed.contains(':'), egui::Button::new(crate::tr!("meta-add-button")));
         if (button.clicked() || enter) && !typed.is_empty() && !typed.contains(':') {
             add = Some(typed);
         }
@@ -348,7 +348,7 @@ fn checks(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = meta::Context { now: super::now(), products: &products };
     let issues = meta::check(&app.session.text, &ctx);
     if issues.is_empty() {
-        ui.label("✔ The metadata follows the KB4IT rules");
+        ui.label(crate::tr!("meta-ok"));
         return;
     }
     let rules = issues.iter().filter(|i| !i.advice).count();
@@ -356,15 +356,15 @@ fn checks(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let mut apply = None;
     let mut all = false;
     ui.horizontal(|ui| {
-        ui.strong(format!("Checks: {rules} to do, {} tips", issues.len() - rules));
-        if fixable > 0 && ui.button("Fix all").on_hover_text("Applies every fix below. Ctrl+Z in the editor takes it back").clicked() {
+        ui.strong(crate::tr!("meta-checks", rules = rules, tips = issues.len().saturating_sub(rules)));
+        if fixable > 0 && ui.button(crate::tr!("meta-fix-all")).on_hover_text(crate::tr!("meta-fix-all-hover")).clicked() {
             all = true;
         }
     });
     for (n, issue) in issues.iter().enumerate() {
         ui.horizontal_wrapped(|ui| {
             if issue.advice {
-                ui.weak("Tip:");
+                ui.weak(crate::tr!("meta-tip"));
             } else {
                 ui.colored_label(ui.visuals().warn_fg_color, "⚠");
             }

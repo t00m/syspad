@@ -4435,6 +4435,21 @@ fn spanish_attachments_view() {
 }
 
 #[test]
+fn spanish_metadata_panel() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    press(&mut h, Modifiers::COMMAND, Key::M);
+    for text in ["Metadatos de la nota", "Esta nota no tiene metadatos.", "Tipo de nota:", "Añadir metadatos"] {
+        h.get_by_label(text);
+    }
+    h.get_by_label("Añadir metadatos").click();
+    h.run();
+    h.get_by_label("Añadir propiedad:");
+    h.get_by_label_contains("Comprobaciones:");
+}
+
+#[test]
 fn failed_language_load_shows_in_status() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
