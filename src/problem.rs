@@ -174,133 +174,111 @@ pub fn classify(error: &GitError, runs: &[Ran], state: &State, windows: bool) ->
         leftover(&mut r, busy);
     } else if *error == GitError::Detached {
         r.kind = Kind::DetachedHead;
-        r.title = "No branch is checked out".into();
-        r.why = "HEAD is detached: the notes folder is not on a branch, so syspad can't tell where to push. A git checkout of a commit or a tag does this.".into();
+        r.title = crate::tr!("problem-detached-title");
+        r.why = crate::tr!("problem-detached-why");
         back_up(&mut r);
-        r.steps.push("See where you are with git log --oneline -5.".into());
-        r.steps.push("If you made commits here that you want to keep, name them first: git branch keep-these".into());
-        r.steps.push("Go back to your branch: git switch main (or the name of your branch).".into());
-        r.steps.push("Click Retry sync.".into());
+        r.steps.push(crate::tr!("problem-detached-step-1"));
+        r.steps.push(crate::tr!("problem-detached-step-2"));
+        r.steps.push(crate::tr!("problem-detached-step-3"));
+        r.steps.push(crate::tr!("problem-retry"));
     } else if let GitError::Open(open) = error {
         r.kind = Kind::FileOpen;
-        r.title = error.to_string();
-        r.why = "A program that has the file open, such as Excel, Word or LibreOffice, locks it. git cannot change a locked file, so syspad did not start the pull.".into();
+        r.title = error_text(error);
+        r.why = crate::tr!("problem-open-why");
         for (file, _) in open {
-            r.steps.push(format!("Save and close {file} in the program that has it open."));
+            r.steps.push(crate::tr!("problem-open-close", file = file.clone()));
         }
-        r.steps.push("Click Sync now.".into());
+        r.steps.push(crate::tr!("problem-sync-now"));
         for (file, owner) in open.iter().filter(|(_, o)| !o.is_empty()) {
-            r.steps.push(format!("If {file} is not open anywhere, delete {owner}: a program left it behind when it stopped."));
+            r.steps.push(crate::tr!("problem-open-owner", file = file.clone(), owner = owner.clone()));
         }
         r.files = open.iter().map(|(f, _)| f.clone()).collect();
     } else if let Some(abort) = runs.iter().find(|r| matches!(r.name(), "rebase" | "merge") && r.args.iter().any(|a| a == "--abort")) {
         abort_failed(&mut r, abort, windows);
     } else if let GitError::Stopped(files) = error {
         r.kind = Kind::ConflictFile;
-        r.title = format!("Conflict in {}", files.join(", "));
-        r.why = "The server and this computer both changed these files, and syspad only joins the two versions of a note by itself. It undid the pull, so nothing is half done; your commits are safe.".into();
-        r.steps.push("In a terminal in the notes folder, pull with a merge: git pull --no-rebase".into());
+        r.title = crate::tr!("problem-conflict-title", files = files.join(", "));
+        r.why = crate::tr!("problem-conflict-why");
+        r.steps.push(crate::tr!("problem-conflict-step-pull"));
         for f in files {
-            r.steps.push(format!("For {f}: keep the server's version with git checkout --theirs -- {f}, or yours with git checkout --ours -- {f}. Then run git add -- {f}"));
+            r.steps.push(crate::tr!("problem-conflict-step-file", file = f.clone()));
         }
-        r.steps.push("To keep both versions, copy yours outside the notes folder before you pick the server's.".into());
-        r.steps.push("Finish with git commit --no-edit, then click Retry sync.".into());
+        r.steps.push(crate::tr!("problem-conflict-step-both"));
+        r.steps.push(crate::tr!("problem-conflict-step-finish"));
         r.files = files.clone();
     } else if let GitError::NoUpstream(branch) = error {
         r.kind = Kind::NoUpstream;
-        r.title = error.to_string();
-        r.why = format!("The branch {branch} does not follow a branch on the server, so syspad does not know where to push.");
-        r.steps.push("Connect the folder in ☰ > Sync with git…".into());
-        r.steps.push(format!("Or in a terminal in the notes folder, run once: git push -u origin {branch}"));
-        r.steps.push("Click Retry sync.".into());
+        r.title = error_text(error);
+        r.why = crate::tr!("problem-upstream-why", branch = branch.clone());
+        r.steps.push(crate::tr!("problem-upstream-step-connect"));
+        r.steps.push(crate::tr!("problem-upstream-step-push", branch = branch.clone()));
+        r.steps.push(crate::tr!("problem-retry"));
     } else if let GitError::TimedOut(cmd) = error {
         r.kind = Kind::Timeout;
-        r.title = error.to_string();
-        r.why = format!("git {cmd} did not finish within the time limit. A slow network, a large repository or a server that does not answer can cause it.");
-        r.steps = vec![
-            "Check that this computer is online, and on the VPN if the server is internal.".into(),
-            "For a slow server or a large repository, raise git_timeout (10 to 600 seconds) in ☰ > Settings…".into(),
-            "Click Retry sync.".into(),
-        ];
+        r.title = error_text(error);
+        r.why = crate::tr!("problem-timeout-why", cmd = cmd.clone());
+        r.steps = vec![crate::tr!("problem-online"), crate::tr!("problem-timeout-step-raise"), crate::tr!("problem-retry")];
     } else if has(AUTH) {
         r.kind = Kind::Auth;
-        r.title = "The server refused your login".into();
-        r.why = "git could not log in to the server, and syspad can't type a password for it. The login is missing, wrong or expired, or your account has no access to the repository.".into();
+        r.title = crate::tr!("problem-auth-title");
+        r.why = crate::tr!("problem-auth-why");
         r.steps = vec![
-            "Open a terminal in the notes folder and run git fetch. It must work without asking anything.".into(),
-            "For an https address, store the login in a credential helper. On Windows, Git Credential Manager does it: run git fetch once and log in.".into(),
-            format!("For an SSH address, load your key into the SSH agent and check it with ssh -T git@{}.", host(&output, &url)),
-            "Check that your account can still open the repository on the server.".into(),
-            "Click Retry sync.".into(),
+            crate::tr!("problem-auth-step-fetch"),
+            crate::tr!("problem-auth-step-https"),
+            crate::tr!("problem-auth-step-ssh", host = host(&output, &url)),
+            crate::tr!("problem-auth-step-access"),
+            crate::tr!("problem-retry"),
         ];
     } else if has(CERTIFICATE) {
         r.kind = Kind::Certificate;
-        r.title = "The server certificate is not trusted".into();
-        r.why = "git does not trust the certificate of the server. Company servers often use a certificate of the company's own authority, which git does not know.".into();
+        r.title = crate::tr!("problem-cert-title");
+        r.why = crate::tr!("problem-cert-why");
         if windows {
-            r.steps.push("Make git use the Windows certificate store, which knows the company authority: git config --global http.sslBackend schannel".into());
+            r.steps.push(crate::tr!("problem-cert-step-schannel"));
         }
-        r.steps.push("Or get the certificate of the company authority as a .pem file and run: git config --global http.sslCAInfo PATH-TO-FILE.pem".into());
-        r.steps.push("Never turn off http.sslVerify: anyone on the network could then read your notes.".into());
-        r.steps.push("Click Retry sync.".into());
+        r.steps.push(crate::tr!("problem-cert-step-cainfo"));
+        r.steps.push(crate::tr!("problem-cert-step-verify"));
+        r.steps.push(crate::tr!("problem-retry"));
     } else if has(NETWORK) {
         let host = host(&output, &url);
         r.kind = Kind::Network;
-        r.title = format!("Can't reach {host}");
-        r.why = format!("git could not connect to {host}. This computer is offline, the VPN is off, or the server is down.");
-        r.steps = vec![
-            "Check that this computer is online, and on the VPN if the server is internal.".into(),
-            format!("In a terminal, git ls-remote {url} must answer."),
-            "The next timed sync tries again, or click Retry sync.".into(),
-        ];
+        r.title = crate::tr!("problem-network-title", host = host.clone());
+        r.why = crate::tr!("problem-network-why", host = host.clone());
+        r.steps = vec![crate::tr!("problem-online"), crate::tr!("problem-network-step-ls", url = url.clone()), crate::tr!("problem-network-step-next")];
     } else if has(REJECTED) {
         r.kind = Kind::PushRejected;
-        r.title = "The server refused the push".into();
+        r.title = crate::tr!("problem-rejected-title");
         if has(PROTECTED) {
-            r.why = format!("The branch {} is protected on the server: your account may not push to it.", state.branch);
-            r.steps = vec![
-                format!("Ask the admin of the server to let you push to {}, or to unprotect it.", state.branch),
-                "Click Retry sync once that is done. Your commits stay on this computer until then.".into(),
-            ];
+            r.why = crate::tr!("problem-protected-why", branch = state.branch.clone());
+            r.steps = vec![crate::tr!("problem-protected-step-ask", branch = state.branch.clone()), crate::tr!("problem-protected-step-retry")];
         } else {
-            r.why = "The server has newer commits than this computer: another computer pushed between the pull and the push.".into();
-            r.steps = vec!["Click Retry sync: it pulls the new commits first, then pushes.".into()];
+            r.why = crate::tr!("problem-newer-why");
+            r.steps = vec![crate::tr!("problem-newer-step")];
         }
     } else if has(IDENTITY) {
         r.kind = Kind::Identity;
-        r.title = "git does not know your name and email".into();
-        r.why = "git writes a name and an email into each commit, and has none for this repository.".into();
-        r.steps = vec![
-            "In a terminal in the notes folder, run: git config user.name \"Your Name\"".into(),
-            "Then run: git config user.email you@example.com".into(),
-            "Save the note again, or click Retry sync.".into(),
-        ];
+        r.title = crate::tr!("problem-identity-title");
+        r.why = crate::tr!("problem-identity-why");
+        r.steps = vec![crate::tr!("problem-identity-step-name"), crate::tr!("problem-identity-step-email"), crate::tr!("problem-identity-step-save")];
         r.fixes.push(Fix::SetIdentity);
     } else if has(LOCK) {
         let file = lock_file(&output).unwrap_or_else(|| ".git/index.lock".into());
         r.kind = Kind::Lock;
-        r.title = "Another git program is using the repository".into();
-        r.why = format!("git found the lock file {file}. It exists while a git command runs, and stays behind when one crashed.");
-        r.steps = vec![
-            "Close other programs that use git in the notes folder: a terminal, an editor, TortoiseGit.".into(),
-            format!("If none runs, delete {file}."),
-            "Click Retry sync.".into(),
-        ];
+        r.title = crate::tr!("problem-lock-title");
+        r.why = crate::tr!("problem-lock-why", file = file.clone());
+        r.steps = vec![crate::tr!("problem-lock-step-close"), crate::tr!("problem-lock-step-delete", file = file.clone()), crate::tr!("problem-retry")];
         r.fixes.push(Fix::RemoveLock(file.clone()));
         r.files = vec![file];
     } else {
         // A failure of syspad itself, such as a file it could not delete, has no git command.
-        r.title = runs.last().map_or_else(|| error.to_string(), |ran| format!("git {} failed", ran.name()));
-        r.why = format!("syspad does not know this git error: {error}. The full output is under Git output.");
-        r.steps = vec![
-            "Read the git output below; it often says what to do.".into(),
-            "Click Copy details and include the text when you ask for help.".into(),
-        ];
+        r.title = runs.last().map_or_else(|| error_text(error), |ran| crate::tr!("problem-unknown-title", cmd = ran.name().to_string()));
+        r.why = crate::tr!("problem-unknown-why", error = error_text(error));
+        r.steps = vec![crate::tr!("problem-unknown-step-read"), crate::tr!("problem-unknown-step-copy")];
     }
     if let Some(entry) = state.autostash.first() {
         let id = entry.split(':').next().unwrap_or("stash@{0}");
-        r.why.push_str(" Your uncommitted changes from a failed sync are saved in the git stash.");
-        r.steps.push(format!("See those changes with git stash show -p {id}, and bring them back with git stash pop {id} once the sync works."));
+        add_sentence(&mut r.why, &crate::tr!("problem-stash-why"));
+        r.steps.push(crate::tr!("problem-stash-step", id = id.to_string()));
     }
     r
 }
@@ -308,35 +286,35 @@ pub fn classify(error: &GitError, runs: &[Ran], state: &State, windows: bool) ->
 /// The report of an unfinished rebase, merge or cherry-pick.
 fn leftover(r: &mut Report, busy: &'static str) {
     let st = r.state.clone();
-    let branch = if st.branch.is_empty() { "your branch".to_string() } else { st.branch.clone() };
+    let branch = if st.branch.is_empty() { crate::tr!("problem-your-branch") } else { st.branch.clone() };
     r.kind = Kind::LeftoverState;
-    r.title = format!("An unfinished git {busy} blocks sync");
-    r.why = format!("The notes folder is in the middle of a git {busy}: a sync or a git command stopped before it ended. syspad does not sync until it is over.");
+    r.title = crate::tr!("problem-leftover-title", busy = busy);
+    r.why = crate::tr!("problem-leftover-why", busy = busy);
     if st.on_branch {
-        r.why.push_str(&format!(" HEAD is on branch {branch}, so the {busy} left nothing half done on it."));
+        add_sentence(&mut r.why, &crate::tr!("problem-leftover-on-branch", branch = branch.clone(), busy = busy));
     } else {
-        r.why.push_str(&format!(" HEAD is detached: the {busy} stopped part way, and {branch} still points to where it started."));
+        add_sentence(&mut r.why, &crate::tr!("problem-leftover-detached", busy = busy, branch = branch.clone()));
     }
     if !st.changed.is_empty() {
-        r.why.push_str(&format!(" These files have changes not committed: {}.", st.changed.join(", ")));
+        add_sentence(&mut r.why, &crate::tr!("problem-leftover-changed", files = st.changed.join(", ")));
     }
     if st.pending_autostash {
-        r.why.push_str(&format!(" The {busy} also holds an autostash: changes put aside before it started."));
+        add_sentence(&mut r.why, &crate::tr!("problem-leftover-autostash", busy = busy));
     }
     back_up(r);
     if st.on_branch {
         r.fixes.push(Fix::Quit(busy));
         // --abort resets tracked files, so it is never offered here.
-        r.steps.push(format!("In a terminal in the notes folder, run: git {busy} --quit. It ends the {busy} and keeps your files, your commits and any autostash."));
+        r.steps.push(crate::tr!("problem-leftover-step-quit", busy = busy));
     } else {
-        r.steps.push(format!("Compare where HEAD is with your branch: git log --oneline -5 and git log --oneline -5 {branch}"));
-        r.steps.push(format!("To finish the {busy}: fix the files git status names, git add them, then run git {busy} --continue."));
-        r.steps.push(format!("To drop it instead: git {busy} --abort. It puts {branch} back as it was and resets changed tracked files, so back them up first."));
+        r.steps.push(crate::tr!("problem-leftover-step-compare", branch = branch.clone()));
+        r.steps.push(crate::tr!("problem-leftover-step-finish", busy = busy));
+        r.steps.push(crate::tr!("problem-leftover-step-drop", busy = busy, branch = branch.clone()));
     }
     if st.pending_autostash {
-        r.steps.push("If git stash list then shows an autostash entry, bring your changes back with git stash pop.".into());
+        r.steps.push(crate::tr!("problem-leftover-step-pop"));
     }
-    r.steps.push("Click Retry sync.".into());
+    r.steps.push(crate::tr!("problem-retry"));
 }
 
 /// The report when syspad's abort after a failed pull failed too.
@@ -349,32 +327,52 @@ fn abort_failed(r: &mut Report, abort: &Ran, windows: bool) {
         .filter_map(|l| l.split('\'').nth(1))
         .map(str::to_string)
         .collect();
-    let named = if files.is_empty() { "some files".to_string() } else { files.join(", ") };
+    let named = if files.is_empty() { crate::tr!("problem-some-files") } else { files.join(", ") };
     r.kind = Kind::AbortFailed;
-    r.title = format!("git could not undo the failed {busy}");
-    r.why = format!(
-        "The pull failed, and the git {busy} --abort that syspad runs after it failed too: git could not write {named}. The {busy} is still unfinished, so sync stays blocked."
-    );
+    r.title = crate::tr!("problem-abort-title", busy = busy);
+    r.why = crate::tr!("problem-abort-why", busy = busy, files = named.clone());
     if windows {
         for f in &files {
-            r.steps.push(format!("Close the program that has {f} open, such as Excel for a .xlsx file. Windows does not let git change an open file."));
+            r.steps.push(crate::tr!("problem-abort-step-close", file = f.clone()));
         }
     } else {
-        r.steps.push(format!("Check that no program holds {named} open and that you may write it."));
+        r.steps.push(crate::tr!("problem-abort-step-check", files = named.clone()));
     }
     if r.state.on_branch {
-        r.steps.push(format!("In a terminal in the notes folder, run: git {busy} --quit. It keeps your files, your commits and any autostash."));
+        r.steps.push(crate::tr!("problem-abort-step-quit", busy = busy));
     } else {
-        r.steps.push(format!("In a terminal in the notes folder, run: git {busy} --abort. It puts your branch back as before the sync; git stash list then shows any autostash."));
+        r.steps.push(crate::tr!("problem-abort-step-abort", busy = busy));
     }
-    r.steps.push("Click Sync now.".into());
+    r.steps.push(crate::tr!("problem-sync-now"));
     r.files = files;
+}
+
+/// Adds a sentence to a text, with a space between them.
+fn add_sentence(text: &mut String, sentence: &str) {
+    text.push(' ');
+    text.push_str(sentence);
+}
+
+/// A git error in the language of this thread: English unless the window set one. git's own first line stays as git wrote it.
+pub fn error_text(e: &GitError) -> String {
+    match e {
+        GitError::Missing => crate::tr!("git-missing"),
+        GitError::NotRepo(dir) => crate::tr!("git-not-repo", path = dir.display().to_string()),
+        GitError::InsideRepo { dir, top } => crate::tr!("git-inside", dir = dir.display().to_string(), top = top.display().to_string()),
+        GitError::NoUpstream(branch) => crate::tr!("git-no-upstream", branch = branch.clone()),
+        GitError::Busy(state) => crate::tr!("git-busy", state = state.to_string()),
+        GitError::Stopped(files) => crate::tr!("git-stopped", files = files.join(", ")),
+        GitError::Detached => crate::tr!("git-detached"),
+        GitError::Open(files) => crate::tr!("git-open", n = files.len(), file = files.first().map(|f| f.0.clone()).unwrap_or_default()),
+        GitError::TimedOut(cmd) => crate::tr!("git-timed-out", cmd = cmd.clone()),
+        GitError::Failed(line) => line.clone(),
+    }
 }
 
 /// First step when tracked files have changes: save a copy of each.
 fn back_up(r: &mut Report) {
     if !r.state.changed.is_empty() {
-        r.steps.push(format!("Back up these files before anything else, to a folder outside the notes folder: {}", r.state.changed.join(", ")));
+        r.steps.push(crate::tr!("problem-backup-step", files = r.state.changed.join(", ")));
     }
 }
 

@@ -6565,11 +6565,35 @@ fn inject_problem(h: &mut Harness<'_, SyspadApp>, stderr: &str) -> crate::proble
     let ran = Ran { args: ["pull", "-q", "--rebase", "--autostash", "origin", "main"].map(String::from).to_vec(), code: Some(1), stdout: String::new(), stderr: stderr.into() };
     let upstream = crate::git::Upstream { remote: "origin".into(), branch: "main".into(), url: "https://jdoe:secret@gitlab.example.com/notes.git".into() };
     let state = State { on_branch: true, branch: "main".into(), upstream: Some(upstream), git_version: "git version 2.47.1".into(), ..Default::default() };
-    let report = crate::problem::classify(&error, &[ran], &state, false);
+    // The worker builds the report on its own thread, which has no language set.
+    let report = {
+        let error = error.clone();
+        std::thread::spawn(move || crate::problem::classify(&error, &[ran], &state, false)).join().unwrap()
+    };
     h.state_mut().on_sync_event(crate::git::Event::NotSynced(error));
     h.state_mut().on_sync_event(crate::git::Event::Problem(Box::new(report.clone())));
     h.run();
     report
+}
+
+#[test]
+fn spanish_problem_report() {
+    let r = repo();
+    with_upstream(&r);
+    let mut h = synced_harness(&r);
+    set_language(&mut h, crate::i18n::Lang::Es);
+    let report = inject_problem(&mut h, OFFLINE);
+    assert_eq!(report.title, "Can't reach gitlab.example.com");
+    let ctx = h.ctx.clone();
+    h.state_mut().open_sync_window(&ctx);
+    settle(&mut h, |a| a.sync.window.check.is_some());
+    h.run();
+    h.get_by_label("No se puede llegar a gitlab.example.com");
+    h.get_by_label_contains("Por qué: git no pudo conectar con gitlab.example.com");
+    h.get_by_label("Copiar detalles").click();
+    h.step();
+    let text = copied(&h).join("\n");
+    assert!(text.contains("Can't reach gitlab.example.com") && text.contains("Why: git could not connect"), "{text}");
 }
 
 const OFFLINE: &str = "fatal: unable to access 'https://jdoe:secret@gitlab.example.com/notes.git/': Could not resolve host: gitlab.example.com";

@@ -874,18 +874,7 @@ pub(super) fn status(app: &mut SyspadApp, ui: &mut egui::Ui) {
 
 /// A git error in the window's language. git's own first line stays as git wrote it.
 pub(super) fn git_error(e: &GitError) -> String {
-    match e {
-        GitError::Missing => crate::tr!("git-missing"),
-        GitError::NotRepo(dir) => crate::tr!("git-not-repo", path = dir.display().to_string()),
-        GitError::InsideRepo { dir, top } => crate::tr!("git-inside", dir = dir.display().to_string(), top = top.display().to_string()),
-        GitError::NoUpstream(branch) => crate::tr!("git-no-upstream", branch = branch.clone()),
-        GitError::Busy(state) => crate::tr!("git-busy", state = state.to_string()),
-        GitError::Stopped(files) => crate::tr!("git-stopped", files = files.join(", ")),
-        GitError::Detached => crate::tr!("git-detached"),
-        GitError::Open(files) => crate::tr!("git-open", n = files.len(), file = files.first().map(|f| f.0.clone()).unwrap_or_default()),
-        GitError::TimedOut(cmd) => crate::tr!("git-timed-out", cmd = cmd.clone()),
-        GitError::Failed(line) => line.clone(),
-    }
+    crate::problem::error_text(e)
 }
 
 /// The report as the window shows it, in its language. The stored report stays English for Copy details and `sync.log`.
