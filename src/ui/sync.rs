@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use eframe::egui;
+use i18n_embed_fl::fl;
 
 use super::SyspadApp;
 use crate::git::{Check, Event, Git, GitError, Request, Worker};
@@ -874,7 +875,8 @@ pub(super) fn status(app: &mut SyspadApp, ui: &mut egui::Ui) {
 
 /// The ☰ menu item.
 pub(super) fn menu_item(app: &mut SyspadApp, ui: &mut egui::Ui) {
-    if ui.button("Sync with git…").on_hover_text("Set up git sync of the notes folder, sync now, or turn it off").clicked() {
+    let t = app.texts.loader();
+    if ui.button(fl!(t, "menu-sync")).on_hover_text(fl!(t, "menu-sync-hover")).clicked() {
         let ctx = ui.ctx().clone();
         app.open_sync_window(&ctx);
         ui.close();

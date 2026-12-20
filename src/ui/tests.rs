@@ -3964,9 +3964,11 @@ fn keep_local_rename_is_committed_later() {
 // Settings window.
 
 fn open_settings(h: &mut Harness<'_, SyspadApp>) {
-    h.get_by_label("Menu").click();
+    // In the language in use, so tests in other languages can open it too.
+    let (menu, settings) = (h.state().texts.loader().get("menu-name"), h.state().texts.loader().get("menu-settings"));
+    h.get_by_label(&menu).click();
     h.run();
-    h.get_by_label("Settings…").click();
+    h.get_by_label(&settings).click();
     h.run();
 }
 
@@ -4167,6 +4169,47 @@ fn spanish_text_keeps_its_value() {
     let file = crate::settings::path(tmp.path());
     // Without a syspad.conf both lines name the notes folder's file.
     assert_eq!(h.get_all_by_label(&format!("Guardado en {}", file.display())).count(), 2);
+}
+
+#[test]
+fn picking_spanish_translates_the_menu() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    open_settings(&mut h);
+    pick_language(&mut h, "Language", "Español");
+    h.get_by_label("Cerrar").click();
+    h.run();
+    h.get_by_label("Menú").click();
+    h.run();
+    h.get_by_label("Ajustes…");
+}
+
+#[test]
+fn spanish_menu_has_no_english() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    fake_file_types(h.state_mut(), false);
+    set_language(&mut h, crate::i18n::Lang::Es);
+    h.get_by_label("Menú").click();
+    h.run();
+    for text in ["Copia de seguridad…", "Restaurar…", "Carpeta de notas…", "Importar archivos…", "Registrar tipos de archivo", "Sincronizar con git…", "Ajustes…", "Ayuda…", "Acerca de syspad…"] {
+        h.get_by_label(text);
+    }
+    let english = translated("menu-", crate::i18n::Lang::Es);
+    assert!(english.len() > 10, "{english:?}");
+    for text in english {
+        assert!(h.query_by_label(&text).is_none(), "{text}");
+    }
+}
+
+#[test]
+fn palette_names_stay_english() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    palette(&mut h, "");
+    h.get_by_label("Settings…");
+    h.get_by_label("Back up…");
 }
 
 #[test]

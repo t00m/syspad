@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{Datelike, Local, NaiveDate};
 use eframe::egui;
+use i18n_embed_fl::fl;
 
 use super::{attachments, files, templates, SyspadApp};
 use crate::bookmarks::Bookmarks;
@@ -350,39 +351,48 @@ fn menu(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     ui.scope(|ui| {
         ui.spacing_mut().button_padding.x = 4.0;
+        let t = app.texts.loader();
+        let (name, hover) = (fl!(t, "menu-name"), fl!(t, "menu-hover"));
         let menu = egui::containers::menu::MenuButton::new(icon_text(ui, egui_phosphor::regular::LIST, ""));
         let (menu, _) = menu.ui(ui, |ui| {
-            for (label, kind) in
-                [("Back up…", files::Kind::Backup), ("Restore…", files::Kind::Restore), ("Notes folder…", files::Kind::Folder)]
-            {
+            let t = app.texts.loader();
+            let files = [
+                (fl!(t, "menu-backup"), files::Kind::Backup),
+                (fl!(t, "menu-restore"), files::Kind::Restore),
+                (fl!(t, "menu-folder"), files::Kind::Folder),
+            ];
+            for (label, kind) in files {
                 if ui.button(label).clicked() {
                     app.open_files(kind);
                     ui.close();
                 }
             }
-            if ui.button("Import files…").clicked() {
+            if ui.button(fl!(app.texts.loader(), "menu-import")).clicked() {
                 app.pick_import(String::new(), &ctx);
                 ui.close();
             }
             super::import::file_types_item(app, ui);
             super::sync::menu_item(app, ui);
             ui.separator();
-            if ui.button("Settings…").on_hover_text("The look of syspad on this computer, and git sync of this notes folder").clicked() {
+            let t = app.texts.loader();
+            let (settings, settings_hover) = (fl!(t, "menu-settings"), fl!(t, "menu-settings-hover"));
+            let (help, help_hover, about) = (fl!(t, "menu-help"), fl!(t, "menu-help-hover"), fl!(t, "menu-about"));
+            if ui.button(settings).on_hover_text(settings_hover).clicked() {
                 app.show_settings = true;
                 ui.close();
             }
             ui.separator();
-            if ui.button("Help…").on_hover_text("How to work with syspad (F1)").clicked() {
+            if ui.button(help).on_hover_text(help_hover).clicked() {
                 app.help.open = true;
                 ui.close();
             }
-            if ui.button("About syspad…").clicked() {
+            if ui.button(about).clicked() {
                 app.show_about = true;
                 ui.close();
             }
         });
-        menu.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Menu"));
-        menu.on_hover_text("Backup, restore, notes folder, import, git sync, settings and help");
+        menu.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+        menu.on_hover_text(hover);
     });
 }
 
