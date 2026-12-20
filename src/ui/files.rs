@@ -144,7 +144,8 @@ impl SyspadApp {
             Kind::Html => {
                 let note = self.files.as_ref().and_then(|f| f.notes.first().cloned()).ok_or("There is no note to export")?;
                 let (path, same) = with_extension(path, "html");
-                backup::export_html(&note, self.store.dir(), &path, replace && same).map_err(|e| format!("Can't export: {e}"))?;
+                let linked_from: Vec<String> = self.backlink_rows(&super::note_name(&note)).into_iter().map(|(label, _)| label).collect();
+                backup::export_html(&note, self.store.dir(), &linked_from, &path, replace && same).map_err(|e| format!("Can't export: {e}"))?;
                 self.status = Some(format!("Exported {}. Open it in a web browser to read or print it as PDF", path.display()));
             }
             Kind::Restore => {
