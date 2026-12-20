@@ -17,6 +17,7 @@ enum Act {
     Up(usize),
     Down(usize),
     Remove(usize),
+    OpenFolder(usize),
     Close,
 }
 
@@ -51,6 +52,11 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
                     if arrow(ui, !last, egui_phosphor::regular::ARROW_DOWN, "Move down").clicked() {
                         act = Some(Act::Down(i));
                     }
+                    let there = r.dir.is_dir();
+                    let open = arrow(ui, there, egui_phosphor::regular::FOLDER_OPEN, "Open folder");
+                    if open.on_disabled_hover_text("The folder is missing").clicked() {
+                        act = Some(Act::OpenFolder(i));
+                    }
                     let in_use = Some(i) == current;
                     let remove = ui.add_enabled(!in_use, egui::Button::new("Remove"));
                     let remove = remove.on_hover_text("Take it off the list. Its files stay");
@@ -84,6 +90,11 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         Some(Act::Remove(i)) => {
             app.repos.remove(i);
             manager.names.remove(i);
+        }
+        Some(Act::OpenFolder(i)) => {
+            // The file manager opens it; a failure shows in the status bar.
+            let rx = (app.open_file)(&app.repos[i].dir);
+            app.opening.push((app.repos[i].dir.display().to_string(), rx));
         }
         _ => {}
     }

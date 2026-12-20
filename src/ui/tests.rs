@@ -6042,6 +6042,23 @@ fn manage_window_renames_moves_and_removes() {
 }
 
 #[test]
+fn manage_window_opens_a_repository_folder() {
+    use egui_kittest::kittest::NodeT;
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, folders, work) = harness_repos(tmp.path());
+    let opened = fake_opener(h.state_mut(), Ok(()));
+    manage_repos(&mut h);
+    h.get_all_by_label("Open folder").nth(1).unwrap().click();
+    h.run();
+    assert_eq!(*opened.lock().unwrap(), [work]);
+    // A missing folder can't be opened.
+    let gone = h.get_all_by_label("Open folder").nth(2).unwrap();
+    assert!(gone.accesskit_node().is_disabled());
+    // Opening changes nothing in the list.
+    assert_eq!(repo_names(&folders), ["notes", "Work", "Gone"]);
+}
+
+#[test]
 fn a_name_that_cant_be_kept_is_not_saved() {
     let tmp = tempfile::tempdir().unwrap();
     let (mut h, folders, work) = harness_repos(tmp.path());
@@ -7729,6 +7746,11 @@ fn tasks_view_lists_open_records_and_boxes() {
     h.get_by_label("Open boxes (2)");
     assert!(h.query_by_label_contains("Old change").is_none());
     assert!(h.query_by_label_contains("page oncall").is_none());
+    // Types of work and notes are nodes, closed until opened.
+    h.get_by_label("Incident (1)");
+    assert!(h.query_by_label("☐ buy cables").is_none());
+    h.get_by_label("Shopping · misc (1)").click();
+    h.run();
     // A box opens its note.
     h.get_by_label("☐ buy cables").click();
     h.run();
@@ -7752,6 +7774,8 @@ fn tasks_view_follows_a_ticked_box() {
     let mut h = harness(tmp.path());
     pick_view(&mut h, "Tasks");
     h.get_by_label("Open boxes (1)");
+    h.get_by_label("Shopping · misc (1)").click();
+    h.run();
     h.get_by_label("☐ buy cables").click();
     h.run();
     assert!(h.state().preview);
