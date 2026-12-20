@@ -11,12 +11,18 @@ pub(super) const STAMP_FORMAT: &str = "%Y%m%d %H:%M:%S";
 /// The picker and its list keep this width whatever they hold.
 const PICKER_WIDTH: f32 = 110.0;
 // Toolbar icons. Each has a hover text with its name and shortcut.
-/// Words of the top bar buttons, also their names for screen readers and tests.
+/// English words of the top bar buttons, for tests. The window shows them in its language.
+#[cfg(test)]
 pub(super) const SAVE: &str = "Save";
+#[cfg(test)]
 pub(super) const PREVIEW: &str = "Preview";
+#[cfg(test)]
 pub(super) const FIND: &str = "Find";
+#[cfg(test)]
 pub(super) const RUN: &str = "Run";
+#[cfg(test)]
 pub(super) const OUTLINE: &str = "Outline";
+#[cfg(test)]
 pub(super) const METADATA: &str = "Metadata";
 pub(super) const TEXT: &str = "Aa";
 
@@ -136,21 +142,21 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 r
             };
             picker(app, ui);
-            let save = count(bar_button(ui, ph::FLOPPY_DISK, SAVE, None, compact));
-            if save.on_hover_text("Save (Ctrl+S)").clicked() {
+            let save = count(bar_button(ui, ph::FLOPPY_DISK, &crate::tr!("editor-save"), None, compact));
+            if save.on_hover_text(crate::tr!("editor-save-hover")).clicked() {
                 app.save();
             }
-            let preview = count(bar_button(ui, ph::EYE, PREVIEW, Some(app.preview), compact));
-            if preview.on_hover_text("Preview (Ctrl+P)").clicked() {
+            let preview = count(bar_button(ui, ph::EYE, &crate::tr!("editor-preview"), Some(app.preview), compact));
+            if preview.on_hover_text(crate::tr!("editor-preview-hover")).clicked() {
                 app.preview = !app.preview;
             }
             count(bar_separator(ui));
-            let find = count(bar_button(ui, ph::MAGNIFYING_GLASS, FIND, None, compact));
-            if find.on_hover_text("Find in this note (Ctrl+G)").clicked() {
+            let find = count(bar_button(ui, ph::MAGNIFYING_GLASS, &crate::tr!("editor-find"), None, compact));
+            if find.on_hover_text(crate::tr!("editor-find-hover")).clicked() {
                 app.open_find();
             }
-            let run = count(bar_button(ui, ph::TERMINAL_WINDOW, RUN, None, compact));
-            if run.on_hover_text("Run a command and insert its output (Ctrl+R)").clicked() {
+            let run = count(bar_button(ui, ph::TERMINAL_WINDOW, &crate::tr!("editor-run"), None, compact));
+            if run.on_hover_text(crate::tr!("editor-run-hover")).clicked() {
                 app.open_command();
             }
         });
@@ -160,16 +166,16 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             // Stays open on A- and A+, so the size can change in several steps.
             let stay = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
             let menu = egui::containers::menu::MenuButton::new(TEXT).config(stay);
-            menu.ui(ui, |ui| text_menu(app, ui)).0.on_hover_text("Text size, theme and font");
+            menu.ui(ui, |ui| text_menu(app, ui)).0.on_hover_text(crate::tr!("editor-text-hover"));
             use egui_phosphor::regular as ph;
             bar_separator(ui);
-            let outline = bar_button(ui, ph::LIST_BULLETS, OUTLINE, Some(app.settings.outline), compact);
-            if outline.on_hover_text("Outline: headings of the note").clicked() {
+            let outline = bar_button(ui, ph::LIST_BULLETS, &crate::tr!("editor-outline"), Some(app.settings.outline), compact);
+            if outline.on_hover_text(crate::tr!("editor-outline-hover")).clicked() {
                 app.settings.outline = !app.settings.outline;
                 app.save_settings();
             }
-            let metadata = bar_button(ui, ph::TAG, METADATA, Some(app.settings.metadata), compact);
-            if metadata.on_hover_text("Metadata (Ctrl+M)").clicked() {
+            let metadata = bar_button(ui, ph::TAG, &crate::tr!("editor-metadata"), Some(app.settings.metadata), compact);
+            if metadata.on_hover_text(crate::tr!("editor-metadata-hover")).clicked() {
                 super::metadata::toggle(app);
             }
             let used = start - ui.cursor().right();
@@ -241,7 +247,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             .id(editor_id)
             .code_editor()
             .desired_width(f32::INFINITY)
-            .hint_text("Type or paste here")
+            .hint_text(crate::tr!("editor-hint"))
             .layouter(&mut layouter);
         // egui moves the cursor on any press and drag; a right click must keep the selection.
         let (right_press, right_down) = ui.input(|i| {
@@ -290,40 +296,40 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         }
         resp.context_menu(|ui| {
             let ctx = ui.ctx().clone();
-            if ui.button("Copy").clicked() {
+            if ui.button(crate::tr!("editor-copy")).clicked() {
                 copy(app, &ctx);
                 ui.close();
             }
-            if ui.button("Paste").clicked() {
+            if ui.button(crate::tr!("editor-paste")).clicked() {
                 paste(app, &ctx);
                 ui.close();
             }
-            if ui.button("Paste as code block").on_hover_text("Paste in a code block, without terminal colours (Ctrl+Shift+V)").clicked() {
+            if ui.button(crate::tr!("editor-paste-code")).on_hover_text(crate::tr!("editor-paste-code-hover")).clicked() {
                 paste_as_code(app, &ctx);
                 ui.close();
             }
-            ui.menu_button("Lines", |ui| lines_menu(app, ui));
-            if ui.button("Insert timestamp").clicked() {
+            ui.menu_button(crate::tr!("editor-lines"), |ui| lines_menu(app, ui));
+            if ui.button(crate::tr!("editor-timestamp")).clicked() {
                 insert(app, &ctx, &super::now().format(STAMP_FORMAT).to_string());
                 ui.close();
             }
-            if ui.button("Insert timeline line").on_hover_text("A `- HH:MM ` line (Ctrl+T)").clicked() {
+            if ui.button(crate::tr!("editor-timeline")).on_hover_text(crate::tr!("editor-timeline-hover")).clicked() {
                 insert_timeline(app, &ctx);
                 ui.close();
             }
-            if ui.button("Run command…").clicked() {
+            if ui.button(crate::tr!("editor-run-command")).clicked() {
                 app.open_command();
                 ui.close();
             }
-            if ui.button("Link to note…").on_hover_text("Insert a link to another note").clicked() {
+            if ui.button(crate::tr!("editor-link")).on_hover_text(crate::tr!("editor-link-hover")).clicked() {
                 super::palette::open_link_picker(app);
                 ui.close();
             }
-            if ui.button("Redact secrets").on_hover_text("Hide passwords, tokens and private keys in this note").clicked() {
+            if ui.button(crate::tr!("editor-redact")).on_hover_text(crate::tr!("editor-redact-hover")).clicked() {
                 redact(app, &ctx);
                 ui.close();
             }
-            if ui.button("Select all").clicked() {
+            if ui.button(crate::tr!("editor-select-all")).clicked() {
                 select_all(app, &ctx);
                 ui.close();
             }
@@ -351,9 +357,9 @@ pub(super) fn open_go_to_line(app: &mut SyspadApp) {
 pub(super) fn show_go_to_line(app: &mut SyspadApp, ctx: &egui::Context) {
     let Some(state) = &mut app.go_to_line else { return };
     let (mut go, mut close) = (false, false);
-    let window = egui::Window::new("Go to line").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_TOP, [0.0, 80.0]);
+    let window = egui::Window::new(crate::tr!("editor-goto")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_TOP, [0.0, 80.0]);
     window.show(ctx, |ui| {
-        let edit = egui::TextEdit::singleline(&mut state.input).hint_text("line or line:column").desired_width(160.0);
+        let edit = egui::TextEdit::singleline(&mut state.input).hint_text(crate::tr!("editor-goto-hint")).desired_width(160.0);
         let resp = ui.add(edit);
         resp.request_focus();
         let (enter, escape) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
@@ -375,7 +381,8 @@ pub(super) fn show_go_to_line(app: &mut SyspadApp, ctx: &egui::Context) {
                 app.goto = Some(byte_at(&app.session.text, at));
                 app.go_to_line = None;
             }
-            Err(e) => state.error = Some(e),
+            // Every error of `parse_goto` is about the range of lines.
+            Err(_) => state.error = Some(crate::tr!("editor-goto-error", last = app.session.text.split('\n').count())),
         }
     }
 }
@@ -413,12 +420,12 @@ fn outline(app: &mut SyspadApp, ui: &mut egui::Ui) {
         let headings = crate::markdown::outline(&app.session.text);
         egui::ScrollArea::vertical().id_salt("outline").show(ui, |ui| {
             if headings.is_empty() {
-                ui.weak("No headings");
+                ui.weak(crate::tr!("editor-no-headings"));
             }
             for (level, text, at) in headings {
                 ui.horizontal(|ui| {
                     ui.add_space(f32::from(level.saturating_sub(1)) * 12.0);
-                    let label = if text.trim().is_empty() { "(empty)" } else { text.as_str() };
+                    let label = if text.trim().is_empty() { crate::tr!("editor-empty-heading") } else { text.clone() };
                     let button = egui::Button::new(label).frame(false).truncate();
                     if ui.add(button).on_hover_text(&text).clicked() {
                         app.goto = Some(at);
@@ -574,19 +581,25 @@ type LineFn = fn(&str, usize, usize) -> Option<crate::edit::Edit>;
 fn lines_menu(app: &mut SyspadApp, ui: &mut egui::Ui) {
     use crate::edit::Lines;
     let ctx = ui.ctx().clone();
-    let hint = "On the selected lines, or on the whole note when nothing is selected";
-    for (label, op) in [("Sort", Lines::Sort), ("Unique", Lines::Unique), ("Reverse", Lines::Reverse), ("Trim trailing spaces", Lines::Trim)] {
-        if ui.button(label).on_hover_text(hint).clicked() {
+    let hint = crate::tr!("editor-lines-hint");
+    let ops = [
+        (crate::tr!("editor-sort"), Lines::Sort),
+        (crate::tr!("editor-unique"), Lines::Unique),
+        (crate::tr!("editor-reverse"), Lines::Reverse),
+        (crate::tr!("editor-trim"), Lines::Trim),
+    ];
+    for (label, op) in ops {
+        if ui.button(label).on_hover_text(&hint).clicked() {
             line_edit(app, &ctx, |t, s, e| Some(crate::edit::lines(t, s, e, op)));
             ui.close();
         }
     }
     ui.separator();
-    let keys: [(&str, &str, LineFn); 4] = [
-        ("Duplicate", "Ctrl+Shift+D", |t, s, e| Some(crate::edit::duplicate(t, s, e))),
-        ("Delete", "Ctrl+Shift+K", |t, s, e| Some(crate::edit::delete(t, s, e))),
-        ("Move up", "Alt+Up", |t, s, e| crate::edit::move_lines(t, s, e, true)),
-        ("Move down", "Alt+Down", |t, s, e| crate::edit::move_lines(t, s, e, false)),
+    let keys: [(String, &str, LineFn); 4] = [
+        (crate::tr!("editor-duplicate"), "Ctrl+Shift+D", |t, s, e| Some(crate::edit::duplicate(t, s, e))),
+        (crate::tr!("editor-delete"), "Ctrl+Shift+K", |t, s, e| Some(crate::edit::delete(t, s, e))),
+        (crate::tr!("editor-move-up"), "Alt+Up", |t, s, e| crate::edit::move_lines(t, s, e, true)),
+        (crate::tr!("editor-move-down"), "Alt+Down", |t, s, e| crate::edit::move_lines(t, s, e, false)),
     ];
     for (label, key, f) in keys {
         if ui.add(egui::Button::new(label).shortcut_text(key)).clicked() {
@@ -623,7 +636,7 @@ pub(super) fn insert_block(app: &mut SyspadApp, ctx: &egui::Context, block: &str
 pub(super) fn redact(app: &mut SyspadApp, ctx: &egui::Context) {
     let (text, hidden) = crate::redact::redact(&app.session.text);
     if hidden == 0 {
-        app.status = Some("No secrets found".into());
+        app.status = Some(crate::tr!("editor-no-secrets"));
         return;
     }
     let at = cursor(app, ctx).min(text.chars().count());
@@ -631,7 +644,7 @@ pub(super) fn redact(app: &mut SyspadApp, ctx: &egui::Context) {
     set_cursor(app, ctx, at);
     app.session.mark_typing(super::now());
     app.focus_editor = true;
-    app.status = Some(format!("{}. Check the note, then Ctrl+S saves it", crate::import::hidden_line(hidden)));
+    app.status = Some(crate::tr!("editor-redacted", n = hidden));
 }
 
 /// Selected editor text, or an empty string.
@@ -691,7 +704,7 @@ fn code_paste(app: &mut SyspadApp, ctx: &egui::Context) {
     app.paste_code = false;
     match crate::edit::code_block(&text) {
         Some(block) => insert_block(app, ctx, &block),
-        None => app.status = Some("Nothing to paste".into()),
+        None => app.status = Some(crate::tr!("editor-nothing-to-paste")),
     }
 }
 
@@ -717,12 +730,12 @@ fn preview_menu(app: &mut SyspadApp, ui: &mut egui::Ui, rect: egui::Rect) {
         .fixed_pos(pos)
         .show(&ctx, |ui| {
             egui::Frame::menu(ui.style()).show(ui, |ui| {
-                let copy_selection = egui::Button::new("Copy selection");
+                let copy_selection = egui::Button::new(crate::tr!("editor-copy-selection"));
                 if ui.add_enabled(!selected.is_empty(), copy_selection).clicked() {
                     ctx.copy_text(copy_source(&app.session.text, &selected));
                     close = true;
                 }
-                if ui.button("Copy note").clicked() {
+                if ui.button(crate::tr!("editor-copy-note")).clicked() {
                     ctx.copy_text(app.session.text.clone());
                     close = true;
                 }
@@ -756,9 +769,9 @@ fn picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let edit = egui::TextEdit::singleline(&mut app.picker.input)
         .id(id)
         .desired_width(PICKER_WIDTH)
-        .hint_text("Project");
+        .hint_text(crate::tr!("editor-project"));
     // Exact size, so the wrapping top bar can never squeeze it.
-    let resp = ui.add_sized([PICKER_WIDTH, ui.spacing().interact_size.y], edit).on_hover_text("Project of this note. Empty: unknown");
+    let resp = ui.add_sized([PICKER_WIDTH, ui.spacing().interact_size.y], edit).on_hover_text(crate::tr!("editor-project-hover"));
     if resp.changed() {
         app.picker.highlight = None;
     }
@@ -789,31 +802,30 @@ fn picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
     }
 }
 
-pub(super) const DEFAULT_FONT: &str = "Default font";
 
 /// Font family list. System fonts are scanned when it first opens.
 /// Menu with the text size and the font of the editor and preview.
 fn text_menu(app: &mut SyspadApp, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
-        if ui.button("A-").on_hover_text("Smaller text").clicked() {
+        if ui.button("A-").on_hover_text(crate::tr!("editor-smaller")).clicked() {
             app.change_font_size(-1.0);
         }
-        ui.label(format!("{} pt", app.settings.font_size));
-        if ui.button("A+").on_hover_text("Larger text").clicked() {
+        ui.label(format!("{} {}", app.settings.font_size, crate::tr!("settings-points-unit")));
+        if ui.button("A+").on_hover_text(crate::tr!("editor-larger")).clicked() {
             app.change_font_size(1.0);
         }
     });
-    if ui.checkbox(&mut app.settings.line_numbers, "Line numbers").on_hover_text("Number the lines at the left of the editor").changed() {
+    if ui.checkbox(&mut app.settings.line_numbers, crate::tr!("settings-line-numbers")).on_hover_text(crate::tr!("settings-line-numbers-check")).changed() {
         app.save_settings();
     }
     ui.separator();
     ui.horizontal(|ui| {
         use crate::settings::Theme;
         let mut theme = app.settings.theme;
-        ui.label("Theme");
-        ui.selectable_value(&mut theme, Theme::System, "System").on_hover_text("Light or dark, as your system");
-        ui.selectable_value(&mut theme, Theme::Light, "Light");
-        ui.selectable_value(&mut theme, Theme::Dark, "Dark");
+        ui.label(crate::tr!("settings-theme"));
+        ui.selectable_value(&mut theme, Theme::System, crate::tr!("settings-theme-system")).on_hover_text(crate::tr!("settings-theme-system-hover"));
+        ui.selectable_value(&mut theme, Theme::Light, crate::tr!("settings-theme-light"));
+        ui.selectable_value(&mut theme, Theme::Dark, crate::tr!("settings-theme-dark"));
         if theme != app.settings.theme {
             let ctx = ui.ctx().clone();
             app.set_theme(theme, &ctx);
@@ -823,7 +835,7 @@ fn text_menu(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let current = app.settings.font_family.clone();
     let mut chosen = None;
     egui::ScrollArea::vertical().id_salt("font-family").max_height(300.0).show(ui, |ui| {
-        if ui.selectable_label(current.is_none(), DEFAULT_FONT).clicked() {
+        if ui.selectable_label(current.is_none(), crate::tr!("settings-default-font")).clicked() {
             chosen = Some(None);
         }
         for name in app.font_families() {

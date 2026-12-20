@@ -55,3 +55,59 @@ status-lines = { $n ->
     [one] { $n } linha
    *[other] { $n } linhas
 }
+
+# Editor: top bar, menus, go to line, outline, preview menu, project field.
+editor-save = Salvar
+editor-save-hover = Salvar (Ctrl+S)
+editor-preview = Visualizar
+editor-preview-hover = Visualizar (Ctrl+P)
+editor-find = Localizar
+editor-find-hover = Localizar nesta nota (Ctrl+G)
+editor-run = Executar
+editor-run-hover = Executar um comando e inserir sua saída (Ctrl+R)
+editor-text-hover = Tamanho do texto, tema e fonte
+editor-outline = Estrutura
+editor-outline-hover = Estrutura: títulos da nota
+editor-metadata = Metadados
+editor-metadata-hover = Metadados (Ctrl+M)
+editor-hint = Digite ou cole aqui
+editor-copy = Copiar
+editor-paste = Colar
+editor-paste-code = Colar como bloco de código
+editor-paste-code-hover = Colar em um bloco de código, sem as cores do terminal (Ctrl+Shift+V)
+editor-lines = Linhas
+editor-timestamp = Inserir data e hora
+editor-timeline = Inserir linha de cronologia
+editor-timeline-hover = Uma linha `- HH:MM ` (Ctrl+T)
+editor-run-command = Executar comando…
+editor-link = Link para nota…
+editor-link-hover = Inserir um link para outra nota
+editor-redact = Ocultar segredos
+editor-redact-hover = Ocultar senhas, tokens e chaves privadas desta nota
+editor-select-all = Selecionar tudo
+editor-lines-hint = Nas linhas selecionadas, ou na nota inteira quando nada está selecionado
+editor-sort = Ordenar
+editor-unique = Remover duplicadas
+editor-reverse = Inverter
+editor-trim = Remover espaços finais
+editor-duplicate = Duplicar
+editor-delete = Excluir
+editor-move-up = Mover para cima
+editor-move-down = Mover para baixo
+editor-no-secrets = Nenhum segredo encontrado
+editor-redacted = { $n ->
+    [one] 1 segredo oculto. Confira a nota e salve com Ctrl+S
+   *[other] { $n } segredos ocultos. Confira a nota e salve com Ctrl+S
+}
+editor-nothing-to-paste = Nada para colar
+editor-goto = Ir para a linha
+editor-goto-hint = linha ou linha:coluna
+editor-goto-error = Linha 1 a { $last }
+editor-no-headings = Sem títulos
+editor-empty-heading = (vazio)
+editor-copy-selection = Copiar seleção
+editor-copy-note = Copiar nota
+editor-project = Projeto
+editor-project-hover = Projeto desta nota. Vazio: desconhecido
+editor-smaller = Texto menor
+editor-larger = Texto maior

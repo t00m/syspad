@@ -4228,6 +4228,46 @@ fn beta_languages_translate_settings() {
 }
 
 #[test]
+fn spanish_top_bar() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    for word in ["Guardar", "Vista previa", "Buscar", "Ejecutar", "Esquema", "Metadatos"] {
+        h.get_by_role_and_label(Role::Button, word);
+    }
+    for word in ["Save", "Preview", "Find", "Run", "Outline", "Metadata"] {
+        assert!(h.query_by_label(word).is_none(), "{word}");
+    }
+}
+
+#[test]
+fn spanish_editor_menu() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    type_text(&mut h, "web02\nweb01");
+    let at = h.get_by_role(Role::MultilineTextInput).rect().center();
+    right_click(&mut h, at);
+    h.get_by_label("Líneas").hover();
+    h.run();
+    for text in ["Copiar", "Pegar", "Insertar marca de tiempo", "Ordenar"] {
+        h.get_by_label(text);
+    }
+    // Buttons with a key read their key too.
+    h.get_by_label_contains("Duplicar");
+    let english = translated("editor-", crate::i18n::Lang::Es);
+    assert!(english.len() > 30, "{english:?}");
+    for text in &english {
+        assert!(h.query_by_label(text).is_none(), "{text}");
+    }
+    h.key_press(Key::Escape);
+    h.run();
+    super::editor::open_go_to_line(h.state_mut());
+    h.run();
+    h.get_by_label("Ir a la línea");
+}
+
+#[test]
 fn failed_language_load_shows_in_status() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());

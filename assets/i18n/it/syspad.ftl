@@ -55,3 +55,59 @@ status-lines = { $n ->
     [one] { $n } riga
    *[other] { $n } righe
 }
+
+# Editor: top bar, menus, go to line, outline, preview menu, project field.
+editor-save = Salva
+editor-save-hover = Salva (Ctrl+S)
+editor-preview = Anteprima
+editor-preview-hover = Anteprima (Ctrl+P)
+editor-find = Trova
+editor-find-hover = Trova in questa nota (Ctrl+G)
+editor-run = Esegui
+editor-run-hover = Esegui un comando e inserisci il suo output (Ctrl+R)
+editor-text-hover = Dimensione del testo, tema e carattere
+editor-outline = Struttura
+editor-outline-hover = Struttura: titoli della nota
+editor-metadata = Metadati
+editor-metadata-hover = Metadati (Ctrl+M)
+editor-hint = Scrivi o incolla qui
+editor-copy = Copia
+editor-paste = Incolla
+editor-paste-code = Incolla come blocco di codice
+editor-paste-code-hover = Incolla in un blocco di codice, senza i colori del terminale (Ctrl+Shift+V)
+editor-lines = Righe
+editor-timestamp = Inserisci data e ora
+editor-timeline = Inserisci riga di cronologia
+editor-timeline-hover = Una riga `- HH:MM ` (Ctrl+T)
+editor-run-command = Esegui comando…
+editor-link = Collegamento a una nota…
+editor-link-hover = Inserisci un collegamento a un'altra nota
+editor-redact = Oscura i segreti
+editor-redact-hover = Nascondi password, token e chiavi private in questa nota
+editor-select-all = Seleziona tutto
+editor-lines-hint = Sulle righe selezionate, o su tutta la nota se non è selezionato nulla
+editor-sort = Ordina
+editor-unique = Rimuovi duplicati
+editor-reverse = Inverti
+editor-trim = Rimuovi spazi finali
+editor-duplicate = Duplica
+editor-delete = Elimina
+editor-move-up = Sposta su
+editor-move-down = Sposta giù
+editor-no-secrets = Nessun segreto trovato
+editor-redacted = { $n ->
+    [one] 1 segreto nascosto. Controlla la nota, poi salvala con Ctrl+S
+   *[other] { $n } segreti nascosti. Controlla la nota, poi salvala con Ctrl+S
+}
+editor-nothing-to-paste = Niente da incollare
+editor-goto = Vai alla riga
+editor-goto-hint = riga o riga:colonna
+editor-goto-error = Riga da 1 a { $last }
+editor-no-headings = Nessun titolo
+editor-empty-heading = (vuoto)
+editor-copy-selection = Copia selezione
+editor-copy-note = Copia nota
+editor-project = Progetto
+editor-project-hover = Progetto di questa nota. Vuoto: sconosciuto
+editor-smaller = Testo più piccolo
+editor-larger = Testo più grande
