@@ -1,9 +1,10 @@
 # Builds all programs and packages, installs each package and opens its window.
-# A version tag also publishes them as a release.
+# A new version on main, or a version tag, also publishes them as a release.
 name: release
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -14,6 +15,9 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      publish: ${{ steps.release.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
@@ -23,6 +27,19 @@ jobs:
       - name: The tag matches the version
         if: github.ref_type == 'tag'
         run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      # A tag publishes its release; main publishes the version of Cargo.toml once, when it has no tag yet.
+      - name: What to publish
+        id: release
+        run: |
+          tag="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_EVENT_NAME" = push ] && [ -z "$(git ls-remote --tags origin "refs/tags/$tag")" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
 
   linux:
     needs: test
@@ -122,8 +139,8 @@ jobs:
           path: window.png
 
   publish:
-    needs: [linux, windows, install]
-    if: github.ref_type == 'tag'
+    needs: [test, linux, windows, install]
+    if: needs.test.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -139,7 +156,8 @@ jobs:
           path: files
       - run: cd files && sha256sum * > SHA256SUMS && cat SHA256SUMS
       - run: >
-          gh release create "$GITHUB_REF_NAME" files/*
-          --repo "$GITHUB_REPOSITORY" --title "syspad $GITHUB_REF_NAME" --generate-notes
+          gh release create "$TAG" files/*
+          --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "syspad $TAG" --generate-notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.test.outputs.tag }}
