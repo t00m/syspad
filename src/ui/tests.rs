@@ -4213,6 +4213,21 @@ fn palette_names_stay_english() {
 }
 
 #[test]
+fn beta_languages_translate_settings() {
+    use crate::i18n::Lang;
+    for (lang, title, menu) in [(Lang::De, "Einstellungen", "Menü"), (Lang::Fr, "Paramètres", "Menu"), (Lang::PtBr, "Configurações", "Menu"), (Lang::It, "Impostazioni", "Menu")] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut h = harness(tmp.path());
+        set_language(&mut h, lang);
+        assert_eq!(h.state().texts.lang(), lang);
+        h.get_by_label(menu);
+        open_settings(&mut h);
+        h.get_by_label(title);
+        h.get_by_label(&format!("{} (Language)", h.state().texts.loader().get("settings-language")));
+    }
+}
+
+#[test]
 fn failed_language_load_shows_in_status() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());

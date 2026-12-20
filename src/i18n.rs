@@ -228,6 +228,16 @@ mod tests {
     }
 
     #[test]
+    fn every_language_has_every_text() {
+        let english = message_ids(Lang::En);
+        for lang in Lang::ALL {
+            let ids = message_ids(lang);
+            let missing: Vec<_> = english.iter().filter(|id| !ids.contains(id)).collect();
+            assert!(missing.is_empty(), "{} lacks {missing:?}", lang.tag());
+        }
+    }
+
+    #[test]
     fn translations_match_english() {
         let files: Vec<(String, String)> = Files::iter()
             .map(|p| (p.to_string(), String::from_utf8(Files::get(&p).unwrap().data.to_vec()).unwrap()))
