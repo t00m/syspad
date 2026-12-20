@@ -2,6 +2,7 @@
 
 use eframe::egui;
 
+use super::sidebar::RowAction;
 use super::SyspadApp;
 use crate::session::Action;
 use crate::store::NoteMeta;
@@ -26,11 +27,33 @@ fn matches(query: &str, parts: &[&str]) -> bool {
     q.is_empty() || parts.iter().any(|p| crate::search::fold(p).contains(&q))
 }
 
-/// A node of the tree, with its count. While the filter has text, every node shows open.
-fn node(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, name: &str, n: usize, open: bool, filtering: bool, add: impl FnOnce(&mut egui::Ui)) {
+/// A node of the tree, with its count. While the filter has text, every node shows open. Returns its header.
+fn node(
+    ui: &mut egui::Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    name: &str,
+    n: usize,
+    open: bool,
+    filtering: bool,
+    add: impl FnOnce(&mut egui::Ui),
+) -> egui::Response {
     let header = egui::CollapsingHeader::new(format!("{name} ({n})")).id_salt(id).default_open(open);
     let header = if filtering { header.open(Some(true)) } else { header };
-    header.show(ui, add);
+    header.show(ui, add).header_response
+}
+
+/// What the note menus of the view need: bookmarks and the repositories a note can move to.
+struct Menus<'a> {
+    bookmarks: &'a crate::bookmarks::Bookmarks,
+    targets: Vec<(usize, String)>,
+}
+
+impl Menus<'_> {
+    /// The note menu on a right click, as in the Notes view, with Show in Notes.
+    fn attach(&self, resp: &egui::Response, meta: &NoteMeta, clicked: &mut Option<RowAction>) {
+        let marked = self.bookmarks.contains(&meta.path);
+        resp.context_menu(|ui| super::sidebar::note_menu(ui, meta, marked, &self.targets, false, clicked));
+    }
 }
 
 /// A two-line row, as wide as the panel: the main text, then a weak line.
@@ -56,8 +79,10 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
         resp.request_focus();
     }
     let query = app.tasks.query.clone();
+    let menus = Menus { bookmarks: &app.bookmarks, targets: super::transfer::targets(app) };
     let Some((_, work)) = &app.tasks.work else { return };
     let mut open: Option<(NoteMeta, Option<usize>)> = None;
+    let mut action: Option<RowAction> = None;
     egui::ScrollArea::vertical().id_salt("tasks-list").show(ui, |ui| {
         let filtering = !query.trim().is_empty();
         let records: Vec<_> = work
@@ -80,7 +105,9 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
                     for r in of {
                         let priority = r.priority.as_deref().map(|p| format!(" · {p}")).unwrap_or_default();
                         let sub = format!("{} · {}{priority} · {} · {}", r.work, r.status, r.meta.project, r.meta.timestamp.format("%Y-%m-%d"));
-                        if row(ui, &title(&r.meta), &sub).clicked() {
+                        let resp = row(ui, &title(&r.meta), &sub);
+                        menus.attach(&resp, &r.meta, &mut action);
+                        if resp.clicked() {
                             open = Some((r.meta.clone(), None));
                         }
                     }
@@ -104,19 +131,25 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
             // One node per note.
             for (meta, lines) in boxes {
                 let name = format!("{} · {}", title(meta), meta.project);
-                node(ui, ("tasks-boxes", &meta.path), &name, lines.len(), false, filtering, |ui| {
+                let header = node(ui, ("tasks-boxes", &meta.path), &name, lines.len(), false, filtering, |ui| {
                     for t in lines {
                         let text = if t.text.is_empty() { "(empty)".to_string() } else { format!("☐ {}", t.text) };
                         let width = ui.available_width().max(ui.spacing().interact_size.x);
                         let button = egui::Button::selectable(false, text).wrap().min_size(egui::vec2(width, 0.0));
-                        if ui.add(button).on_hover_text("Open the note at this box").clicked() {
+                        let resp = ui.add(button).on_hover_text("Open the note at this box");
+                        menus.attach(&resp, meta, &mut action);
+                        if resp.clicked() {
                             open = Some((meta.clone(), Some(t.at)));
                         }
                     }
                 });
+                menus.attach(&header, meta, &mut action);
             }
         });
     });
+    if let Some(action) = action {
+        super::sidebar::run_row_action(app, action, &ctx);
+    }
     if let Some((meta, at)) = open {
         let path = meta.path.clone();
         app.request(Action::Open { meta, edit: false, query: String::new() }, &ctx);
