@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 use eframe::egui;
-use i18n_embed_fl::fl;
 
 use super::{now, SyspadApp};
 use crate::import::{self, Outcome, Start};
@@ -164,8 +163,7 @@ impl SyspadApp {
 pub(super) fn file_types_item(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let Some(types) = &app.file_types else { return };
     let registered = (types.registered)();
-    let t = app.texts.loader();
-    let label = if registered { fl!(t, "menu-unregister") } else { fl!(t, "menu-register") };
+    let label = if registered { crate::tr!("menu-unregister") } else { crate::tr!("menu-register") };
     if ui.button(label).clicked() {
         let line = (types.toggle)(!registered).unwrap_or_else(|e| e);
         app.file_types_result = Some(line);

@@ -49,3 +49,9 @@ menu-settings-hover = A aparência do syspad neste computador e a sincronizaçã
 menu-help = Ajuda…
 menu-help-hover = Como trabalhar com o syspad (F1)
 menu-about = Sobre o syspad…
+
+# Status bar.
+status-lines = { $n ->
+    [one] { $n } linha
+   *[other] { $n } linhas
+}

@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 use chrono::{Datelike, Local, NaiveDate};
 use eframe::egui;
-use i18n_embed_fl::fl;
 
 use super::{attachments, files, templates, SyspadApp};
 use crate::bookmarks::Bookmarks;
@@ -351,15 +350,13 @@ fn menu(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     ui.scope(|ui| {
         ui.spacing_mut().button_padding.x = 4.0;
-        let t = app.texts.loader();
-        let (name, hover) = (fl!(t, "menu-name"), fl!(t, "menu-hover"));
+        let (name, hover) = (crate::tr!("menu-name"), crate::tr!("menu-hover"));
         let menu = egui::containers::menu::MenuButton::new(icon_text(ui, egui_phosphor::regular::LIST, ""));
         let (menu, _) = menu.ui(ui, |ui| {
-            let t = app.texts.loader();
             let files = [
-                (fl!(t, "menu-backup"), files::Kind::Backup),
-                (fl!(t, "menu-restore"), files::Kind::Restore),
-                (fl!(t, "menu-folder"), files::Kind::Folder),
+                (crate::tr!("menu-backup"), files::Kind::Backup),
+                (crate::tr!("menu-restore"), files::Kind::Restore),
+                (crate::tr!("menu-folder"), files::Kind::Folder),
             ];
             for (label, kind) in files {
                 if ui.button(label).clicked() {
@@ -367,16 +364,15 @@ fn menu(app: &mut SyspadApp, ui: &mut egui::Ui) {
                     ui.close();
                 }
             }
-            if ui.button(fl!(app.texts.loader(), "menu-import")).clicked() {
+            if ui.button(crate::tr!("menu-import")).clicked() {
                 app.pick_import(String::new(), &ctx);
                 ui.close();
             }
             super::import::file_types_item(app, ui);
             super::sync::menu_item(app, ui);
             ui.separator();
-            let t = app.texts.loader();
-            let (settings, settings_hover) = (fl!(t, "menu-settings"), fl!(t, "menu-settings-hover"));
-            let (help, help_hover, about) = (fl!(t, "menu-help"), fl!(t, "menu-help-hover"), fl!(t, "menu-about"));
+            let (settings, settings_hover) = (crate::tr!("menu-settings"), crate::tr!("menu-settings-hover"));
+            let (help, help_hover, about) = (crate::tr!("menu-help"), crate::tr!("menu-help-hover"), crate::tr!("menu-about"));
             if ui.button(settings).on_hover_text(settings_hover).clicked() {
                 app.show_settings = true;
                 ui.close();

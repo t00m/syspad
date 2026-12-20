@@ -123,6 +123,31 @@ impl Texts {
     }
 }
 
+thread_local! {
+    /// The texts of the window drawn on this thread.
+    static CURRENT: std::cell::RefCell<Option<std::rc::Rc<Texts>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Makes `tr!` on this thread use these texts.
+pub fn set_current(texts: std::rc::Rc<Texts>) {
+    CURRENT.with(|c| *c.borrow_mut() = Some(texts));
+}
+
+/// Runs `f` with the loader of this thread's texts, English when none was set.
+pub fn with<R>(f: impl FnOnce(&FluentLanguageLoader) -> R) -> R {
+    // Cloned out first, so a `tr!` inside `f` can borrow again.
+    let texts = CURRENT.with(|c| c.borrow_mut().get_or_insert_with(|| std::rc::Rc::new(Texts::english())).clone());
+    f(texts.loader())
+}
+
+/// A text in the language of this thread's window, checked against the English file at build time.
+#[macro_export]
+macro_rules! tr {
+    ($($arg:tt)*) => {
+        $crate::i18n::with(|loader| ::i18n_embed_fl::fl!(loader, $($arg)*))
+    };
+}
+
 /// The ids of the messages in a language's file.
 #[cfg(test)]
 pub fn message_ids(lang: Lang) -> Vec<String> {
@@ -225,6 +250,34 @@ mod tests {
         let texts = Texts::load(Lang::En, &files).unwrap();
         let args = std::collections::HashMap::from([("path", "/tmp/x")]);
         assert_eq!(texts.loader().get_args("saved", args), "Saved in /tmp/x");
+    }
+
+    #[test]
+    fn tr_defaults_to_english() {
+        std::thread::spawn(|| assert_eq!(crate::tr!("settings-title"), "Settings")).join().unwrap();
+    }
+
+    #[test]
+    fn tr_follows_the_thread() {
+        let spanish = std::thread::spawn(|| {
+            set_current(std::rc::Rc::new(Texts::new(Lang::Es).unwrap()));
+            // A text inside another one must not lock the first.
+            crate::tr!("settings-saved-in", path = crate::tr!("settings-title"))
+        });
+        let english = std::thread::spawn(|| {
+            set_current(std::rc::Rc::new(Texts::english()));
+            crate::tr!("settings-title")
+        });
+        assert_eq!(spanish.join().unwrap(), "Guardado en Ajustes");
+        assert_eq!(english.join().unwrap(), "Settings");
+    }
+
+    #[test]
+    fn counts_use_plural_forms() {
+        let (en, es) = (Texts::english(), Texts::new(Lang::Es).unwrap());
+        let count = |t: &Texts, n: usize| t.loader().get_args("status-lines", std::collections::HashMap::from([("n", n)]));
+        assert_eq!((count(&en, 1), count(&en, 2)), ("1 line".to_string(), "2 lines".to_string()));
+        assert_eq!((count(&es, 1), count(&es, 2)), ("1 línea".to_string(), "2 líneas".to_string()));
     }
 
     #[test]

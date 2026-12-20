@@ -81,7 +81,7 @@ pub struct SyspadApp {
     /// Loaded on first use, with the family names.
     system_fonts: Option<(SystemFonts, Vec<String>)>,
     /// Texts of the interface in the language in use.
-    texts: crate::i18n::Texts,
+    texts: std::rc::Rc<crate::i18n::Texts>,
     /// The language the system reported at start.
     system_locale: Option<String>,
     /// Loads the texts of a language; tests swap it for one that fails.
@@ -222,7 +222,7 @@ impl SyspadApp {
             style_ready: false,
             fonts_pass: 0,
             system_fonts: None,
-            texts: crate::i18n::Texts::english(),
+            texts: std::rc::Rc::new(crate::i18n::Texts::english()),
             system_locale: crate::i18n::system_locale(),
             load_texts: crate::i18n::Texts::new,
             texts_failed: None,
@@ -538,12 +538,17 @@ impl SyspadApp {
     /// Loads the texts again when the language to show has changed.
     fn refresh_texts(&mut self) {
         let want = crate::i18n::resolve(self.settings.language, self.system_locale.as_deref());
-        if want == self.texts.lang() || self.texts_failed == Some(want) {
-            return;
+        if want != self.texts.lang() && self.texts_failed != Some(want) {
+            self.load_language(want);
         }
+        // `tr!` on this thread reads them.
+        crate::i18n::set_current(self.texts.clone());
+    }
+
+    fn load_language(&mut self, want: crate::i18n::Lang) {
         match (self.load_texts)(want) {
             Ok(texts) => {
-                self.texts = texts;
+                self.texts = std::rc::Rc::new(texts);
                 self.texts_failed = None;
             }
             Err(e) => {

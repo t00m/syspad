@@ -49,3 +49,9 @@ menu-settings-hover = Das Aussehen von syspad auf diesem Computer und die git-Sy
 menu-help = Hilfe…
 menu-help-hover = So arbeiten Sie mit syspad (F1)
 menu-about = Über syspad…
+
+# Status bar.
+status-lines = { $n ->
+    [one] { $n } Zeile
+   *[other] { $n } Zeilen
+}
