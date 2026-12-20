@@ -277,6 +277,8 @@ pub(super) fn tab_look(dirty: bool, active: bool, v: &egui::Visuals) -> TabLook 
 /// New note icon, then one button per open note, each with a close icon. Middle click closes too.
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let mut action = None;
+    let mut menu_action = None;
+    let targets = super::transfer::targets(app);
     let mut new = false;
     let scroll_to_active = std::mem::take(&mut app.show_active_tab);
     ui.horizontal_top(|ui| {
@@ -326,6 +328,11 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                         };
                         let shown = ui.scope(tab_ui).inner;
                         let resp = shown.response.clone().on_hover_text(hint);
+                        // A saved note has the actions of its row in the Notes view.
+                        if let Some(meta) = &session.meta {
+                            let marked = app.bookmarks.contains(&meta.path);
+                            resp.context_menu(|ui| super::sidebar::note_menu(ui, meta, marked, &targets, false, &mut menu_action));
+                        }
                         if resp.clicked() {
                             action = Some(Action::Switch(tab.id));
                         }
@@ -353,6 +360,9 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     if let Some(action) = action {
         let ctx = ui.ctx().clone();
         app.request(action, &ctx);
+    }
+    if let Some(action) = menu_action {
+        super::sidebar::run_row_action(app, action, &ui.ctx().clone());
     }
 }
 

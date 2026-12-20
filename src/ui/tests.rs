@@ -7786,6 +7786,52 @@ fn tasks_view_follows_a_ticked_box() {
 }
 
 #[test]
+fn tasks_rows_have_the_note_menu_and_show_in_notes() {
+    let tmp = tempfile::tempdir().unwrap();
+    // An old record: the Recent period of the Notes view hides it.
+    let incident = "---\nStatus: Open\nWorkType: Incident\n---\n# Disk full on db01\n";
+    fs::write(tmp.path().join("20250103_090000-db01.md"), incident).unwrap();
+    fs::write(tmp.path().join("20261201_090000-misc.md"), "# Shopping\n").unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().sidebar.project = Some("misc".into());
+    h.run();
+    assert!(h.query_by_label_contains("Disk full on db01").is_none());
+    pick_view(&mut h, "Tasks");
+    h.get_by_label("Incident (1)").click();
+    h.run();
+    let at = h.get_by_label_contains("Incident · Open").rect().center();
+    right_click(&mut h, at);
+    h.get_by_label("Move to trash");
+    h.get_by_label("Show in Notes").click();
+    h.run();
+    let s = &h.state().sidebar;
+    assert_eq!(s.tab, super::sidebar::Tab::Notes);
+    assert_eq!((s.period, s.project.clone()), (crate::query::Period::All, None));
+    let open = h.state().session.meta.as_ref().map(|m| m.path.clone());
+    assert_eq!(open, Some(tmp.path().join("20250103_090000-db01.md")));
+    // Its row is in the list, under its open day.
+    h.get_by_label("09:00 db01 # Disk full on db01");
+}
+
+#[test]
+fn tab_has_the_note_menu() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_090000-misc.md"), "# Shopping\n").unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label_contains("Shopping").click();
+    h.run();
+    // The tab: the Shopping button on the row of the new note button.
+    let row = h.get_by_label("➕").rect().center().y;
+    let tab = h.get_all_by_role_and_label(Role::Button, "Shopping").find(|n| (n.rect().center().y - row).abs() < 4.0);
+    tab.expect("a tab").click_secondary();
+    h.run();
+    h.get_by_label("Show in Notes");
+    h.get_by_label("Bookmark").click();
+    h.run();
+    assert!(h.state().bookmarks.contains(&tmp.path().join("20261201_090000-misc.md")));
+}
+
+#[test]
 fn note_is_exported_as_html_with_its_images() {
     let tmp = tempfile::tempdir().unwrap();
     let (dir, out) = (tmp.path().join("notes"), tmp.path().join("out"));

@@ -38,6 +38,8 @@ pub(super) struct SidebarState {
     pub selection: Selection,
     /// Open and closed days of the notes list.
     pub days: Days,
+    /// A note the Notes list scrolls to once, after Show in Notes.
+    pub scroll_to: Option<PathBuf>,
     /// Search of the Attachments view, and a request to focus it.
     pub attach_query: String,
     pub attach_focus: bool,
@@ -68,6 +70,7 @@ impl Default for SidebarState {
             cache: SearchCache::default(),
             selection: Selection::default(),
             days: Days::default(),
+            scroll_to: None,
             attach_query: String::new(),
             attach_focus: false,
             image_query: String::new(),
@@ -223,6 +226,7 @@ pub(super) enum RowAction {
     Bookmark(NoteMeta),
     Export(NoteMeta),
     ExportHtml(NoteMeta),
+    ShowInNotes(NoteMeta),
 }
 
 const TIME_FORMAT: &str = "%Y-%m-%d %H:%M";
@@ -284,26 +288,60 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             None
         }
     };
+    if let Some(action) = action {
+        run_row_action(app, action, &ctx);
+    }
+}
+
+/// Does what a note menu or a row click asked for, from any view or a tab.
+pub(super) fn run_row_action(app: &mut SyspadApp, action: RowAction, ctx: &egui::Context) {
     // Only the Notes view has a search; its results open at the match.
     let query = if app.sidebar.tab == Tab::Notes { app.sidebar.query.clone() } else { String::new() };
     match action {
-        Some(RowAction::Open(meta)) => {
+        RowAction::Open(meta) => {
             app.sidebar.selection = Selection { paths: BTreeSet::new(), anchor: Some(meta.path.clone()) };
-            app.request(Action::Open { meta, edit: false, query }, &ctx);
+            app.request(Action::Open { meta, edit: false, query }, ctx);
         }
-        Some(RowAction::Edit(meta)) if app.is_open(&meta) => {
+        RowAction::Edit(meta) if app.is_open(&meta) => {
             app.preview = false;
-            app.show_match(&query, &ctx);
+            app.show_match(&query, ctx);
         }
-        Some(RowAction::Edit(meta)) => app.request(Action::Open { meta, edit: true, query }, &ctx),
-        Some(RowAction::Duplicate(meta)) => app.request(Action::Duplicate(meta), &ctx),
-        Some(RowAction::Retime(meta)) => app.request(Action::Retime(meta), &ctx),
-        Some(RowAction::MoveTo(meta, i)) => app.request(Action::MoveTo(vec![meta], i), &ctx),
-        Some(RowAction::Delete(meta)) => app.pending_delete = vec![meta],
-        Some(RowAction::Bookmark(meta)) => app.toggle_bookmark(&meta),
-        Some(RowAction::Export(meta)) => app.open_export(vec![meta.path]),
-        Some(RowAction::ExportHtml(meta)) => app.open_export_html(meta.path),
-        None => {}
+        RowAction::Edit(meta) => app.request(Action::Open { meta, edit: true, query }, ctx),
+        RowAction::Duplicate(meta) => app.request(Action::Duplicate(meta), ctx),
+        RowAction::Retime(meta) => app.request(Action::Retime(meta), ctx),
+        RowAction::MoveTo(meta, i) => app.request(Action::MoveTo(vec![meta], i), ctx),
+        RowAction::Delete(meta) => app.pending_delete = vec![meta],
+        RowAction::Bookmark(meta) => app.toggle_bookmark(&meta),
+        RowAction::Export(meta) => app.open_export(vec![meta.path]),
+        RowAction::ExportHtml(meta) => app.open_export_html(meta.path),
+        RowAction::ShowInNotes(meta) => show_in_notes(app, meta, ctx),
+    }
+}
+
+/// Switches to the Notes view with the note in sight: the filters that hide it are cleared, its day opens,
+/// the list scrolls to it, and it opens in a tab if it is not the active one.
+pub(super) fn show_in_notes(app: &mut SyspadApp, meta: NoteMeta, ctx: &egui::Context) {
+    show_view(app, Tab::Notes);
+    let s = &mut app.sidebar;
+    if !s.period.contains(meta.timestamp) {
+        s.period = Period::All;
+    }
+    if s.project.as_deref().is_some_and(|p| p != meta.project) {
+        s.project = None;
+    }
+    let found = |hits: Vec<crate::search::Hit>| hits.iter().any(|h| h.meta.path == meta.path);
+    if !s.query.trim().is_empty() && !found(app.index.search_with(&s.query, None, Period::All, None)) {
+        s.query.clear();
+    }
+    let property = s.meta_key.as_deref().zip(s.meta_value.as_deref());
+    if property.is_some() && !found(app.index.search_with("", None, Period::All, property)) {
+        s.meta_key = None;
+        s.meta_value = None;
+    }
+    s.days.reveal(meta.timestamp.date());
+    s.scroll_to = Some(meta.path.clone());
+    if !app.is_open(&meta) {
+        app.request(Action::Open { meta, edit: false, query: String::new() }, ctx);
     }
 }
 
@@ -436,14 +474,14 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     let hidden = found.len() - rows.len();
     note_count(ui, rows.len());
     if hidden == 0 {
-        return note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open, Some((&mut s.days, &s.query)));
+        return note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open, Some((&mut s.days, &s.query)), &mut s.scroll_to);
     }
     // The list scrolls in what is left above the older row, so the row stays in sight.
     let spacing = ui.spacing();
     let reserve = spacing.interact_size.y + 3.0 * spacing.item_spacing.y + 1.0;
     let size = egui::vec2(ui.available_width(), (ui.available_height() - reserve).max(0.0));
     let days = Some((&mut s.days, s.query.as_str()));
-    let action = ui.allocate_ui(size, |ui| note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open, days)).inner;
+    let action = ui.allocate_ui(size, |ui| note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open, days, &mut s.scroll_to)).inner;
     if older_row(ui, hidden) {
         s.period = Period::All;
     }
@@ -506,7 +544,7 @@ fn bookmarks(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     note_count(ui, list.len());
     let rows: Vec<_> = list.iter().map(|n| (*n, n.title.as_str())).collect();
     let open = app.open_notes();
-    note_list(ui, &rows, &app.bookmarks, &mut app.sidebar.selection, &open, None)
+    note_list(ui, &rows, &app.bookmarks, &mut app.sidebar.selection, &open, None, &mut None)
 }
 
 fn period_kind(p: Period) -> &'static str {
@@ -795,13 +833,24 @@ pub(super) fn icon(ui: &mut egui::Ui, glyph: &str) -> egui::Response {
 }
 
 /// Everything that can be done with one note.
-fn note_menu(ui: &mut egui::Ui, note: &NoteMeta, marked: bool, targets: &[(usize, String)], clicked: &mut Option<RowAction>) {
+/// Actions of a note. Outside the Notes view the menu also has Show in Notes.
+pub(super) fn note_menu(
+    ui: &mut egui::Ui,
+    note: &NoteMeta,
+    marked: bool,
+    targets: &[(usize, String)],
+    in_notes: bool,
+    clicked: &mut Option<RowAction>,
+) {
     let mut item = |label: &str, action: fn(NoteMeta) -> RowAction| {
         if ui.button(label).clicked() {
             *clicked = Some(action(note.clone()));
             ui.close();
         }
     };
+    if !in_notes {
+        item("Show in Notes", RowAction::ShowInNotes);
+    }
     item("Open", RowAction::Open);
     item("Edit", RowAction::Edit);
     item("Duplicate", RowAction::Duplicate);
@@ -848,6 +897,7 @@ fn note_list(
     selection: &mut Selection,
     open: &OpenNotes,
     mut days: Option<(&mut Days, &str)>,
+    scroll_to: &mut Option<PathBuf>,
 ) -> Option<RowAction> {
     if list.is_empty() {
         selection.paths.clear();
@@ -874,8 +924,16 @@ fn note_list(
     let mut clicked = None;
     let mut toggled = None;
     let row_height = ui.spacing().interact_size.y.max(ui.text_style_height(&egui::TextStyle::Body));
+    let mut area = egui::ScrollArea::vertical().id_salt("note-list");
+    // Show in Notes: the row of the note comes into view, a third down the list.
+    if let Some(path) = scroll_to.take()
+        && let Some(at) = rows.iter().position(|r| matches!(r, Row::Note(i) if list[*i].0.path == path))
+    {
+        let step = row_height + ui.spacing().item_spacing.y;
+        area = area.vertical_scroll_offset((at as f32 * step - ui.available_height() / 3.0).max(0.0));
+    }
     // Only the rows in view are laid out, so long lists stay fast.
-    egui::ScrollArea::vertical().id_salt("note-list").show_rows(ui, row_height, rows.len(), |ui, range| {
+    area.show_rows(ui, row_height, rows.len(), |ui, range| {
         for row in &rows[range] {
             let (n, text) = match *row {
                 Row::Note(i) => list[i],
@@ -893,7 +951,7 @@ fn note_list(
                     ui.add_space(3.0 * DAY_INDENT);
                 }
                 let dots = egui::Button::new("•••").small().frame(false);
-                egui::containers::menu::MenuButton::from_button(dots).ui(ui, |ui| note_menu(ui, n, marked, &open.targets, &mut clicked));
+                egui::containers::menu::MenuButton::from_button(dots).ui(ui, |ui| note_menu(ui, n, marked, &open.targets, grouped, &mut clicked));
                 let selected = selection.paths.contains(&n.path);
                 let label = row_text(ui, n, text, marked, selected, time_format);
                 // Painted behind the row afterwards, so the hover effect still shows on top.
@@ -911,7 +969,7 @@ fn note_list(
                     let shape = egui::epaint::RectShape::new(resp.rect, radius, fill, stroke, egui::StrokeKind::Inside);
                     ui.painter().set(behind, shape);
                 }
-                resp.context_menu(|ui| note_menu(ui, n, marked, &open.targets, &mut clicked));
+                resp.context_menu(|ui| note_menu(ui, n, marked, &open.targets, grouped, &mut clicked));
                 if resp.clicked() {
                     let modifiers = ui.input(|i| i.modifiers);
                     if modifiers.command || modifiers.shift {
