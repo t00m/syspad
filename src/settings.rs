@@ -2,6 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::i18n::Lang;
+
 pub const FILE_NAME: &str = ".syspad.conf";
 pub const DEFAULT_SIZE: f32 = 13.0;
 pub const MIN_SIZE: f32 = 8.0;
@@ -32,6 +34,23 @@ impl Theme {
     }
 }
 
+/// Language of the interface: the system's, or one chosen in Settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Language {
+    #[default]
+    System,
+    Fixed(Lang),
+}
+
+impl Language {
+    pub fn name(self) -> &'static str {
+        match self {
+            Language::System => "system",
+            Language::Fixed(lang) => lang.tag(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub font_size: f32,
@@ -48,6 +67,7 @@ pub struct Settings {
     pub git_sync_interval: u32,
     pub git_timeout: u32,
     pub theme: Theme,
+    pub language: Language,
 }
 
 impl Default for Settings {
@@ -62,12 +82,13 @@ impl Default for Settings {
             git_sync_interval: DEFAULT_SYNC_MINUTES,
             git_timeout: DEFAULT_GIT_TIMEOUT,
             theme: Theme::System,
+            language: Language::System,
         }
     }
 }
 
 /// Keys of the look of the window, kept for the whole computer. The others belong to the notes folder.
-pub const LOOK_KEYS: [&str; 6] = ["font_size", "font_family", "outline", "metadata", "line_numbers", "theme"];
+pub const LOOK_KEYS: [&str; 7] = ["font_size", "font_family", "outline", "metadata", "line_numbers", "theme", "language"];
 
 /// True if the text sets any part of the look.
 pub fn has_look(text: &str) -> bool {
@@ -108,6 +129,8 @@ impl Settings {
                         _ => Theme::System,
                     }
                 }
+                // An unknown tag follows the system, like a bad theme.
+                "language" => s.language = Lang::from_tag(value).map_or(Language::System, Language::Fixed),
                 _ => {}
             }
         }
@@ -135,12 +158,13 @@ impl Settings {
     pub fn look_text(&self) -> String {
         let family = self.font_family.as_deref().unwrap_or("");
         format!(
-            "font_size = {}\nfont_family = {family}\noutline = {}\nmetadata = {}\nline_numbers = {}\ntheme = {}\n",
+            "font_size = {}\nfont_family = {family}\noutline = {}\nmetadata = {}\nline_numbers = {}\ntheme = {}\nlanguage = {}\n",
             self.font_size,
             self.outline,
             self.metadata,
             self.line_numbers,
-            self.theme.name()
+            self.theme.name(),
+            self.language.name()
         )
     }
 
@@ -158,6 +182,7 @@ impl Settings {
             metadata: other.metadata,
             line_numbers: other.line_numbers,
             theme: other.theme,
+            language: other.language,
             ..self.clone()
         }
     }
@@ -334,5 +359,43 @@ mod tests {
         s.font_size = MIN_SIZE;
         s.step_size(-1.0);
         assert_eq!(s.font_size, MIN_SIZE);
+    }
+
+    #[test]
+    fn language_round_trips() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = path(tmp.path());
+        let s = Settings { language: Language::Fixed(Lang::Es), ..Settings::default() };
+        s.save(&file).unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains("language = es\n"));
+        assert_eq!(Settings::load(&file).language, Language::Fixed(Lang::Es));
+        for lang in Lang::ALL {
+            let s = Settings { language: Language::Fixed(lang), ..Settings::default() };
+            assert_eq!(Settings::parse(&s.look_text()).language, Language::Fixed(lang), "{}", lang.tag());
+        }
+        assert!(Settings::default().look_text().contains("language = system\n"));
+    }
+
+    #[test]
+    fn language_is_a_look_key() {
+        let s = Settings { language: Language::Fixed(Lang::PtBr), ..Settings::default() };
+        assert!(LOOK_KEYS.contains(&"language"));
+        assert!(s.look_text().contains("language = pt-BR\n"));
+        assert!(!s.folder_text().contains("language"));
+        assert!(has_look("language = es\n"));
+        assert_eq!(Settings::default().with_look_of(&s).language, Language::Fixed(Lang::PtBr));
+    }
+
+    #[test]
+    fn unknown_language_means_system() {
+        for value in ["xx", "ES", "pt", "pt-br", " "] {
+            assert_eq!(Settings::parse(&format!("language = {value}\n")).language, Language::System, "{value}");
+        }
+    }
+
+    #[test]
+    fn missing_language_means_system() {
+        assert_eq!(Settings::parse("theme = dark\n").language, Language::System);
+        assert_eq!(Settings::default().language, Language::System);
     }
 }

@@ -3,6 +3,7 @@ pub mod store;
 pub mod query;
 pub mod session;
 pub mod settings;
+pub mod i18n;
 pub mod fonts;
 pub mod bookmarks;
 pub mod picker;
