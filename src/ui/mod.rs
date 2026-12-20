@@ -80,6 +80,14 @@ pub struct SyspadApp {
     fonts_pass: u64,
     /// Loaded on first use, with the family names.
     system_fonts: Option<(SystemFonts, Vec<String>)>,
+    /// Texts of the interface in the language in use.
+    texts: crate::i18n::Texts,
+    /// The language the system reported at start.
+    system_locale: Option<String>,
+    /// Loads the texts of a language; tests swap it for one that fails.
+    load_texts: fn(crate::i18n::Lang) -> Result<crate::i18n::Texts, String>,
+    /// The language that failed to load, so it isn't tried on every frame.
+    texts_failed: Option<crate::i18n::Lang>,
     /// Open preview context menu: where, and the selection when it opened.
     preview_menu: Option<(egui::Pos2, String)>,
     /// Editor selection saved during a right click.
@@ -214,6 +222,10 @@ impl SyspadApp {
             style_ready: false,
             fonts_pass: 0,
             system_fonts: None,
+            texts: crate::i18n::Texts::english(),
+            system_locale: crate::i18n::system_locale(),
+            load_texts: crate::i18n::Texts::new,
+            texts_failed: None,
             preview_menu: None,
             kept_cursor: None,
             press_selection: None,
@@ -521,6 +533,24 @@ impl SyspadApp {
     /// The bold face of a system font family, if it has one.
     fn bold_of(&self, family: Option<&str>) -> Option<(Vec<u8>, u32)> {
         self.system_fonts.as_ref().and_then(|(fonts, _)| fonts.bold_data(family?))
+    }
+
+    /// Loads the texts again when the language to show has changed.
+    fn refresh_texts(&mut self) {
+        let want = crate::i18n::resolve(self.settings.language, self.system_locale.as_deref());
+        if want == self.texts.lang() || self.texts_failed == Some(want) {
+            return;
+        }
+        match (self.load_texts)(want) {
+            Ok(texts) => {
+                self.texts = texts;
+                self.texts_failed = None;
+            }
+            Err(e) => {
+                self.texts_failed = Some(want);
+                self.status = Some(format!("Can't load the {} texts: {e}", want.native()));
+            }
+        }
     }
 
     /// Uses and saves the theme of the window.
@@ -1009,6 +1039,7 @@ impl eframe::App for SyspadApp {
         let ctx = ui.ctx().clone();
         // Ignored after the first frame: egui adds a plugin type only once.
         ctx.add_plugin(preview::MarkdownCopy);
+        self.refresh_texts();
         self.setup_style(&ctx);
         self.handle_close(&ctx);
         let asking = self.session.pending.is_some() || self.conflict || !self.pending_delete.is_empty();

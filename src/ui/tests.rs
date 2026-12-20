@@ -4032,6 +4032,114 @@ fn settings_lead_to_the_sync_window() {
     assert!(h.state().sync.window.open);
 }
 
+// Interface language.
+
+fn pick_language(h: &mut Harness<'_, SyspadApp>, combo: &str, name: &str) {
+    h.get_by_role_and_label(Role::ComboBox, combo).click();
+    h.run();
+    h.get_by_label(name).click();
+    h.run();
+}
+
+fn set_language(h: &mut Harness<'_, SyspadApp>, lang: crate::i18n::Lang) {
+    h.state_mut().settings.language = crate::settings::Language::Fixed(lang);
+    h.run();
+}
+
+#[test]
+fn language_dropdown_lists_languages() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    open_settings(&mut h);
+    h.get_by_role_and_label(Role::ComboBox, "Language").click();
+    h.run();
+    let names = ["System default", "English", "Español", "Deutsch (beta)", "Français (beta)", "Português (Brasil) (beta)", "Italiano (beta)"];
+    let tops: Vec<f32> = names.iter().map(|n| h.get_all_by_label(n).last().unwrap().rect().top()).collect();
+    assert!(tops.windows(2).all(|w| w[0] < w[1]), "{tops:?}");
+}
+
+#[test]
+fn language_names_stay_in_their_own_language() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    open_settings(&mut h);
+    h.get_by_role_and_label(Role::ComboBox, "Idioma (Language)").click();
+    h.run();
+    for name in ["English", "Deutsch (beta)", "Italiano (beta)"] {
+        h.get_by_label(name);
+    }
+}
+
+#[test]
+fn picking_spanish_switches_at_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    open_settings(&mut h);
+    h.get_by_label("Settings");
+    pick_language(&mut h, "Language", "Español");
+    h.get_by_label("Ajustes");
+    assert_eq!(h.state().texts.lang(), crate::i18n::Lang::Es);
+    assert!(conf(tmp.path()).contains("language = es\n"));
+}
+
+#[test]
+fn picking_english_switches_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    open_settings(&mut h);
+    h.get_by_label("Ajustes");
+    pick_language(&mut h, "Idioma (Language)", "English");
+    h.get_by_label("Settings");
+    assert!(conf(tmp.path()).contains("language = en\n"));
+}
+
+#[test]
+fn tests_run_in_english() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    assert_eq!(h.state().settings.language, crate::settings::Language::System);
+    assert_eq!(h.state().texts.lang(), crate::i18n::Lang::En);
+    open_settings(&mut h);
+    h.get_by_label("Settings");
+}
+
+#[test]
+fn language_label_keeps_the_english_word() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    open_settings(&mut h);
+    h.get_by_label("Language");
+    assert!(h.query_by_label("Language (Language)").is_none());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    h.get_by_label("Idioma (Language)");
+}
+
+#[test]
+fn restore_defaults_resets_the_language() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(crate::settings::path(tmp.path()), "language = es\n").unwrap();
+    let mut h = harness(tmp.path());
+    assert_eq!(h.state().texts.lang(), crate::i18n::Lang::Es);
+    open_settings(&mut h);
+    h.get_by_label("Restore defaults").click();
+    h.run();
+    assert_eq!(h.state().settings.language, crate::settings::Language::System);
+    assert_eq!(h.state().texts.lang(), crate::i18n::Lang::En);
+    assert!(conf(tmp.path()).contains("language = system\n"));
+}
+
+#[test]
+fn failed_language_load_shows_in_status() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().load_texts = |_| Err("es/syspad.ftl is missing".into());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    assert_eq!(h.state().texts.lang(), crate::i18n::Lang::En);
+    assert_eq!(h.state().status.as_deref(), Some("Can't load the Español texts: es/syspad.ftl is missing"));
+}
+
 #[test]
 fn shorter_interval_brings_the_next_sync_closer() {
     let r = repo();
