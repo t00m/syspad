@@ -158,20 +158,20 @@ impl SearchIndex {
 
     /// Notes that contain every term and pass the filters, newest first.
     pub fn search(&self, query: &str, project: Option<&str>, period: Period) -> Vec<Hit<'_>> {
-        self.search_with(query, project, period, None)
+        self.search_with(query, project, period, &[])
     }
 
-    /// Like `search`, and only notes whose metadata gives this value to this property, ignoring case.
-    pub fn search_with(&self, query: &str, project: Option<&str>, period: Period, property: Option<(&str, &str)>) -> Vec<Hit<'_>> {
+    /// Like `search`, and only notes whose metadata gives each value to its property, ignoring case.
+    pub fn search_with(&self, query: &str, project: Option<&str>, period: Period, filters: &[MetaFilter]) -> Vec<Hit<'_>> {
         let terms = parse_query(query);
-        let has = |e: &Entry, (key, value): (&str, &str)| {
+        let has = |e: &Entry, (key, value): &MetaFilter| {
             e.props.iter().any(|(k, vs)| k == key && vs.iter().any(|v| v.to_lowercase() == value.to_lowercase()))
         };
         let mut hits: Vec<_> = self
             .entries
             .iter()
             .filter(|e| project.is_none_or(|p| e.meta.project == p))
-            .filter(|e| property.is_none_or(|p| has(e, p)))
+            .filter(|e| filters.iter().all(|f| has(e, f)))
             .filter(|e| period.contains(e.meta.timestamp))
             .filter(|e| terms.iter().all(|t| e.folded.contains(t.as_str())))
             .map(|e| Hit { meta: &e.meta, line: matching_line(e, &terms) })
@@ -181,7 +181,10 @@ impl SearchIndex {
     }
 }
 
-type CacheKey = (String, Option<String>, Period, Option<(String, String)>, u64);
+/// A metadata filter: a property and one of its values.
+pub type MetaFilter = (String, String);
+
+type CacheKey = (String, Option<String>, Period, Vec<MetaFilter>, u64);
 
 /// Keeps the last search result, so it is not recomputed on every frame.
 #[derive(Default)]
@@ -200,12 +203,11 @@ impl SearchCache {
         query: &str,
         project: Option<&str>,
         period: Period,
-        property: Option<(&str, &str)>,
+        filters: &[MetaFilter],
     ) -> &[(NoteMeta, String)] {
-        let owned = property.map(|(k, v)| (k.to_string(), v.to_string()));
-        let key = (query.to_string(), project.map(str::to_string), period, owned, generation);
+        let key = (query.to_string(), project.map(str::to_string), period, filters.to_vec(), generation);
         if self.key.as_ref() != Some(&key) {
-            self.rows = index.search_with(query, project, period, property).into_iter().map(|h| (h.meta.clone(), h.line)).collect();
+            self.rows = index.search_with(query, project, period, filters).into_iter().map(|h| (h.meta.clone(), h.line)).collect();
             self.key = Some(key);
             self.computed += 1;
         }
@@ -346,11 +348,17 @@ mod tests {
             (note(2, 9, "infra", "b.md"), "---\nProduct: rhel\n---\n# B".into()),
             (note(3, 9, "infra", "c.md"), "# C mentions RHEL in the text".into()),
         ]);
-        let names = |p| idx.search_with("", None, Period::All, p).iter().map(|h| h.meta.path.display().to_string()).collect::<Vec<_>>();
-        assert_eq!(names(Some(("Product", "RHEL"))), vec!["b.md", "a.md"]);
-        assert_eq!(names(Some(("Product", "SAP"))), vec!["a.md"]);
-        assert_eq!(names(Some(("Tag", "RHEL"))), Vec::<String>::new());
-        assert_eq!(names(None).len(), 3);
+        let names = |f: &[(&str, &str)]| {
+            let f: Vec<MetaFilter> = f.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            idx.search_with("", None, Period::All, &f).iter().map(|h| h.meta.path.display().to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(names(&[("Product", "RHEL")]), vec!["b.md", "a.md"]);
+        assert_eq!(names(&[("Product", "SAP")]), vec!["a.md"]);
+        assert_eq!(names(&[("Tag", "RHEL")]), Vec::<String>::new());
+        assert_eq!(names(&[]).len(), 3);
+        // Filters add up: a note must match all of them.
+        assert_eq!(names(&[("Product", "RHEL"), ("Tag", "kernel")]), vec!["a.md"]);
+        assert_eq!(names(&[("Product", "RHEL"), ("Product", "SAP")]), vec!["a.md"]);
         let d = idx.dictionary();
         assert_eq!((d.notes, d.properties["Product"].values["RHEL"], d.properties["Product"].values["rhel"]), (2, 1, 1));
     }
@@ -502,11 +510,11 @@ mod tests {
     fn cache_recomputes_only_when_key_changes() {
         let idx = index();
         let mut cache = SearchCache::default();
-        cache.rows(&idx, 1, "disk", None, Period::All, None);
-        cache.rows(&idx, 1, "disk", None, Period::All, None);
+        cache.rows(&idx, 1, "disk", None, Period::All, &[]);
+        cache.rows(&idx, 1, "disk", None, Period::All, &[]);
         assert_eq!(cache.computed, 1);
-        assert_eq!(cache.rows(&idx, 1, "disk", Some("ops"), Period::All, None).len(), 1);
-        cache.rows(&idx, 2, "disk", Some("ops"), Period::All, None);
+        assert_eq!(cache.rows(&idx, 1, "disk", Some("ops"), Period::All, &[]).len(), 1);
+        cache.rows(&idx, 2, "disk", Some("ops"), Period::All, &[]);
         assert_eq!(cache.computed, 3);
     }
 

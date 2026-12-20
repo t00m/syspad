@@ -4837,7 +4837,57 @@ fn notes_are_filtered_by_metadata() {
     h.get_by_label("RHEL (1)").click();
     h.run();
     h.get_by_label("1 note");
-    assert_eq!(h.state().sidebar.meta_value.as_deref(), Some("RHEL"));
+    assert_eq!(h.state().sidebar.meta_filters, [("Product".to_string(), "RHEL".to_string())]);
+    // The dropdowns are free again for the next filter, and the chip removes this one.
+    assert!(h.state().sidebar.meta_key.is_none());
+    h.get_by_label(&format!("Product: RHEL {}", egui_phosphor::regular::X)).click();
+    h.run();
+    h.get_by_label("2 notes");
+    assert!(h.state().sidebar.meta_filters.is_empty());
+}
+
+const FILTER_NOTE: &str = "---\nProduct: RHEL, SAP\nStatus: Draft\nSummary: Free text.\n---\n\n# Disk full\n\nClean the logs.\n";
+
+#[test]
+fn metadata_values_in_the_preview_filter_the_notes() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20250101_090000-web.md"), "---\nProduct: RHEL\nStatus: Released\n---\n\n# Old\n").unwrap();
+    fs::write(tmp.path().join("20250102_090000-web.md"), "---\nProduct: rhel\nStatus: Draft\n---\n\n# Other\n").unwrap();
+    let mut h = preview_harness(tmp.path(), FILTER_NOTE, true);
+    h.state_mut().sidebar.tab = super::sidebar::Tab::Bookmarks;
+    h.run();
+    // Each value of a list is a link of its own; free text is not.
+    assert!(h.query_by_role_and_label(Role::Link, "Free text.").is_none());
+    h.get_by_role_and_label(Role::Link, "SAP");
+    h.get_by_role_and_label(Role::Link, "RHEL").click();
+    h.run();
+    assert_eq!(h.state().sidebar.tab, super::sidebar::Tab::Notes);
+    // Recent does not hide the older notes a filter finds, and the value ignores case.
+    h.get_by_label("3 notes");
+    h.get_by_role_and_label(Role::Link, "Draft").click();
+    h.run();
+    h.get_by_label("2 notes");
+    // A second click on the same value adds nothing.
+    h.get_by_role_and_label(Role::Link, "Draft").click();
+    h.run();
+    let f = |k: &str, v: &str| (k.to_string(), v.to_string());
+    assert_eq!(h.state().sidebar.meta_filters, [f("Product", "RHEL"), f("Status", "Draft")]);
+    h.get_by_label("Clear filters").click();
+    h.run();
+    assert!(h.state().sidebar.meta_filters.is_empty());
+}
+
+#[test]
+fn show_in_notes_drops_only_the_filters_that_hide_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = preview_harness(tmp.path(), FILTER_NOTE, true);
+    let f = |k: &str, v: &str| (k.to_string(), v.to_string());
+    h.state_mut().sidebar.meta_filters = vec![f("Product", "SAP"), f("Status", "Released")];
+    let meta = h.state().notes[0].clone();
+    let ctx = h.ctx.clone();
+    super::sidebar::show_in_notes(h.state_mut(), meta, &ctx);
+    h.run();
+    assert_eq!(h.state().sidebar.meta_filters, [f("Product", "SAP")]);
 }
 
 // Status bar.

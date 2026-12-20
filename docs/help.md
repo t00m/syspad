@@ -160,7 +160,7 @@ A note can start with metadata: lines such as `Author: Tomás Vírseda` between 
 
 syspad keeps the values your notes use in `.syspad-metadata.json` in the notes folder, and updates it each time it reads or saves notes. It is made from the notes, so git sync leaves it out.
 
-In the preview, the metadata is not part of the note. With **Metadata** on, it shows at the right to read and copy. To change it, switch off the preview. When Find matches a metadata value, it shows there with its row marked.
+In the preview, the metadata is not part of the note. With **Metadata** on, it shows at the right to read and copy. To change it, switch off the preview. Each value is a link: a click adds it as a filter of the Notes view and shows that view. Click more values to add up filters, such as Product is RHEL and Status is Draft. A value in use as a filter is bold. Summary and Date are plain text. When Find matches a metadata value, it shows there with its row marked.
 
 ## Find in a note
 
@@ -189,12 +189,12 @@ Narrow the list down with:
 
 - **Search** finds notes that contain all the words, in the text, the project or the filename. Put a phrase in quotes to match it exactly. Case and accents don't matter. Ctrl+F jumps to the search field.
 - **Project** shows one project, with its number of notes.
-- **Metadata** shows the notes whose metadata gives a value to a property, such as Product is RHEL. It is there once a note has metadata.
-- **Period** shows the recent notes, all of them, or a year, month, week or day. A search looks in every note while the period is Recent. `<` and `>` step to the previous or next one; a calendar shows for month, week and day.
+- **Metadata** shows the notes whose metadata gives a value to a property, such as Product is RHEL. Pick the property, then the value, to add a filter. Filters add up: a note must match all of them. Each filter shows below as a chip; click it to remove it, or click **Clear filters**. It is there once a note has metadata.
+- **Period** shows the recent notes, all of them, or a year, month, week or day. A search or a metadata filter looks in every note while the period is Recent. `<` and `>` step to the previous or next one; a calendar shows for month, week and day.
 
 The ••• button or a right click on a note opens its actions: **Open**, **Edit**, **Duplicate**, **Change timestamp…**, **Bookmark**, **Export…**, **Export as HTML…**, **Move to trash** and, with more than one repository, **Move to repository**.
 
-The same menu opens with a right click on a tab, on a note in **Bookmarks** and on a record, a note or a box in **Tasks**. There it starts with **Show in Notes**: it goes to the Notes view, clears the filters that hide the note (period, project, search or metadata), opens its day and scrolls to it. The note opens in a tab, if it is not the active one.
+The same menu opens with a right click on a tab, on a note in **Bookmarks** and on a record, a note or a box in **Tasks**. There it starts with **Show in Notes**: it goes to the Notes view, clears the filters that hide the note (period, project, search or the metadata filters it doesn't match), opens its day and scrolls to it. The note opens in a tab, if it is not the active one.
 
 - **Export as HTML…** saves the note as one web page, with its images inside it. After the note come **Linked from**, with the notes that link to it, and **Metadata**, with its properties as a table; printed, the metadata starts on a new page. Your web browser shows it once it is saved; print it there and choose **Save as PDF** to get a PDF. As with **Export…**, the saved text is exported. The command palette runs it for the open note.
 

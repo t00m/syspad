@@ -5,6 +5,7 @@ use eframe::egui;
 
 use super::SyspadApp;
 use crate::metadata::{self as meta, Kind};
+use crate::search::MetaFilter;
 
 /// Width of the panel when it first opens.
 const WIDTH: f32 = 380.0;
@@ -37,16 +38,20 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let mut open = app.settings.metadata || hit.is_some();
     let panel = egui::Panel::right("metadata").resizable(true).default_size(WIDTH).min_size(220.0);
     let preview = app.preview;
+    let mut picked = None;
     panel.show_collapsible(ui, &mut open, |ui| {
         ui.heading(crate::tr!("meta-title"));
         egui::ScrollArea::vertical().id_salt("metadata").show(ui, |ui| {
             if preview {
-                read_only(ui, &app.session.text, hit.as_deref(), app.find.scroll);
+                picked = read_only(ui, &app.session.text, hit.as_deref(), app.find.scroll, &app.sidebar.meta_filters);
             } else {
                 body(app, ui);
             }
         });
     });
+    if let Some((key, value)) = picked {
+        filter_notes(app, &key, &value);
+    }
     // Dragging the edge can close or open it too.
     if hit.is_none() && open != app.settings.metadata {
         app.settings.metadata = open;
@@ -82,17 +87,28 @@ fn found_key(app: &SyspadApp) -> Option<String> {
 
 /// The preview's pane: the front matter as the preview reads it, to read and copy, not to edit.
 /// The row of `hit` gets the tint of a find match, and comes into view when `scroll` asks.
-fn read_only(ui: &mut egui::Ui, text: &str, hit: Option<&str>, scroll: bool) {
+fn read_only(ui: &mut egui::Ui, text: &str, hit: Option<&str>, scroll: bool, filters: &[MetaFilter]) -> Option<MetaFilter> {
     let Some((pairs, _)) = crate::markdown::front_matter(text) else {
         ui.label(crate::tr!("meta-none"));
         ui.weak(crate::tr!("meta-preview-off"));
-        return;
+        return None;
     };
+    let props = meta::properties(text);
     let weak = ui.visuals().weak_text_color();
+    let mut picked = None;
     egui::Grid::new("metadata-read-only").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
         for (key, value) in &pairs {
             let k = ui.label(egui::RichText::new(key).color(weak));
-            let v = ui.add(egui::Label::new(value).wrap());
+            let values = props.iter().find(|(p, _)| p == key).map(|(_, vs)| vs.as_slice()).unwrap_or_default();
+            let v = if super::sidebar::unfiltered(key) || values.is_empty() {
+                ui.add(egui::Label::new(value).wrap())
+            } else {
+                let (r, clicked) = value_links(ui, key, values, filters, k.rect.height());
+                if picked.is_none() {
+                    picked = clicked;
+                }
+                r
+            };
             if hit == Some(key.as_str()) {
                 let row = k.rect.union(v.rect).expand(2.0);
                 ui.painter().rect_filled(row, 2.0, super::find::mark_color(ui, true));
@@ -103,6 +119,38 @@ fn read_only(ui: &mut egui::Ui, text: &str, hit: Option<&str>, scroll: bool) {
             ui.end_row();
         }
     });
+    picked
+}
+
+/// The values of a property as links. A click filters the notes by that value. A value in use is bold.
+/// `height` is the height of a line of text, the row height that lines them up with the property name.
+fn value_links(ui: &mut egui::Ui, key: &str, values: &[String], filters: &[MetaFilter], height: f32) -> (egui::Response, Option<MetaFilter>) {
+    let mut picked = None;
+    let r = ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = height;
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.horizontal_wrapped(|ui| {
+            for (n, value) in values.iter().enumerate() {
+                if n > 0 {
+                    ui.label(", ");
+                }
+                let active = filters.iter().any(|(k, v)| k == key && v.to_lowercase() == value.to_lowercase());
+                let link = ui.visuals().hyperlink_color;
+                let text = if active { egui::RichText::new(value).strong().color(link) } else { egui::RichText::new(value) };
+                let hover = crate::tr!("meta-filter-hover", key = key.to_string(), value = value.clone());
+                if ui.link(text).on_hover_text(hover).clicked() {
+                    picked = Some((key.to_string(), value.clone()));
+                }
+            }
+        });
+    });
+    (r.response, picked)
+}
+
+/// Adds a filter on this value to the Notes view and shows that view.
+fn filter_notes(app: &mut SyspadApp, key: &str, value: &str) {
+    super::sidebar::show_view(app, super::sidebar::Tab::Notes);
+    app.sidebar.add_filter(key, value);
 }
 
 /// Changes the note text, and counts it as typing.
@@ -385,18 +433,14 @@ fn checks(app: &mut SyspadApp, ui: &mut egui::Ui) {
     }
 }
 
-/// Forgets a sidebar filter on a property or value that no note uses anymore.
+/// Forgets the sidebar filters on a property or value that no note uses anymore.
 pub(super) fn forget_missing(app: &mut SyspadApp) {
     let d = &app.dictionary;
     let s = &mut app.sidebar;
     if s.meta_key.as_ref().is_some_and(|k| !d.properties.contains_key(k)) {
         s.meta_key = None;
-        s.meta_value = None;
     }
-    let known = |k: &String, v: &String| d.properties.get(k).is_some_and(|p| p.values.contains_key(v));
-    if let (Some(k), Some(v)) = (&s.meta_key, &s.meta_value)
-        && !known(k, v)
-    {
-        s.meta_value = None;
-    }
+    // The filter ignores case, so a value counts as used in any case.
+    let known = |(k, v): &MetaFilter| d.properties.get(k).is_some_and(|p| p.values.keys().any(|u| u.to_lowercase() == v.to_lowercase()));
+    s.meta_filters.retain(known);
 }

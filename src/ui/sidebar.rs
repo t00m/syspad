@@ -9,7 +9,7 @@ use eframe::egui;
 use super::{attachments, files, templates, SyspadApp};
 use crate::bookmarks::Bookmarks;
 use crate::query::{month_grid, Period};
-use crate::search::SearchCache;
+use crate::search::{MetaFilter, SearchCache};
 use crate::session::Action;
 use crate::store::NoteMeta;
 
@@ -30,9 +30,10 @@ pub(super) struct SidebarState {
     pub query: String,
     pub project: Option<String>,
     pub period: Period,
-    /// Filter on the metadata: a property, and one of its values.
+    /// Metadata filters: a note must give each value to its property.
+    pub meta_filters: Vec<MetaFilter>,
+    /// Property picked in the Metadata dropdown, waiting for its value.
     pub meta_key: Option<String>,
-    pub meta_value: Option<String>,
     pub focus_search: bool,
     pub cache: SearchCache,
     pub selection: Selection,
@@ -64,8 +65,8 @@ impl Default for SidebarState {
             query: String::new(),
             project: None,
             period: Period::recent(Local::now().date_naive()),
+            meta_filters: Vec::new(),
             meta_key: None,
-            meta_value: None,
             focus_search: false,
             cache: SearchCache::default(),
             selection: Selection::default(),
@@ -75,6 +76,16 @@ impl Default for SidebarState {
             attach_focus: false,
             image_query: String::new(),
             image_focus: false,
+        }
+    }
+}
+
+impl SidebarState {
+    /// Adds a metadata filter, unless the same one is set already. Values ignore case, as the filter does.
+    pub fn add_filter(&mut self, key: &str, value: &str) {
+        let same = |(k, v): &MetaFilter| k == key && v.to_lowercase() == value.to_lowercase();
+        if !self.meta_filters.iter().any(same) {
+            self.meta_filters.push((key.to_string(), value.to_string()));
         }
     }
 }
@@ -330,14 +341,12 @@ pub(super) fn show_in_notes(app: &mut SyspadApp, meta: NoteMeta, ctx: &egui::Con
         s.project = None;
     }
     let found = |hits: Vec<crate::search::Hit>| hits.iter().any(|h| h.meta.path == meta.path);
-    if !s.query.trim().is_empty() && !found(app.index.search_with(&s.query, None, Period::All, None)) {
+    if !s.query.trim().is_empty() && !found(app.index.search_with(&s.query, None, Period::All, &[])) {
         s.query.clear();
     }
-    let property = s.meta_key.as_deref().zip(s.meta_value.as_deref());
-    if property.is_some() && !found(app.index.search_with("", None, Period::All, property)) {
-        s.meta_key = None;
-        s.meta_value = None;
-    }
+    // Only the metadata filters the note doesn't match go.
+    let index = &app.index;
+    s.meta_filters.retain(|f| found(index.search_with("", None, Period::All, std::slice::from_ref(f))));
     s.days.reveal(meta.timestamp.date());
     s.scroll_to = Some(meta.path.clone());
     if !app.is_open(&meta) {
@@ -469,12 +478,11 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
         metadata_filter(ui, &app.dictionary, s);
     }
     ui.separator();
-    let property = s.meta_key.as_deref().zip(s.meta_value.as_deref());
-    // Recent never limits a search. Without one, the notes it hides are counted, from the same search.
+    // Recent never limits a search or a metadata filter. Without them, the notes it hides are counted, from the same search.
     let recent = matches!(s.period, Period::Recent(_));
     let asked = if recent { Period::All } else { s.period };
-    let found = s.cache.rows(&app.index, app.index_gen, &s.query, s.project.as_deref(), asked, property);
-    let limit = recent && s.query.trim().is_empty();
+    let found = s.cache.rows(&app.index, app.index_gen, &s.query, s.project.as_deref(), asked, &s.meta_filters);
+    let limit = recent && s.query.trim().is_empty() && s.meta_filters.is_empty();
     let rows: Vec<_> =
         found.iter().filter(|(m, _)| !limit || s.period.contains(m.timestamp)).map(|(m, line)| (m, line.as_str())).collect();
     let hidden = found.len() - rows.len();
@@ -504,43 +512,81 @@ fn older_row(ui: &mut egui::Ui, hidden: usize) -> bool {
     .inner
 }
 
-/// Notes whose metadata gives a value to a property: the property, then one of its values.
+/// Notes whose metadata gives a value to a property. Picking a property, then a value, adds a filter.
+/// The filters add up, and each one shows below with a button that removes it.
 fn metadata_filter(ui: &mut egui::Ui, d: &crate::dictionary::Dictionary, s: &mut SidebarState) {
+    let mut picked = None;
     ui.horizontal_wrapped(|ui| {
         let label = ui.label(crate::tr!("sidebar-metadata")).on_hover_text(crate::tr!("sidebar-metadata-hover"));
-        let before = s.meta_key.clone();
         egui::ComboBox::from_id_salt("metadata-key-filter")
             .width(PROJECT_WIDTH)
-            .selected_text(s.meta_key.clone().unwrap_or_else(|| crate::tr!("sidebar-all")))
+            .selected_text(s.meta_key.clone().unwrap_or_else(|| crate::tr!("sidebar-choose")))
             .truncate()
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut s.meta_key, None, crate::tr!("sidebar-all"));
                 // Free text and dates make poor filters; the Period filter has the dates.
-                for (key, p) in d.properties.iter().filter(|(k, _)| !matches!(k.as_str(), "Summary" | "Date")) {
+                for (key, p) in d.properties.iter().filter(|(k, _)| !unfiltered(k)) {
                     ui.selectable_value(&mut s.meta_key, Some(key.clone()), format!("{key} ({})", p.notes));
                 }
             })
             .response
             .labelled_by(label.id);
-        if s.meta_key != before {
-            s.meta_value = None;
-        }
-        let Some(p) = s.meta_key.as_ref().and_then(|k| d.properties.get(k)) else { return };
+        let Some(key) = s.meta_key.clone() else { return };
+        let Some(p) = d.properties.get(&key) else { return };
         let mut values: Vec<(&String, &usize)> = p.values.iter().collect();
         values.sort_by(|a, b| b.1.cmp(a.1).then(a.0.to_lowercase().cmp(&b.0.to_lowercase())));
         let is = ui.label(crate::tr!("sidebar-is"));
         egui::ComboBox::from_id_salt("metadata-value-filter")
             .width(PROJECT_WIDTH)
-            .selected_text(s.meta_value.clone().unwrap_or_else(|| crate::tr!("sidebar-choose")))
+            .selected_text(crate::tr!("sidebar-choose"))
             .truncate()
             .show_ui(ui, |ui| {
                 for (v, n) in values {
-                    ui.selectable_value(&mut s.meta_value, Some(v.clone()), format!("{v} ({n})"));
+                    if ui.selectable_label(false, format!("{v} ({n})")).clicked() {
+                        picked = Some((key.clone(), v.clone()));
+                    }
                 }
             })
             .response
             .labelled_by(is.id);
     });
+    if let Some((k, v)) = picked {
+        s.add_filter(&k, &v);
+        s.meta_key = None;
+    }
+    filter_chips(ui, s);
+}
+
+/// The metadata filters in use, each with a button that removes it, and a link that removes them all.
+fn filter_chips(ui: &mut egui::Ui, s: &mut SidebarState) {
+    if s.meta_filters.is_empty() {
+        return;
+    }
+    let mut remove = None;
+    let mut clear = false;
+    ui.horizontal_wrapped(|ui| {
+        // An item that doesn't fit goes to the next row whole.
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+        for (n, (k, v)) in s.meta_filters.iter().enumerate() {
+            let text = format!("{k}: {v} {}", egui_phosphor::regular::X);
+            let chip = ui.add(egui::Button::new(text).small().corner_radius(8.0));
+            if chip.on_hover_text(crate::tr!("sidebar-filter-remove")).clicked() {
+                remove = Some(n);
+            }
+        }
+        if s.meta_filters.len() > 1 && ui.link(crate::tr!("sidebar-filter-clear")).clicked() {
+            clear = true;
+        }
+    });
+    if clear {
+        s.meta_filters.clear();
+    } else if let Some(n) = remove {
+        s.meta_filters.remove(n);
+    }
+}
+
+/// Properties the metadata filter leaves out: free text and dates.
+pub(super) fn unfiltered(key: &str) -> bool {
+    matches!(key, "Summary" | "Date")
 }
 
 /// Bookmarked notes, newest first.

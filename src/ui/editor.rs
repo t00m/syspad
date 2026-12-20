@@ -415,8 +415,10 @@ fn paint_line_numbers(ui: &egui::Ui, out: &egui::text_edit::TextEditOutput, righ
 /// Collapsible panel at the right with the headings of the note. A click goes to the heading.
 fn outline(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let mut open = app.settings.outline;
-    let panel = egui::Panel::right("outline").resizable(true).default_size(180.0).min_size(100.0);
+    let panel = egui::Panel::right("outline").resizable(true).default_size(240.0).min_size(140.0);
     panel.show_collapsible(ui, &mut open, |ui| {
+        // Fill the panel, or it shrinks to its shortest heading.
+        ui.set_min_width(ui.available_width());
         let headings = crate::markdown::outline(&app.session.text);
         egui::ScrollArea::vertical().id_salt("outline").show(ui, |ui| {
             if headings.is_empty() {
