@@ -58,7 +58,7 @@ To use a folder for one run only, start syspad with `--notes DIR`. This choice i
 Notes repositories: the dropdown at the top of the left panel, right of the ☰ menu, shows the notes folder in use and switches to another one. Ctrl+Shift+O opens it. Each row shows the name, the folder and, for a git folder, its branch. A folder that can't be found, such as an unplugged disk, is greyed with **not found**. Switching asks first what to do with the unsaved text of each tab.
 
 - Every folder you use is added to the list, named after its last part: at the first start, with **☰ > Notes folder…** or with **Add folder…** at the end of the dropdown.
-- **Manage repositories…** renames, orders and removes them. Removing one never deletes its files; the folder in use stays in the list.
+- **Manage repositories…** renames, orders and removes them. Removing one never deletes its files; the folder in use stays in the list. The folder button of a row opens that folder in your file manager.
 - In the command palette, **Repository: <name>** switches too.
 - **Move to repository** moves a note to another repository of the list. Pick it in the note's ••• menu, in the selection bar for several notes, or as **Move to repository: <name>** in the command palette for the open note. The note keeps its file name and leaves the folder in use; its tab closes. The attachments and images it links are copied to the same folders there, and stay here too, because other notes may link them. Its bookmark moves with it. If a note of that name, or another file of a linked name, is already there, nothing moves. Several notes move one by one and stop at the first problem. With git sync on, the move is committed here, and also there when that folder syncs too; a note that holds a secret is not committed there, and the status bar says `not committed there` with the reason.
 
@@ -266,16 +266,16 @@ One note is saved as a `.md` file, several notes as a zip file. Notes are export
 **Export as HTML…** saves one note as a web page, for someone who doesn't use syspad, or as a PDF:
 
 - The page is one `.html` file. Its images are inside it, so it can be mailed alone. Pictures over 10 MB, and pictures on the web, stay links.
-- It looks like the preview: headings, code blocks, tables, task boxes and KB4IT admonitions. Its metadata shows as a table at the top. It has no scripts.
+- It looks like the preview: headings, code blocks, tables, task boxes and KB4IT admonitions. After the note come a **Linked from** section, with the notes that link to it, and a **Metadata** section with its properties as a table. Printed, the metadata starts on a page of its own. It has no scripts.
 - Open it in a web browser and print it, choosing **Save as PDF**, to get a PDF. The page has print styles: no code block, table or picture is cut between two pages.
 - The command palette has **Export as HTML…** for the open note. Like **Export…**, it exports the saved text.
 
 ## Tasks
 
-**Tasks** (Ctrl+6, or **View: Tasks** in the command palette) gathers the open work of all notes of the folder. The box at its top filters both lists by title, project, kind, status, priority or box text.
+**Tasks** (Ctrl+6, or **View: Tasks** in the command palette) gathers the open work of all notes of the folder, as a tree. **Open records** and **Open boxes** start open; the nodes under them start closed: click one to expand it. The box at the top filters the tree by title, project, kind, status, priority or box text, and opens every node while it has text.
 
-- **Open records**: notes whose metadata makes them a record still open: `WorkType` is Change, Incident, Task or Meeting, and `Status` is New, Open, Draft or Planned. The highest `Priority` comes first, from Critical to Low, then notes without one; within a priority, the newest first. Each row shows the title, then the kind, status, priority, project and date.
-- **Open boxes**: every `- [ ]` box not ticked yet, under the title and project of its note, newest note first. Boxes inside code blocks don't count, as in the status bar.
+- **Open records**: notes whose metadata makes them a record still open: `WorkType` is Change, Incident, Task or Meeting, and `Status` is New, Open, Draft or Planned. They are grouped in one node per kind: Change, Incident, Task and Meeting. In each, the highest `Priority` comes first, from Critical to Low, then notes without one; within a priority, the newest first. Each row shows the title, then the kind, status, priority, project and date.
+- **Open boxes**: every `- [ ]` box not ticked yet, in one node per note, named by its title and project, newest note first. Boxes inside code blocks don't count, as in the status bar.
 
 Click a record to open its note. Click a box to open its note at that box. Tick the box in the preview and save: it leaves the list. The lists follow every save, and every change another program makes.
 
@@ -582,7 +582,7 @@ A note links to another one with the other note's file name, as KB4IT does: `[Ke
 
 - **Link to note…**, in the editor's right-click menu or the command palette, lists the other notes, the last changed first. Type a few letters of a title or a project and press Enter. The link goes in at the cursor, with the note's title as text. Text you selected on one line becomes the link text instead.
 - In the preview, a click on the link opens the note in a tab, or goes to its tab. Hover it to see the file name. A link to a note that is not there says `Note not found: <name>` in the status bar.
-- **Linked from**, at the end of the preview, lists every note that links to this one, newest first, as title and project. Click one to open it. A link in a code block is not a link.
+- **Linked from**, a section of its own at the end of the preview, under a `## Linked from` heading, lists every note that links to this one, newest first, as title and project. Click one to open it. A link in a code block is not a link.
 - A note gets another file name when you change its project and save, or use **Change timestamp…**. The links to it in other notes then follow: syspad changes the address of each link, never its text, and saves those notes. With git sync on, they go into one commit: `syspad: update links to <note>`. A note that is open with unsaved text is left as it is, and the status bar says `links in 1 note with unsaved text not updated`: fix that link by hand. Moving a note to another repository or to the trash leaves links to it as they are.
 
 ## Note's metadata

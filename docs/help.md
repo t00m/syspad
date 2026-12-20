@@ -139,7 +139,7 @@ A note links to another one with its file name: `[Kernel update](20261201_193400
 
 - **Link to note…**, in the editor menu or the command palette, lists the other notes. Type a few letters of a title or project and press Enter: the link goes in at the cursor, with the note's title as its text. Selected text becomes the link text instead.
 - In the preview, a click on the link opens the note. A link to a note that is gone says `Note not found` in the status bar.
-- **Linked from**, at the end of the preview, lists the notes that link to this one. Click one to open it.
+- **Linked from**, a section of its own at the end of the preview, lists the notes that link to this one. Click one to open it.
 - When a note gets another name, because its project or timestamp changed, the links to it in other notes follow. syspad saves those notes, and with git sync on commits them as `syspad: update links to <note>`. A note with unsaved text in a tab is left as it is, and the status bar says so.
 
 ## Note's metadata
@@ -193,7 +193,7 @@ Narrow the list down with:
 
 The ••• button or a right click on a note opens its actions: **Open**, **Edit**, **Duplicate**, **Change timestamp…**, **Bookmark**, **Export…**, **Export as HTML…**, **Move to trash** and, with more than one repository, **Move to repository**.
 
-- **Export as HTML…** saves the note as one web page, with its images inside it and its metadata as a table at the top. Open it in a web browser to read it, or print it there and choose **Save as PDF**. As with **Export…**, the saved text is exported. The command palette runs it for the open note.
+- **Export as HTML…** saves the note as one web page, with its images inside it. After the note come **Linked from**, with the notes that link to it, and **Metadata**, with its properties as a table; printed, the metadata starts on a new page. Open it in a web browser to read it, or print it there and choose **Save as PDF**. As with **Export…**, the saved text is exported. The command palette runs it for the open note.
 
 - **Change timestamp…** gives the note another date and time. Type it as `YYYY-MM-DD HH:MM:SS` and click **Change**: the file is renamed, its text, project and bookmark stay, and the note moves to its new day. If another note already has that name, syspad says the name already exists and changes nothing. Unsaved changes are asked about first. The command palette runs it for the open note.
 
@@ -206,10 +206,10 @@ The list follows the notes folder: a note another program adds, renames or remov
 
 ## Tasks
 
-**Tasks** (Ctrl+6) gathers the open work of all notes, with a box on top to filter it.
+**Tasks** (Ctrl+6) gathers the open work of all notes as a tree, with a box on top to filter it. Click a node to expand or collapse it; while the filter has text, every node is open.
 
-- **Open records**: notes whose metadata makes them a Change, Incident, Task or Meeting with a Status of New, Open, Draft or Planned. The highest Priority comes first, then the newest. Each row shows the kind, the status, the priority, the project and the date.
-- **Open boxes**: every `- [ ]` box not ticked yet, under the title of its note, newest note first. Boxes in code blocks don't count.
+- **Open records**: notes whose metadata makes them a Change, Incident, Task or Meeting with a Status of New, Open, Draft or Planned, in one node per kind. The highest Priority comes first, then the newest. Each row shows the kind, the status, the priority, the project and the date.
+- **Open boxes**: every `- [ ]` box not ticked yet, in one node per note, newest note first. Boxes in code blocks don't count.
 
 Click a row to open its note; a box opens the note at that box. Tick a box in the preview and save the note: it leaves the list.
 
@@ -289,7 +289,7 @@ A folder from syspad 1.5.0 or older, with `.template` and `.attachments`, moves 
 Notes repositories: the dropdown at the top of the left panel, right of the ☰ menu, shows the notes folder in use and switches to another one. Ctrl+Shift+O opens it. Each row shows the name, the folder and, for a git folder, its branch. A folder that can't be found, such as an unplugged disk, is greyed with **not found**. Switching asks first what to do with the unsaved text of each tab.
 
 - Every folder you use is added to the list, named after its last part: at the first start, with **☰ > Notes folder…** or with **Add folder…** at the end of the dropdown.
-- **Manage repositories…** renames, orders and removes them. Removing one never deletes its files; the folder in use stays in the list.
+- **Manage repositories…** renames, orders and removes them. Removing one never deletes its files; the folder in use stays in the list. The folder button of a row opens that folder in your file manager.
 - In the command palette, **Repository: <name>** switches too.
 - **Move to repository** moves a note to another repository of the list. Pick it in the note's ••• menu, in the selection bar for several notes, or as **Move to repository: <name>** in the command palette for the open note. The note keeps its file name and leaves the folder in use; its tab closes. The attachments and images it links are copied to the same folders there, and stay here too, because other notes may link them. Its bookmark moves with it. If a note of that name, or another file of a linked name, is already there, nothing moves. Several notes move one by one and stop at the first problem. With git sync on, the move is committed here, and also there when that folder syncs too; a note that holds a secret is not committed there, and the status bar says `not committed there` with the reason.
 
