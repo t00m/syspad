@@ -21,6 +21,9 @@ pub struct Layout {
     pub tabs: Vec<String>,
     /// The tab that was active.
     pub active: usize,
+    /// The regex toggles of the find bar and of the notes search.
+    pub find_regex: bool,
+    pub search_regex: bool,
 }
 
 pub fn path(notes_dir: &Path) -> PathBuf {
@@ -60,6 +63,8 @@ impl Layout {
                 "metadata" => l.metadata = width(value),
                 "tab" if plain(value) => l.tabs.push(value.to_string()),
                 "active" => l.active = value.parse().unwrap_or(0),
+                "find_regex" => l.find_regex = value == "on",
+                "search_regex" => l.search_regex = value == "on",
                 _ => {}
             }
         }
@@ -82,6 +87,11 @@ impl Layout {
         }
         if !self.tabs.is_empty() {
             out.push_str(&format!("active = {}\n", self.active));
+        }
+        for (key, on) in [("find_regex", self.find_regex), ("search_regex", self.search_regex)] {
+            if on {
+                out.push_str(&format!("{key} = on\n"));
+            }
         }
         out
     }
@@ -108,6 +118,8 @@ mod tests {
             metadata: None,
             tabs: vec!["20261201_090000-infra.md".into(), "20261202_100000-db.md".into()],
             active: 1,
+            find_regex: true,
+            search_regex: false,
         };
         let tmp = tempfile::tempdir().unwrap();
         l.save(tmp.path()).unwrap();

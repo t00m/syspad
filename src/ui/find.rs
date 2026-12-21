@@ -5,7 +5,7 @@ use std::ops::Range;
 use eframe::egui;
 
 use super::{editor, SyspadApp};
-use crate::search::{escape, find_exact, locate, unescape};
+use crate::search::{escape, find_exact, locate, locate_regex, pattern, regex_all, regex_replacement, unescape};
 
 const FIND_ID: &str = "find-in-note";
 
@@ -18,8 +18,12 @@ pub(super) struct Find {
     pub current: Option<Range<usize>>,
     /// Bring the current match into view.
     pub scroll: bool,
-    /// Query and text the matches belong to.
-    key: (String, String),
+    /// The query is a regular expression.
+    pub regex: bool,
+    /// Why the query is not a valid pattern, in regex mode.
+    pub error: Option<String>,
+    /// Query, mode and text the matches belong to.
+    key: (String, bool, String),
     matches: Vec<Range<usize>>,
     /// The replace row shows under the find row.
     pub replacing: bool,
@@ -40,15 +44,36 @@ impl Find {
         if !self.open {
             return &[];
         }
-        if self.key.0 != self.query || self.key.1 != text {
-            self.matches = find_exact(text, &unescape(&self.query));
-            self.key = (self.query.clone(), text.to_string());
+        if self.key.0 != self.query || self.key.1 != self.regex || self.key.2 != text {
+            self.error = None;
+            self.matches = if self.regex {
+                match pattern(&self.query) {
+                    Ok(re) => regex_all(text, &re),
+                    Err(e) => {
+                        self.error = Some(e.to_string());
+                        Vec::new()
+                    }
+                }
+            } else {
+                find_exact(text, &unescape(&self.query))
+            };
+            self.key = (self.query.clone(), self.regex, text.to_string());
             // Edits can move the match away.
             if self.current.as_ref().is_some_and(|c| !self.matches.contains(c)) {
                 self.current = None;
             }
         }
         &self.matches
+    }
+
+    /// Gives the text that takes the place of a match, by its bytes. In regex mode, `$1` and `${name}` are its groups.
+    fn replacer(&self) -> impl Fn(&str, Range<usize>) -> String + use<> {
+        let with = unescape(&self.with);
+        let re = self.regex.then(|| pattern(&self.query).ok()).flatten();
+        move |text, bytes| match &re {
+            Some(re) => regex_replacement(text, re, bytes, &with).unwrap_or_else(|| with.clone()),
+            None => with.clone(),
+        }
     }
 }
 
@@ -76,15 +101,21 @@ impl SyspadApp {
 
     /// Goes to the match a search result row shows. With no match in the text, the bar closes.
     pub(super) fn show_match(&mut self, query: &str, ctx: &egui::Context) {
-        let Some(range) = locate(&self.session.text, query) else {
+        let found = if self.sidebar.regex {
+            pattern(query).ok().and_then(|re| locate_regex(&self.session.text, &re))
+        } else {
+            locate(&self.session.text, query)
+        };
+        let Some(range) = found else {
             self.find.open = false;
             self.find.new_text();
             return;
         };
         self.find.open = true;
         self.find.focus = false;
-        // Escaped, so a line break or a backslash in the match finds it again.
-        self.find.query = escape(&self.session.text.chars().skip(range.start).take(range.len()).collect::<String>());
+        // Escaped, so a line break, a backslash or a regex sign in the match finds it again.
+        let found: String = self.session.text.chars().skip(range.start).take(range.len()).collect();
+        self.find.query = if self.find.regex { regex::escape(&found) } else { escape(&found) };
         self.go_to(range, ctx);
     }
 
@@ -121,7 +152,7 @@ impl SyspadApp {
         };
         let text = &self.session.text;
         let bytes = editor::byte_at(text, range.start)..editor::byte_at(text, range.end);
-        let with = unescape(&self.find.with);
+        let with = self.find.replacer()(text, bytes.clone());
         self.session.text.replace_range(bytes, &with);
         self.session.mark_typing(super::now());
         self.find.current = None;
@@ -144,12 +175,13 @@ impl SyspadApp {
             return;
         }
         let at = editor::cursor(self, ctx);
-        let with = unescape(&self.find.with);
-        // From the end, so the ranges before stay right.
-        for range in matches.iter().rev() {
-            let text = &self.session.text;
-            let bytes = editor::byte_at(text, range.start)..editor::byte_at(text, range.end);
-            self.session.text.replace_range(bytes, &with);
+        // Every new text is worked out on the note as it was, then put in from the end, so the ranges before stay right.
+        let text = &self.session.text;
+        let bytes: Vec<_> = matches.iter().map(|r| editor::byte_at(text, r.start)..editor::byte_at(text, r.end)).collect();
+        let replace = self.find.replacer();
+        let withs: Vec<_> = bytes.iter().map(|b| replace(text, b.clone())).collect();
+        for (b, with) in bytes.into_iter().zip(withs).rev() {
+            self.session.text.replace_range(b, &with);
         }
         self.session.mark_typing(super::now());
         self.find.new_text();
@@ -194,6 +226,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         let at = current.and_then(|c| matches.iter().position(|m| *m == c));
         let count = match (at, matches.len()) {
             (_, 0) if app.find.query.is_empty() => String::new(),
+            (_, 0) if app.find.error.is_some() => crate::tr!("find-invalid"),
             (_, 0) => crate::tr!("find-none"),
             (Some(i), n) => crate::tr!("find-position", at = i.saturating_add(1), n = n),
             (None, n) => crate::tr!("find-count", n = n),
@@ -204,7 +237,16 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         if ui.button(">").on_hover_text(crate::tr!("find-next")).clicked() {
             step = Some(true);
         }
-        ui.label(count);
+        let label = ui.label(count);
+        if let Some(error) = &app.find.error {
+            label.on_hover_text(error);
+        }
+        let tip = if app.find.regex { crate::tr!("find-regex-off") } else { crate::tr!("find-regex-on") };
+        if ui.selectable_label(app.find.regex, ".*").on_hover_text(tip).clicked() {
+            app.find.regex = !app.find.regex;
+            app.find.new_text();
+            step = Some(true);
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             close = ui.button(crate::tr!("close")).on_hover_text(crate::tr!("find-close-hover")).clicked();
             let tip = if app.find.replacing { crate::tr!("find-hide-replace") } else { crate::tr!("find-replace-hover") };

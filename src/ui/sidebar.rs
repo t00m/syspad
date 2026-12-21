@@ -29,6 +29,8 @@ pub(super) struct SidebarState {
     /// Ctrl+Shift+O asks for the repository dropdown to open on the next frame.
     pub open_repos: bool,
     pub query: String,
+    /// The search is a regular expression.
+    pub regex: bool,
     pub project: Option<String>,
     pub period: Period,
     /// Metadata filters: a note must give each value to its property.
@@ -69,6 +71,7 @@ impl Default for SidebarState {
             tab: Tab::Notes,
             open_repos: false,
             query: String::new(),
+            regex: false,
             project: None,
             period: Period::recent(Local::now().date_naive()),
             meta_filters: Vec::new(),
@@ -357,7 +360,12 @@ pub(super) fn show_in_notes(app: &mut SyspadApp, meta: NoteMeta, ctx: &egui::Con
         s.project = None;
     }
     let found = |hits: Vec<crate::search::Hit>| hits.iter().any(|h| h.meta.path == meta.path);
-    if !s.query.trim().is_empty() && !found(app.index.search_with(&s.query, None, Period::All, &[])) {
+    let hits = if s.regex {
+        crate::search::pattern(&s.query).map(|re| app.index.search_regex(&re, None, Period::All, &[])).unwrap_or_default()
+    } else {
+        app.index.search_with(&s.query, None, Period::All, &[])
+    };
+    if !s.query.trim().is_empty() && !found(hits) {
         s.query.clear();
     }
     // Only the metadata filters the note doesn't match go.
@@ -456,7 +464,18 @@ fn bookmark_label(marked: bool) -> String {
 fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     let open = app.open_notes();
     let s = &mut app.sidebar;
-    let resp = ui.add(egui::TextEdit::singleline(&mut s.query).hint_text(crate::tr!("sidebar-search")).desired_width(f32::INFINITY));
+    // Right to left: the regex toggle at the right end, then the box in the width left.
+    let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+    let resp = ui
+        .allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let tip = if s.regex { crate::tr!("find-regex-off") } else { crate::tr!("find-regex-on") };
+            if ui.selectable_label(s.regex, ".*").on_hover_text(tip).clicked() {
+                s.regex = !s.regex;
+            }
+            let edit = egui::TextEdit::singleline(&mut s.query).hint_text(crate::tr!("sidebar-search")).desired_width(ui.available_width());
+            ui.add(edit)
+        })
+        .inner;
     if std::mem::take(&mut s.focus_search) {
         resp.request_focus();
         // Select the old query so typing replaces it.
@@ -498,12 +517,18 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     // Recent never limits a search or a metadata filter. Without them, the notes it hides are counted, from the same search.
     let recent = matches!(s.period, Period::Recent(_));
     let asked = if recent { Period::All } else { s.period };
-    let found = s.cache.rows(&app.index, app.index_gen, &s.query, s.project.as_deref(), asked, &s.meta_filters);
+    let found = s.cache.rows(&app.index, app.index_gen, (&s.query, s.regex), s.project.as_deref(), asked, &s.meta_filters);
     let limit = recent && s.query.trim().is_empty() && s.meta_filters.is_empty();
     let rows: Vec<_> =
         found.iter().filter(|(m, _)| !limit || s.period.contains(m.timestamp)).map(|(m, line)| (m, line.as_str())).collect();
     let hidden = found.len() - rows.len();
-    note_count(ui, rows.len());
+    let invalid = s.regex.then(|| crate::search::pattern(&s.query).err()).flatten();
+    match invalid {
+        Some(e) => {
+            ui.label(egui::RichText::new(crate::tr!("find-invalid")).color(ui.visuals().warn_fg_color)).on_hover_text(e.to_string());
+        }
+        None => note_count(ui, rows.len()),
+    }
     if hidden == 0 {
         return note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open, Some((&mut s.days, &s.query)), &mut s.scroll_to);
     }

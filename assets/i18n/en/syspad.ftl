@@ -172,6 +172,9 @@ find-replaced = { $n ->
 }
 find-hint = Find in this note
 find-none = No matches
+find-invalid = Invalid pattern
+find-regex-on = Search with a regular expression
+find-regex-off = Search for plain text
 find-position = { $at } of { $n }
 find-count = { $n ->
     [one] 1 match

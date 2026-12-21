@@ -2048,6 +2048,83 @@ fn replace_tabs_and_line_breaks_with_escapes() {
     assert_eq!(h.state().session.text, "TITLE\na | b\n\n\nc\n");
 }
 
+/// Clicks the regex toggle of the find bar, at the right, or of the notes search, at the left.
+fn click_regex(h: &mut Harness<'_, SyspadApp>, in_find: bool) {
+    let left = |n: &egui_kittest::Node<'_>| n.rect().left();
+    let toggles = h.get_all_by_label(".*");
+    let toggle = if in_find { toggles.max_by(|a, b| left(a).total_cmp(&left(b))) } else { toggles.min_by(|a, b| left(a).total_cmp(&left(b))) };
+    toggle.unwrap().click();
+    h.run();
+}
+
+#[test]
+fn replace_with_a_regex_and_its_groups() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261203_090000-aaa.md"), "TITLE\nroot@db01\nAdmin@web02\nnobody\n").unwrap();
+    let mut h = harness(tmp.path());
+    edit_note(&mut h, "TITLE");
+    press(&mut h, Modifiers::COMMAND, Key::H);
+    type_text(&mut h, r"^(\w+)@(\w+)$");
+    h.get_by_label("No matches");
+    click_regex(&mut h, true);
+    assert!(h.state().find.regex);
+    h.get_by_label("1 of 2");
+    h.state_mut().find.with = "$2: $1".into();
+    h.run();
+    h.get_by_label("Replace all").click();
+    h.run();
+    assert_eq!(h.state().session.text, "TITLE\ndb01: root\nweb02: Admin\nnobody\n");
+}
+
+#[test]
+fn find_bar_says_when_a_pattern_is_not_valid() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261203_090000-aaa.md"), "TITLE\n(a)\n").unwrap();
+    let mut h = harness(tmp.path());
+    edit_note(&mut h, "TITLE");
+    press(&mut h, Modifiers::COMMAND, Key::G);
+    h.state_mut().find.regex = true;
+    type_text(&mut h, "(a");
+    h.get_by_label("Invalid pattern");
+    // Off again, the same text is plain and found.
+    click_regex(&mut h, true);
+    h.get_by_label("1 of 1");
+}
+
+#[test]
+fn notes_search_with_a_regex() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    click_regex(&mut h, false);
+    assert!(h.state().sidebar.regex);
+    search_for(&mut h, r"db\d+");
+    h.get_by_label("1 note");
+    h.get_by_label_contains("Disk full on db01");
+    type_text(&mut h, "(");
+    h.get_by_label("Invalid pattern");
+    assert!(h.query_by_label("1 note").is_none());
+    press(&mut h, Modifiers::NONE, Key::Backspace);
+    // Opening the result goes to the match.
+    open_note(&mut h, "Disk full on db01");
+    assert!(h.state().find.open);
+    assert_eq!(h.state().find.current, Some(13..17));
+    assert_eq!(h.state().find.query, "db01");
+}
+
+#[test]
+fn regex_toggles_are_remembered() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    h.state_mut().find.regex = true;
+    h.state_mut().sidebar.regex = true;
+    h.state_mut().save_layout();
+    let dir = tmp.path().to_path_buf();
+    let h = Harness::builder().build_eframe(move |_| SyspadApp::new(dir).start(crate::import::Start::Plain));
+    assert!(h.state().find.regex && h.state().sidebar.regex);
+}
+
 #[test]
 fn insert_timestamp_from_the_context_menu() {
     let tmp = tempfile::tempdir().unwrap();

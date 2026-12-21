@@ -14,6 +14,7 @@ i18n-embed-fl = "0.10"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 fontdb = { version = "0.24.0", default-features = false, features = ["fs", "memmap"] }
 harfrust = { version = "0.15", default-features = false }
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 rust-embed = { version = "8", features = ["debug-embed"] }

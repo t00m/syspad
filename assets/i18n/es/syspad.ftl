@@ -172,6 +172,9 @@ find-replaced = { $n ->
 }
 find-hint = Buscar en esta nota
 find-none = Sin coincidencias
+find-invalid = Patrón no válido
+find-regex-on = Buscar con una expresión regular
+find-regex-off = Buscar texto normal
 find-position = { $at } de { $n }
 find-count = { $n ->
     [one] 1 coincidencia

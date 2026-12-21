@@ -172,6 +172,9 @@ find-replaced = { $n ->
 }
 find-hint = In dieser Notiz suchen
 find-none = Keine Treffer
+find-invalid = Ungültiges Muster
+find-regex-on = Mit regulärem Ausdruck suchen
+find-regex-off = Nach einfachem Text suchen
 find-position = { $at } von { $n }
 find-count = { $n ->
     [one] 1 Treffer

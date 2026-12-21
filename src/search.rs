@@ -8,6 +8,8 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use regex::Regex;
+
 use crate::query::Period;
 use crate::store::NoteMeta;
 
@@ -164,6 +166,22 @@ impl SearchIndex {
     /// Like `search`, and only notes whose metadata gives each value to its property, ignoring case.
     pub fn search_with(&self, query: &str, project: Option<&str>, period: Period, filters: &[MetaFilter]) -> Vec<Hit<'_>> {
         let terms = parse_query(query);
+        self.hits(project, period, filters, |e| {
+            terms.iter().all(|t| e.folded.contains(t.as_str())).then(|| matching_line(e, &terms))
+        })
+    }
+
+    /// Like `search_with`, for notes whose text, project or file name the pattern matches.
+    pub fn search_regex(&self, re: &Regex, project: Option<&str>, period: Period, filters: &[MetaFilter]) -> Vec<Hit<'_>> {
+        self.hits(project, period, filters, |e| {
+            let name = e.meta.path.file_name().unwrap_or_default().to_string_lossy();
+            let found = re.is_match(&e.text) || re.is_match(&e.meta.project) || re.is_match(&name);
+            found.then(|| regex_line(&e.text, re).unwrap_or_else(|| e.meta.title.clone()))
+        })
+    }
+
+    /// Notes that pass the filters and that `line` finds, with the line it gives, newest first.
+    fn hits(&self, project: Option<&str>, period: Period, filters: &[MetaFilter], line: impl Fn(&Entry) -> Option<String>) -> Vec<Hit<'_>> {
         let has = |e: &Entry, (key, value): &MetaFilter| {
             e.props.iter().any(|(k, vs)| k == key && vs.iter().any(|v| v.to_lowercase() == value.to_lowercase()))
         };
@@ -173,8 +191,7 @@ impl SearchIndex {
             .filter(|e| project.is_none_or(|p| e.meta.project == p))
             .filter(|e| filters.iter().all(|f| has(e, f)))
             .filter(|e| period.contains(e.meta.timestamp))
-            .filter(|e| terms.iter().all(|t| e.folded.contains(t.as_str())))
-            .map(|e| Hit { meta: &e.meta, line: matching_line(e, &terms) })
+            .filter_map(|e| line(e).map(|line| Hit { meta: &e.meta, line }))
             .collect();
         hits.sort_by_key(|h| std::cmp::Reverse(h.meta.timestamp));
         hits
@@ -184,7 +201,7 @@ impl SearchIndex {
 /// A metadata filter: a property and one of its values.
 pub type MetaFilter = (String, String);
 
-type CacheKey = (String, Option<String>, Period, Vec<MetaFilter>, u64);
+type CacheKey = (String, bool, Option<String>, Period, Vec<MetaFilter>, u64);
 
 /// Keeps the last search result, so it is not recomputed on every frame.
 #[derive(Default)]
@@ -195,19 +212,25 @@ pub struct SearchCache {
 }
 
 impl SearchCache {
-    /// Rows for this search. `generation` changes whenever the index is rebuilt.
+    /// Rows for this search: its text, and whether that is a regular expression. `generation` changes whenever the index is rebuilt.
     pub fn rows(
         &mut self,
         index: &SearchIndex,
         generation: u64,
-        query: &str,
+        (query, regex): (&str, bool),
         project: Option<&str>,
         period: Period,
         filters: &[MetaFilter],
     ) -> &[(NoteMeta, String)] {
-        let key = (query.to_string(), project.map(str::to_string), period, filters.to_vec(), generation);
+        let key = (query.to_string(), regex, project.map(str::to_string), period, filters.to_vec(), generation);
         if self.key.as_ref() != Some(&key) {
-            self.rows = index.search_with(query, project, period, filters).into_iter().map(|h| (h.meta.clone(), h.line)).collect();
+            let hits = match regex.then(|| pattern(query)) {
+                None => index.search_with(query, project, period, filters),
+                Some(Ok(re)) => index.search_regex(&re, project, period, filters),
+                // A pattern that is not valid yet, while it is typed, finds nothing.
+                Some(Err(_)) => Vec::new(),
+            };
+            self.rows = hits.into_iter().map(|h| (h.meta.clone(), h.line)).collect();
             self.key = Some(key);
             self.computed += 1;
         }
@@ -373,10 +396,14 @@ pub fn locate(text: &str, query: &str) -> Option<Range<usize>> {
 fn window(line: &str, terms: &[String]) -> Option<String> {
     let (folded, origin) = fold_map(line);
     let byte = terms.iter().filter_map(|t| folded.find(t.as_str())).min()?;
-    let at = origin[folded[..byte].chars().count()];
+    Some(cut(line, origin[folded[..byte].chars().count()]))
+}
+
+/// The line, or up to LINE_MAX chars of it around char `at`, with … where cut.
+fn cut(line: &str, at: usize) -> String {
     let chars: Vec<char> = line.chars().collect();
     if chars.len() <= LINE_MAX {
-        return Some(line.to_string());
+        return line.to_string();
     }
     let start = at.saturating_sub(LEAD).min(chars.len() - LINE_MAX);
     let end = start + LINE_MAX;
@@ -388,6 +415,54 @@ fn window(line: &str, terms: &[String]) -> Option<String> {
     if end < chars.len() {
         out.push('…');
     }
+    out
+}
+
+/// A pattern typed in a find or search box. Case doesn't matter unless the pattern says `(?-i)`; `^` and `$` match at each line.
+pub fn pattern(typed: &str) -> Result<Regex, regex::Error> {
+    regex::RegexBuilder::new(typed).case_insensitive(true).multi_line(true).build()
+}
+
+/// First match of the pattern that is not empty: `a*` also matches nothing between every two chars.
+fn first_match<'t>(text: &'t str, re: &Regex) -> Option<regex::Match<'t>> {
+    re.find_iter(text).find(|m| !m.is_empty())
+}
+
+/// Where the pattern matches in the text, as char ranges. Empty matches are left out.
+pub fn regex_all(text: &str, re: &Regex) -> Vec<Range<usize>> {
+    let (mut byte, mut pos) = (0, 0);
+    let mut found = Vec::new();
+    for m in re.find_iter(text).filter(|m| !m.is_empty()) {
+        pos += text[byte..m.start()].chars().count();
+        byte = m.start();
+        found.push(pos..pos + m.as_str().chars().count());
+    }
+    found
+}
+
+/// Char range of the first match of the pattern in the text.
+pub fn locate_regex(text: &str, re: &Regex) -> Option<Range<usize>> {
+    let m = first_match(text, re)?;
+    let start = text[..m.start()].chars().count();
+    Some(start..start + m.as_str().chars().count())
+}
+
+/// The line that holds the first match, cut around it like a search result line.
+fn regex_line(text: &str, re: &Regex) -> Option<String> {
+    let m = first_match(text, re)?;
+    let start = text[..m.start()].rfind('\n').map_or(0, |i| i + 1);
+    let end = text[m.start()..].find('\n').map_or(text.len(), |i| m.start() + i);
+    let line = &text[start..end];
+    let lead = line.len() - line.trim_start().len();
+    let at = text.get(start + lead..m.start()).map_or(0, |s| s.chars().count());
+    Some(cut(line.trim(), at))
+}
+
+/// The text that takes the place of the match at these bytes: `with`, where `$1` or `${name}` is that group of the match.
+pub fn regex_replacement(text: &str, re: &Regex, bytes: Range<usize>, with: &str) -> Option<String> {
+    let caps = re.captures_at(text, bytes.start).filter(|c| c.get(0).is_some_and(|m| m.range() == bytes))?;
+    let mut out = String::new();
+    caps.expand(with, &mut out);
     Some(out)
 }
 
@@ -580,15 +655,77 @@ mod tests {
         assert!(idx.search("beta", None, Period::All).is_empty());
     }
 
+    fn found_regex(q: &str) -> Vec<(String, String)> {
+        let re = pattern(q).unwrap();
+        let idx = index();
+        idx.search_regex(&re, None, Period::All, &[]).iter().map(|h| (h.meta.path.display().to_string(), h.line.clone())).collect()
+    }
+
+    #[test]
+    fn regex_search_finds_text_project_and_file_name() {
+        // Case doesn't matter, and the line shown holds the match.
+        assert_eq!(found_regex(r"DB\d\d"), [("20261201_090000-infra.md".into(), "# Disk full on db01".into())]);
+        assert_eq!(found_regex(r"(?-i)DB\d\d"), Vec::<(String, String)>::new());
+        // `^` matches at each line.
+        assert_eq!(found_regex(r"^df -h").len(), 1);
+        // Project and file name count too; their notes show their title.
+        assert_eq!(found_regex(r"erp_\w+_end").len(), 1);
+        assert_eq!(found_regex(r"^ops$")[0].0, "20261202_090000-ops.md");
+        // A pattern can run over a line break.
+        assert_eq!(found_regex(r"db01\ndf").len(), 1);
+        // Accents are not folded in a pattern.
+        assert_eq!(found_regex("cafe").len(), 0);
+        assert_eq!(found_regex("café").len(), 1);
+    }
+
+    #[test]
+    fn cache_finds_nothing_for_a_pattern_that_is_not_valid() {
+        let idx = index();
+        let mut cache = SearchCache::default();
+        assert!(cache.rows(&idx, 1, ("disk (", true), None, Period::All, &[]).is_empty());
+        assert_eq!(cache.rows(&idx, 1, ("disk.+full", true), None, Period::All, &[]).len(), 2);
+        // The same text without regex is two words.
+        assert_eq!(cache.rows(&idx, 1, ("disk.+full", false), None, Period::All, &[]).len(), 0);
+    }
+
+    #[test]
+    fn regex_matches_are_char_ranges_and_never_empty() {
+        let re = pattern(r"é\w+").unwrap();
+        // Char ranges, not bytes: the second `é` is char 5.
+        assert_eq!(regex_all("Café équipe", &re), std::iter::once(5..11).collect::<Vec<_>>());
+        assert_eq!(locate_regex("Café équipe", &re), Some(5..11));
+        let re = pattern("x*").unwrap();
+        assert_eq!(regex_all("axxbx", &re), [1..3, 4..5]);
+        assert_eq!(locate_regex("abc", &re), None);
+    }
+
+    #[test]
+    fn regex_replacement_fills_in_groups() {
+        let re = pattern(r"(\w+)@(?<host>\w+)").unwrap();
+        let text = "mail root@db01 now";
+        assert_eq!(regex_replacement(text, &re, 5..14, "$1 on ${host}").as_deref(), Some("root on db01"));
+        assert_eq!(regex_replacement(text, &re, 5..14, "$$1").as_deref(), Some("$1"));
+        // Bytes that are not a match give nothing.
+        assert_eq!(regex_replacement(text, &re, 0..4, "$1"), None);
+    }
+
+    #[test]
+    fn long_regex_line_is_cut_around_the_match() {
+        let text = format!("title\n   {}needle{}\n", "a ".repeat(60), " b".repeat(60));
+        let line = regex_line(&text, &pattern("needle").unwrap()).unwrap();
+        assert!(line.starts_with('…') && line.ends_with('…') && line.contains("needle"), "{line}");
+        assert_eq!(line.chars().count(), LINE_MAX + 2);
+    }
+
     #[test]
     fn cache_recomputes_only_when_key_changes() {
         let idx = index();
         let mut cache = SearchCache::default();
-        cache.rows(&idx, 1, "disk", None, Period::All, &[]);
-        cache.rows(&idx, 1, "disk", None, Period::All, &[]);
+        cache.rows(&idx, 1, ("disk", false), None, Period::All, &[]);
+        cache.rows(&idx, 1, ("disk", false), None, Period::All, &[]);
         assert_eq!(cache.computed, 1);
-        assert_eq!(cache.rows(&idx, 1, "disk", Some("ops"), Period::All, &[]).len(), 1);
-        cache.rows(&idx, 2, "disk", Some("ops"), Period::All, &[]);
+        assert_eq!(cache.rows(&idx, 1, ("disk", false), Some("ops"), Period::All, &[]).len(), 1);
+        cache.rows(&idx, 2, ("disk", false), Some("ops"), Period::All, &[]);
         assert_eq!(cache.computed, 3);
     }
 

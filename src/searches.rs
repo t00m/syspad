@@ -65,6 +65,8 @@ impl PeriodKind {
 pub struct Saved {
     pub name: String,
     pub query: String,
+    /// The query is a regular expression.
+    pub regex: bool,
     pub project: Option<String>,
     pub period: PeriodKind,
     pub filters: Vec<(String, String)>,
@@ -76,6 +78,7 @@ impl Saved {
         json!({
             "name": self.name,
             "query": self.query,
+            "regex": self.regex,
             "project": self.project,
             "period": self.period.word(),
             "filters": filters,
@@ -95,7 +98,8 @@ impl Saved {
             })
             .unwrap_or_default();
         let period = text("period").and_then(|w| PeriodKind::from_word(&w)).unwrap_or(PeriodKind::All);
-        Some(Self { name, query: text("query").unwrap_or_default(), project: text("project"), period, filters })
+        let regex = v.get("regex").and_then(Value::as_bool).unwrap_or(false);
+        Some(Self { name, query: text("query").unwrap_or_default(), regex, project: text("project"), period, filters })
     }
 }
 
@@ -163,6 +167,7 @@ mod tests {
         Saved {
             name: name.into(),
             query: "\"disk full\"".into(),
+            regex: false,
             project: Some("infra".into()),
             period: PeriodKind::Month,
             filters: vec![("Product".into(), "RHEL".into()), ("Status".into(), "Draft".into())],
@@ -176,7 +181,9 @@ mod tests {
         assert!(s.list.is_empty());
         s.save(saved("Open RHEL")).unwrap();
         s.save(Saved { project: None, period: PeriodKind::All, ..saved("Other") }).unwrap();
+        s.save(Saved { query: r"^db\d+ ".into(), regex: true, ..saved("Pattern") }).unwrap();
         assert_eq!(Searches::load(tmp.path()).list, s.list);
+        s.remove(2).unwrap();
         // The same name replaces the old one in its place.
         s.save(Saved { query: "kernel".into(), ..saved("open rhel") }).unwrap();
         let again = Searches::load(tmp.path());

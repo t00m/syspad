@@ -172,6 +172,9 @@ find-replaced = { $n ->
 }
 find-hint = Trova in questa nota
 find-none = Nessuna occorrenza
+find-invalid = Modello non valido
+find-regex-on = Trova con un'espressione regolare
+find-regex-off = Trova testo semplice
 find-position = { $at } di { $n }
 find-count = { $n ->
     [one] 1 occorrenza

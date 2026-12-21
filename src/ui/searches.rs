@@ -50,7 +50,9 @@ fn name_row(ui: &mut egui::Ui, s: &mut SidebarState) {
             let name = s.save_name.take().unwrap_or_default().trim().to_string();
             s.to_save = Some(Saved {
                 name,
-                query: s.query.trim().to_string(),
+                // Spaces at the ends of a pattern can matter.
+                query: if s.regex { s.query.clone() } else { s.query.trim().to_string() },
+                regex: s.regex,
                 project: s.project.clone(),
                 period: PeriodKind::of(s.period),
                 filters: s.meta_filters.clone(),
@@ -77,6 +79,7 @@ pub(super) fn save(app: &mut SyspadApp, search: Saved) {
 pub(super) fn apply(app: &mut SyspadApp, search: &Saved) {
     let s = &mut app.sidebar;
     s.query = search.query.clone();
+    s.regex = search.regex;
     s.project = search.project.clone();
     s.period = search.period.on(chrono::Local::now().date_naive());
     s.meta_filters = search.filters.clone();
@@ -88,7 +91,7 @@ pub(super) fn apply(app: &mut SyspadApp, search: &Saved) {
 fn summary(search: &Saved) -> String {
     let mut parts = Vec::new();
     if !search.query.is_empty() {
-        parts.push(search.query.clone());
+        parts.push(if search.regex { format!("/{}/", search.query) } else { search.query.clone() });
     }
     if let Some(p) = &search.project {
         parts.push(crate::tr!("searches-project", project = p.clone()));

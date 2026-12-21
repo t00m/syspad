@@ -172,6 +172,9 @@ find-replaced = { $n ->
 }
 find-hint = Localizar nesta nota
 find-none = Nenhuma ocorrência
+find-invalid = Padrão inválido
+find-regex-on = Localizar com uma expressão regular
+find-regex-off = Localizar texto simples
 find-position = { $at } de { $n }
 find-count = { $n ->
     [one] 1 ocorrência

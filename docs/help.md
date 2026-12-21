@@ -178,6 +178,7 @@ Ctrl+G or **Find** opens the find bar.
 - All matches are marked. Enter or F3 goes to the next one, Shift+Enter or Shift+F3 to the previous one.
 - Case and accents don't matter. Spaces, tabs and line breaks must match exactly, so a run of spaces can be found and replaced.
 - To type a tab or a line break, write `\t` or `\n`. `\r` is a carriage return and `\\` is one backslash. Any other backslash stays as it is, but write `C:\\temp` for a path such as `C:\temp`, or `\t` turns into a tab.
+- **.\*** at the right of the match count turns on regular expressions, for example `^\s+$` for blank lines or `db\d{2}` for db01 to db99. See [Regular expressions](#regular-expressions).
 - Esc closes the bar.
 
 Ctrl+H, or **Replace…** in the find bar, opens a second row to replace matches. Type the new text, then:
@@ -185,7 +186,28 @@ Ctrl+H, or **Replace…** in the find bar, opens a second row to replace matches
 - **Replace**, or Enter in that box, replaces the current match and goes to the next one.
 - **Replace all** replaces every match of the note at once.
 
-The new text goes in as you typed it, with the same `\t`, `\n`, `\r` and `\\` escapes. For example, find `\n\n\n` and replace with `\n\n` to shorten runs of blank lines. The note changes in the editor only: Ctrl+S saves it, and Ctrl+Z takes the change back.
+The new text goes in as you typed it, with the same `\t`, `\n`, `\r` and `\\` escapes. For example, find `\n\n\n` and replace with `\n\n` to shorten runs of blank lines. With **.\*** on, `$1` and `${name}` in the new text are the groups of the match, and `$$` is a `$`: find `(\w+)@(\w+)` and replace with `$2: $1` to turn `root@db01` into `db01: root`. The note changes in the editor only: Ctrl+S saves it, and Ctrl+Z takes the change back.
+
+## Regular expressions
+
+The **.\*** toggles of the find bar and of the notes search turn the text you type into a regular expression. syspad remembers both toggles, and a saved search keeps its own.
+
+- Case doesn't matter. Start with `(?-i)` to match case exactly.
+- `^` and `$` match at the start and end of each line. `.` does not match a line break; `\n` does.
+- Accents count: `cafe` does not find `café`.
+- A pattern that is not valid yet shows **Invalid pattern**. Point at it for the reason.
+- Look-around and back-references, such as `(?=...)` and `\1`, are not supported. In exchange, no pattern can freeze syspad.
+- The `\t` and `\n` escapes of the find bar are regular expression syntax already. In the new text of Replace they still work, next to `$1`.
+
+Some patterns:
+
+| Pattern | Finds |
+|---|---|
+| `\s+$` | Spaces at the end of a line |
+| `^\s*$\n` | A blank line |
+| `\b\d{1,3}(\.\d{1,3}){3}\b` | An IPv4 address |
+| `ORA-\d{5}` | An Oracle error code |
+| `^#+ ` | A Markdown heading |
 
 ## Browse notes
 
@@ -197,7 +219,7 @@ In **Notes**, the notes sit in a tree: year (`2026 (42)`), month (`12 December (
 
 Narrow the list down with:
 
-- **Search** finds notes that contain all the words, in the text, the project or the filename. Put a phrase in quotes to match it exactly. Case and accents don't matter. Ctrl+F jumps to the search field.
+- **Search** finds notes that contain all the words, in the text, the project or the filename. Put a phrase in quotes to match it exactly. Case and accents don't matter. Ctrl+F jumps to the search field. **.\*** at the right of the field makes the search one regular expression, matched against the text, the project and the file name of each note.
 - **Project** shows one project, with its number of notes.
 - **Metadata** shows the notes whose metadata gives a value to a property, such as Product is RHEL. Pick the property, then the value, to add a filter. Filters add up: a note must match all of them. Each filter shows below as a chip; click it to remove it, or click **Clear filters**. It is there once a note has metadata.
 - **Period** shows the recent notes, all of them, or a year, month, week or day. A search or a metadata filter looks in every note while the period is Recent. `<` and `>` step to the previous or next one; a calendar shows for month, week and day.
