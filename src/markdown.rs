@@ -638,6 +638,7 @@ pub fn code_to_copy(lang: &str, text: &str) -> String {
 }
 
 /// Text the preview shows for a block, list marker included.
+#[cfg(test)]
 fn shown(block: &Block) -> String {
     let join = |spans: &[Span]| spans.iter().map(|s| s.text.as_str()).collect::<String>();
     match block {
@@ -656,53 +657,6 @@ fn shown(block: &Block) -> String {
         }
         Block::Properties(pairs) => pairs.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join("\n"),
     }
-}
-
-fn squash(s: &str) -> String {
-    s.chars().filter(|c| !c.is_whitespace()).collect()
-}
-
-/// Markdown source for text copied from the preview.
-///
-/// Plain words inside one block stay as they are. Otherwise the source of every
-/// block the selection touches is returned, so links and markup are kept.
-pub fn copy_source(markdown: &str, copied: &str) -> String {
-    let lines: Vec<String> = copied.lines().map(squash).filter(|l| !l.is_empty()).collect();
-    let (Some(head), Some(tail)) = (lines.first(), lines.last()) else {
-        return copied.to_string();
-    };
-    let parsed = parse(markdown);
-    let texts: Vec<String> = parsed.iter().map(|(b, _)| squash(&shown(b))).collect();
-    let Some(first) = texts.iter().position(|t| t.contains(head.as_str())) else {
-        return copied.to_string();
-    };
-    let Some(last) = (first..texts.len()).find(|&i| texts[i].contains(tail.as_str())) else {
-        return copied.to_string();
-    };
-    let (block, range) = &parsed[first];
-    if first == last {
-        let wanted = copied.trim();
-        let has_link = |spans: &[Span]| {
-            spans.iter().any(|s| s.link.is_some() && (wanted.contains(&s.text) || s.text.contains(wanted)))
-        };
-        let keep = match block {
-            Block::Code { .. } | Block::Properties(_) => true,
-            Block::Heading(_, spans) | Block::Paragraph(spans) | Block::Quote(spans) | Block::Item { spans, .. } => {
-                markdown[range.clone()].contains(wanted) && !has_link(spans)
-            }
-            Block::Table(rows) => {
-                let links = rows.iter().flatten().any(|c| has_link(c));
-                markdown[range.clone()].contains(wanted) && !links
-            }
-            // As in a table; a link anywhere in the box keeps its source.
-            Block::Admonition { .. } => markdown[range.clone()].contains(wanted) && !markdown[range.clone()].contains("]("),
-            Block::Rule => false,
-        };
-        if keep {
-            return copied.to_string();
-        }
-    }
-    markdown[range.start..parsed[last].1.end].trim_end().to_string()
 }
 
 #[cfg(test)]
@@ -847,48 +801,6 @@ mod tests {
     }
 
     #[test]
-    fn copy_of_link_paragraph_gives_markdown() {
-        let md = "See [docs](https://x.org) now.";
-        assert_eq!(copy_source(md, "See docs now."), md);
-        assert_eq!(copy_source(md, "docs"), md);
-    }
-
-    #[test]
-    fn copy_of_plain_words_is_unchanged() {
-        assert_eq!(copy_source("Check **db01** now.", "db01"), "db01");
-    }
-
-    #[test]
-    fn copy_across_blocks_gives_their_source() {
-        let md = "# Disk\n\nRun:\n\n```bash\ndf -h\n```\n\nDone.";
-        assert_eq!(copy_source(md, "Disk\n\nRun:\n\ndf -h"), "# Disk\n\nRun:\n\n```bash\ndf -h\n```");
-    }
-
-    #[test]
-    fn copy_of_list_items_keeps_markers_and_links() {
-        let md = "- one\n- [two](http://t)\n- three";
-        assert_eq!(copy_source(md, "• one\n• two"), "- one\n- [two](http://t)");
-    }
-
-    #[test]
-    fn nested_code_and_heading_start_at_their_own_line() {
-        let md = "Intro\n\n- step:\n\n  ```\n  df -h\n  ```\n\nDone [x](y).";
-        assert!(copy_source(md, "df -h\nDone x.").starts_with("```"));
-        let md = "Intro\n\n- # Title\n\nDone [x](y).";
-        assert_eq!(copy_source(md, "Title\nDone x."), "# Title\n\nDone [x](y).");
-    }
-
-    #[test]
-    fn copy_inside_code_block_is_unchanged() {
-        assert_eq!(copy_source("```\na *b* c\n```", "*b*"), "*b*");
-    }
-
-    #[test]
-    fn copy_of_unknown_text_is_unchanged() {
-        assert_eq!(copy_source("hello", "something else"), "something else");
-    }
-
-    #[test]
     fn soft_break_becomes_newline() {
         let b = blocks("line one\nline two");
         assert_eq!(b[0], Block::Paragraph(vec![plain("line one"), plain("\n"), plain("line two")]));
@@ -959,19 +871,6 @@ mod tests {
     #[test]
     fn text_around_a_table_stays_apart() {
         assert_eq!(order("Disks:\n\n| a |\n|---|\n| 1 |\n\nDone."), ["P Disks:", "T a\n1", "P Done."]);
-    }
-
-    #[test]
-    fn copy_of_table_cells_gives_the_table_source() {
-        let md = "Intro\n\n| Host | Disk |\n|---|---|\n| [db01](http://d) | 90% |";
-        assert_eq!(copy_source(md, "Host\tDisk\ndb01\t90%"), "| Host | Disk |\n|---|---|\n| [db01](http://d) | 90% |");
-        assert_eq!(copy_source(md, "90%"), "90%");
-    }
-
-    #[test]
-    fn copy_of_a_list_step_and_its_code_gives_both() {
-        let md = "1. Run this:\n\n   ```bash\n   df -h\n   ```\n2. Next";
-        assert_eq!(copy_source(md, "1. Run this:\ndf -h"), "1. Run this:\n\n   ```bash\n   df -h\n   ```");
     }
 
     #[test]
@@ -1132,15 +1031,5 @@ mod tests {
         let Block::Admonition { depth, body, .. } = &parsed[1].0 else { panic!("{parsed:?}") };
         assert_eq!(*depth, 1);
         assert_eq!(body[0].0, Block::Paragraph(vec![plain("Body.")]));
-    }
-
-    #[test]
-    fn copy_source_of_admonition() {
-        let md = "Before.\n\n!!! warning\n    Back up **first**.\n";
-        // The preview shows the title in upper case.
-        assert_eq!(copy_source(md, "Before.\nWARNING\nBack up first."), md.trim_end());
-        assert_eq!(copy_source(md, "WARNING\nBack up first."), "!!! warning\n    Back up **first**.");
-        // Plain words inside it stay as they are, as in a table.
-        assert_eq!(copy_source(md, "Back up"), "Back up");
     }
 }

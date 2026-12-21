@@ -1059,7 +1059,7 @@ impl eframe::App for SyspadApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         // Ignored after the first frame: egui adds a plugin type only once.
-        ctx.add_plugin(preview::MarkdownCopy);
+        ctx.add_plugin(preview::PlainCopy);
         self.refresh_texts();
         self.setup_style(&ctx);
         self.handle_close(&ctx);

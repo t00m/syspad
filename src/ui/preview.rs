@@ -7,7 +7,7 @@ use eframe::egui;
 use egui_extras::syntax_highlighting::{code_view_ui, CodeTheme};
 
 use crate::attachments::Kind;
-use crate::markdown::{block_at, copy_source, parse, Block, Span};
+use crate::markdown::{block_at, parse, Block, Span};
 
 /// Widest column of text, in body text heights: about 90 characters.
 const COLUMN: f32 = 46.0;
@@ -24,8 +24,8 @@ const BAR: f32 = 4.0;
 /// Space around the text of a table cell.
 const CELL_PADDING: f32 = 6.0;
 
-fn source_id() -> egui::Id {
-    egui::Id::unique("preview-source")
+fn copy_id() -> egui::Id {
+    egui::Id::unique("preview-copy")
 }
 
 fn selection_id() -> egui::Id {
@@ -87,30 +87,36 @@ fn track_selection(ctx: &egui::Context) {
     }
 }
 
-/// Puts Markdown source on the clipboard when text is copied from the preview.
-/// Added after egui's label selection plugin, so it sees the copy command.
-pub(super) struct MarkdownCopy;
+/// Plain text of a preview copy: one line per shown line, trailing spaces trimmed,
+/// no blank lines at the start or end. Blank lines between blocks stay.
+pub(super) fn plain_text(copied: &str) -> String {
+    let lines: Vec<&str> = copied.lines().map(str::trim_end).collect();
+    let first = lines.iter().position(|l| !l.is_empty()).unwrap_or(lines.len());
+    let last = lines.iter().rposition(|l| !l.is_empty()).map_or(first, |i| i + 1);
+    lines[first..last].join("\n")
+}
 
-impl egui::Plugin for MarkdownCopy {
+/// Tidies the text copied from the preview into plain lines.
+/// Added after egui's label selection plugin, so it sees the copy command.
+pub(super) struct PlainCopy;
+
+impl egui::Plugin for PlainCopy {
     fn debug_name(&self) -> &'static str {
-        "syspad-markdown-copy"
+        "syspad-plain-copy"
     }
 
     fn on_end_pass(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx();
         track_selection(ctx);
+        let from_preview = ctx.data_mut(|d| d.remove_temp::<bool>(copy_id())).unwrap_or(false);
         // A focused widget, such as the search box, copied its own text.
-        if ctx.memory(|m| m.focused()).is_some() {
-            ctx.data_mut(|d| d.remove_temp::<Arc<String>>(source_id()));
+        if !from_preview || ctx.memory(|m| m.focused()).is_some() {
             return;
         }
-        let Some(source) = ctx.data_mut(|d| d.remove_temp::<Arc<String>>(source_id())) else {
-            return;
-        };
         ctx.output_mut(|o| {
             for cmd in &mut o.commands {
                 if let egui::OutputCommand::CopyText(text) = cmd {
-                    *text = copy_source(&source, text);
+                    *text = plain_text(text);
                 }
             }
         });
@@ -137,7 +143,7 @@ pub(super) fn show(
     let mut clicked = None;
     let copying = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy | egui::Event::Cut)));
     if copying {
-        ui.ctx().data_mut(|d| d.insert_temp(source_id(), Arc::new(text.to_string())));
+        ui.ctx().data_mut(|d| d.insert_temp(copy_id(), true));
     }
     let theme = CodeTheme::from_memory(ui.ctx(), ui.style());
     let body = ui.text_style_height(&egui::TextStyle::Body);
@@ -251,7 +257,9 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
                                 d.clicked = Some(Click::Toggle(task.at));
                             }
                         } else if !marker.is_empty() {
-                            ui.label(marker);
+                            let mut job = egui::text::LayoutJob::default();
+                            egui::RichText::new(marker).append_to(&mut job, ui.style(), egui::FontSelection::Default, egui::Align::Center);
+                            row_label(ui, job, 0.0);
                         }
                     });
                     ui.vertical(|ui| inline(ui, &spans, None, base));
@@ -361,7 +369,9 @@ fn table(ui: &mut egui::Ui, rows: &[Vec<Vec<Span>>], n: usize, base: Option<&Pat
                 for (r, row) in rows.iter().enumerate() {
                     for cell in row {
                         let spans = if r == 0 { header(cell) } else { cell.clone() };
-                        egui::Frame::new().inner_margin(CELL_PADDING).show(ui, |ui| ui.horizontal(|ui| spans_ui(ui, &spans, None, base)));
+                        // Vertical padding is inside the text row, so rows copy as consecutive lines; 1 px keeps them apart.
+                        let margin = egui::Margin::symmetric(CELL_PADDING as i8, 1);
+                        egui::Frame::new().inner_margin(margin).show(ui, |ui| ui.horizontal_top(|ui| spans_ui(ui, &spans, None, base, 2.0 * CELL_PADDING - 2.0)));
                     }
                     ui.end_row();
                 }
@@ -382,7 +392,7 @@ fn heading_size(level: u8, body: f32) -> f32 {
 }
 
 fn inline(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>, base: Option<&Path>) {
-    ui.horizontal_wrapped(|ui| spans_ui(ui, spans, size, base));
+    ui.horizontal_wrapped(|ui| spans_ui(ui, spans, size, base, 0.0));
 }
 
 /// True when syspad's bold families are loaded; egui panics on a family it does not have.
@@ -447,58 +457,138 @@ fn image_ui(ui: &mut egui::Ui, file: &Path, span: &Span) {
     }
 }
 
-fn spans_ui(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>, base: Option<&Path>) {
+/// Draws the spans of one block. Text between pictures is one selectable label,
+/// so a copy gives exactly the selected characters, with no guessed spaces or line breaks.
+/// `pad` is extra height for the first row, such as the padding of a table cell.
+fn spans_ui(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>, base: Option<&Path>, pad: f32) {
     ui.spacing_mut().item_spacing.x = 0.0;
     let loaded = has_bold(ui);
+    let mut run: Vec<&Span> = Vec::new();
     for (i, span) in spans.iter().enumerate() {
         if span.image {
             // An alt text in several spans, such as one with a bold word, is one image.
             let same = i > 0 && spans[i - 1].image && spans[i - 1].link == span.link;
             let file = base.zip(span.link.as_deref()).and_then(|(b, url)| image_file(b, url));
             if let Some(file) = file {
+                text_run(ui, &std::mem::take(&mut run), size, loaded, pad);
                 if !same {
                     image_ui(ui, &file, span);
                 }
                 continue;
             }
         }
-        if span.text == "\n" {
-            ui.end_row();
-            continue;
+        run.push(span);
+    }
+    text_run(ui, &run, size, loaded, pad);
+}
+
+/// Styled text of one span.
+fn rich(ui: &egui::Ui, span: &Span, size: Option<f32>, loaded: bool) -> egui::RichText {
+    let mut t = egui::RichText::new(&span.text);
+    if let Some(size) = size {
+        t = t.size(size);
+    }
+    if size.is_some() || span.strong {
+        t = bold(t, loaded, span.code);
+    }
+    if span.italic {
+        t = t.italics();
+    }
+    if span.code {
+        t = t.code();
+    }
+    if span.strike {
+        t = t.strikethrough();
+    }
+    if span.link.is_some() {
+        t = t.color(ui.visuals().hyperlink_color);
+    }
+    t
+}
+
+/// Draws spans as one selectable label. Links get click areas on top of their text.
+fn text_run(ui: &mut egui::Ui, spans: &[&Span], size: Option<f32>, loaded: bool, pad: f32) {
+    if spans.is_empty() {
+        return;
+    }
+    let style = ui.style().clone();
+    let mut job = egui::text::LayoutJob::default();
+    let mut links = Vec::new();
+    let mut at = 0;
+    for span in spans {
+        let n = span.text.chars().count();
+        if let Some(url) = &span.link {
+            links.push((at..at + n, span.text.as_str(), url.as_str()));
         }
-        let mut t = egui::RichText::new(&span.text);
-        if let Some(size) = size {
-            t = t.size(size);
-        }
-        if size.is_some() || span.strong {
-            t = bold(t, loaded, span.code);
-        }
-        if span.italic {
-            t = t.italics();
-        }
-        if span.code {
-            t = t.code();
-        }
-        if span.strike {
-            t = t.strikethrough();
-        }
-        let file = span.link.as_deref().and_then(linked_file);
-        match (&span.link, file) {
-            // A link into the attachments or images folder opens the file, not a browser.
-            (Some(url), Some(file)) => {
-                if ui.link(t).on_hover_text(url).clicked() {
-                    ui.ctx().data_mut(|d| d.insert_temp(attachment_click_id(), file));
-                }
+        at += n;
+        rich(ui, span, size, loaded).append_to(&mut job, &style, egui::FontSelection::Default, egui::Align::Center);
+    }
+    let (label, galley) = row_label(ui, job, pad);
+    let origin = label.rect.min.to_vec2();
+    for (n, (chars, text, url)) in links.into_iter().enumerate() {
+        for (k, rect) in char_rects(&galley, chars).into_iter().enumerate() {
+            let resp = ui.interact(rect.translate(origin), label.id.with((n, k)), egui::Sense::click());
+            // Only the first piece of a wrapped link is announced, so it is one link.
+            if k == 0 {
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, text));
             }
-            (Some(url), None) => match crate::links::note_target(url) {
-                Some(name) => note_link(ui, t, name),
-                None => {
-                    ui.hyperlink_to(t, url);
-                }
-            },
-            (None, _) => {
-                ui.label(t);
+            link_clicked(ui, &resp, url);
+            if resp.hovered() {
+                let y = resp.rect.bottom() - 1.0;
+                ui.painter().hline(resp.rect.x_range(), y, egui::Stroke::new(1.0, ui.visuals().hyperlink_color));
             }
+        }
+    }
+}
+
+/// A selectable label at least as tall as a row, plus `pad`. Returns it and its galley.
+/// egui puts a blank line in a copy when labels are more than half a row apart,
+/// so rows of one list or table, drawn this tall, copy as consecutive lines.
+fn row_label(ui: &mut egui::Ui, mut job: egui::text::LayoutJob, pad: f32) -> (egui::Response, Arc<egui::Galley>) {
+    job.first_row_min_height = ui.spacing().interact_size.y + pad;
+    let galley = egui::WidgetText::from(job).into_galley(ui, None, ui.available_width(), egui::FontSelection::Default);
+    (ui.add(egui::Label::new(galley.clone())), galley)
+}
+
+/// Rects of these characters in the galley, one per row they cover.
+fn char_rects(galley: &egui::Galley, chars: std::ops::Range<usize>) -> Vec<egui::Rect> {
+    let mut rects = Vec::new();
+    let mut at = 0;
+    for placed in &galley.rows {
+        let mut rect = egui::Rect::NOTHING;
+        for glyph in &placed.row.glyphs {
+            if chars.contains(&at) {
+                rect = rect.union(glyph.logical_rect().translate(placed.pos.to_vec2()));
+            }
+            at += 1;
+        }
+        // The newline that ends a row is a character with no glyph.
+        if placed.ends_with_newline {
+            at += 1;
+        }
+        if rect.is_positive() {
+            rects.push(rect);
+        }
+    }
+    rects
+}
+
+/// Hover text, pointer and click of a link: a file, another note or a web address.
+fn link_clicked(ui: &egui::Ui, resp: &egui::Response, url: &str) {
+    let resp = resp.clone().on_hover_cursor(egui::CursorIcon::PointingHand);
+    if let Some(file) = linked_file(url) {
+        if resp.on_hover_text(url).clicked() {
+            ui.ctx().data_mut(|d| d.insert_temp(attachment_click_id(), file));
+        }
+    } else if let Some(name) = crate::links::note_target(url) {
+        if resp.on_hover_text(crate::tr!("preview-open", name = name.to_string())).clicked() {
+            ui.ctx().data_mut(|d| d.insert_temp(note_click_id(), name.to_string()));
+        }
+    } else {
+        let resp = resp.on_hover_text(url);
+        if resp.clicked() || resp.middle_clicked() {
+            let new_tab = resp.middle_clicked() || ui.input(|i| i.modifiers.any());
+            ui.ctx().open_url(egui::OpenUrl { url: url.to_string(), new_tab });
         }
     }
 }
@@ -655,8 +745,10 @@ mod tests {
     fn items_of_a_list_sit_close() {
         let (h, body, _) = shown("- one\n- two\n\nAfter.\n", 700.0);
         let (one, two, after) = (label_rect(&h, "one"), label_rect(&h, "two"), label_rect(&h, "After."));
-        assert!(two.top() - one.bottom() < 0.6 * body, "items {} apart", two.top() - one.bottom());
-        assert!(after.top() - two.bottom() >= 0.6 * body, "only {} after the list", after.top() - two.bottom());
+        // Measured top to top: a label is as tall as its text, a list row may be taller.
+        let (item, next) = (two.top() - one.top(), after.top() - two.top());
+        assert!(item < 2.0 * body, "items {item} apart");
+        assert!(next - item >= 0.3 * body, "only {next} after the list, {item} between items");
     }
 
     #[test]
@@ -746,13 +838,15 @@ mod tests {
         h
     }
 
-    /// Font family of the drawn text that is exactly `text`.
+    /// Font family of the drawn text section that is exactly `text`.
     fn family_of(h: &egui_kittest::Harness<'_>, text: &str) -> egui::FontFamily {
         h.output()
             .shapes
             .iter()
             .find_map(|c| match &c.shape {
-                egui::Shape::Text(t) if t.galley.text() == text => Some(t.galley.job.sections[0].format.font_id.family.clone()),
+                egui::Shape::Text(t) => t.galley.job.sections.iter().find_map(|s| {
+                    (t.galley.job.text[s.byte_range.start.0..s.byte_range.end.0] == *text).then(|| s.format.font_id.family.clone())
+                }),
                 _ => None,
             })
             .unwrap_or_else(|| panic!("no text {text:?}"))
@@ -792,7 +886,7 @@ mod tests {
         assert!((rects[0].width() / rects[0].height() - 20.0).abs() < 1.0, "{:?}", rects[0]);
         assert!((rects[1].width() - 80.0).abs() < 1.0 && (rects[1].height() - 40.0).abs() < 1.0, "{:?}", rects[1]);
         // A missing file stays a link with its alt text.
-        h.get_by_label("gone");
+        h.get_by_role_and_label(egui::accesskit::Role::Link, "gone");
         assert!(rects[1].top() >= rects[0].bottom(), "the images overlap");
     }
 
@@ -816,7 +910,7 @@ mod tests {
     fn without_a_folder_images_stay_links() {
         let (h, _, _) = shown("![error](resources/images/error.png)\n", 700.0);
         assert!(image_rects(&h).is_empty());
-        h.get_by_label("error");
+        h.get_by_role_and_label(egui::accesskit::Role::Link, "error");
     }
 
     #[test]

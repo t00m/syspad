@@ -5,7 +5,7 @@ use std::path::Path;
 
 use eframe::egui::accesskit::Role;
 use eframe::egui::{Event, Key, Modifiers};
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 
 use super::SyspadApp;
@@ -271,7 +271,7 @@ fn ctrl_p_toggles_preview_and_keeps_text() {
     assert!(h.state().preview);
     // The tab title, the outline entry and the heading.
     assert_eq!(h.get_all_by_label("Disk report").count(), 3);
-    h.get_by_label("df -h");
+    h.get_by_label("check df -h");
     h.get_by_label_contains("du -sh /var");
     press(&mut h, Modifiers::COMMAND, Key::P);
     assert!(!h.state().preview);
@@ -634,42 +634,90 @@ fn sidebar_is_at_most_a_third_of_the_window() {
     assert!(label.right() <= width / 3.0 + 1.0, "period label ends at {} of {width}", label.right());
 }
 
-/// Selects preview text by dragging from one label to another, then copies it.
-fn copy_in_preview(h: &mut Harness<'_, SyspadApp>, from: &str, to: &str) -> Vec<String> {
-    let a = h.get_all_by_label(from).last().unwrap().rect().left_center() + eframe::egui::vec2(1.0, 0.0);
-    let b = h.get_by_label(to).rect().right_center() - eframe::egui::vec2(1.0, 0.0);
-    h.drag_at(a);
-    h.run();
-    h.hover_at(b);
-    h.run();
-    h.drop_at(b);
-    h.run();
-    h.event(Event::Copy);
-    h.step();
-    h.output()
-        .platform_output
-        .commands
-        .iter()
-        .filter_map(|c| match c {
-            eframe::egui::OutputCommand::CopyText(t) => Some(t.clone()),
-            _ => None,
-        })
-        .collect()
-}
-
-#[test]
-fn copy_in_preview_gives_markdown_source() {
-    let tmp = tempfile::tempdir().unwrap();
-    let md = "# Disk full\n\nSee [runbook](https://example.org/rb) now.";
-    fs::write(tmp.path().join("20261201_090000-infra.md"), md).unwrap();
-    let mut h = harness(tmp.path());
+/// Opens this note in the preview, from a project of one note.
+fn note_in_preview(tmp: &Path, md: &str) -> Harness<'static, SyspadApp> {
+    fs::write(tmp.join("20261201_090000-infra.md"), md).unwrap();
+    let mut h = harness(tmp);
     h.state_mut().sidebar.project = Some("infra".into());
     h.run();
     h.get_by_label_contains("Disk full").click();
     h.run();
     // A note opens in the preview.
     assert!(h.state().preview);
-    assert_eq!(copy_in_preview(&mut h, "Disk full", " now."), [md]);
+    h
+}
+
+/// Drags from the start of the last label that starts with `from` to the end of the last label that ends with `to`.
+fn select_in_preview(h: &mut Harness<'_, SyspadApp>, from: &str, to: &str) -> eframe::egui::Pos2 {
+    let label = |h: &Harness<'_, SyspadApp>, f: &dyn Fn(&str) -> bool| {
+        h.query_all_by_role(eframe::egui::accesskit::Role::Label)
+            .filter(|n| n.accesskit_node().value().or(n.accesskit_node().label()).is_some_and(|s| f(&s)))
+            .last()
+            .unwrap()
+            .rect()
+    };
+    let start = label(h, &|s| s.starts_with(from));
+    let end = label(h, &|s| s.ends_with(to));
+    let a = start.left_top() + eframe::egui::vec2(1.0, start.height() / 2.0);
+    let b = end.right_bottom() - eframe::egui::vec2(1.0, end.height() / 4.0);
+    h.drag_at(a);
+    h.run();
+    h.hover_at(b);
+    h.run();
+    h.drop_at(b);
+    h.run();
+    b
+}
+
+/// Selects preview text by dragging from one label to another, then copies it.
+fn copy_in_preview(h: &mut Harness<'_, SyspadApp>, from: &str, to: &str) -> Vec<String> {
+    select_in_preview(h, from, to);
+    h.event(Event::Copy);
+    h.step();
+    copied(h)
+}
+
+/// A note with a link, glued markup, a list, code and a table.
+const MIXED: &str = "# Disk full\n\nSee [runbook](https://example.org/rb) for **db**01 (`/var`).\n\n- one\n- `two`\n\n```bash\ndf -h\ndu -sh /var\n```\n\n| Host | Disk |\n|---|---|\n| db01 | 90% |\n\nDone.";
+
+/// What a copy of all of `MIXED` gives: the shown text, line by line, with a blank line between blocks.
+const MIXED_PLAIN: &str = "Disk full\n\nSee runbook for db01 (/var).\n\n• one\n• two\n\ndf -h\ndu -sh /var\n\nHost Disk\ndb01 90%\n\nDone.";
+
+#[test]
+fn copy_in_preview_gives_plain_lines() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = note_in_preview(tmp.path(), MIXED);
+    assert_eq!(copy_in_preview(&mut h, "Disk full", "Done."), [MIXED_PLAIN]);
+}
+
+#[test]
+fn copy_of_words_in_the_preview_is_exact() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = note_in_preview(tmp.path(), "# Disk full\n\nRun df -h on db01.\n\nRun df -h on db02.");
+    // Only the words selected, from the second paragraph, not the first that holds the same words.
+    let copied = copy_in_preview(&mut h, "Run df -h on db02.", "Run df -h on db02.");
+    assert_eq!(copied, ["Run df -h on db02."]);
+}
+
+#[test]
+fn web_link_in_the_preview_opens_in_the_browser() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = note_in_preview(tmp.path(), MIXED);
+    h.get_by_role_and_label(Role::Link, "runbook").click();
+    h.step();
+    let url = h.output().platform_output.commands.iter().find_map(|c| match c {
+        eframe::egui::OutputCommand::OpenUrl(o) => Some(o.url.clone()),
+        _ => None,
+    });
+    assert_eq!(url.as_deref(), Some("https://example.org/rb"));
+}
+
+#[test]
+fn plain_text_trims_lines_and_ends() {
+    use super::preview::plain_text;
+    assert_eq!(plain_text("\n\na  \n\nb\t\n\n"), "a\n\nb");
+    assert_eq!(plain_text("one\r\ntwo"), "one\ntwo");
+    assert_eq!(plain_text(""), "");
 }
 
 #[test]
@@ -925,54 +973,24 @@ fn editor_context_menu_copies_selection() {
 }
 
 #[test]
-fn preview_context_menu_copies_selection_as_markdown() {
+fn preview_context_menu_copies_selection_as_plain_text() {
     let tmp = tempfile::tempdir().unwrap();
-    let md = "# Disk full\n\nSee [runbook](https://example.org/rb) now.";
-    fs::write(tmp.path().join("20261201_090000-infra.md"), md).unwrap();
-    let mut h = harness(tmp.path());
-    h.state_mut().sidebar.project = Some("infra".into());
-    h.run();
-    h.get_by_label_contains("Disk full").click();
-    h.run();
-    // A note opens in the preview.
-    assert!(h.state().preview);
-    let a = h.get_all_by_label("Disk full").last().unwrap().rect().left_center() + eframe::egui::vec2(1.0, 0.0);
-    let b = h.get_by_label(" now.").rect().right_center() - eframe::egui::vec2(1.0, 0.0);
-    h.drag_at(a);
-    h.run();
-    h.hover_at(b);
-    h.run();
-    h.drop_at(b);
-    h.run();
+    let mut h = note_in_preview(tmp.path(), MIXED);
+    let b = select_in_preview(&mut h, "Disk full", "Done.");
     right_click(&mut h, b);
     click_step(&mut h, "Copy selection");
-    assert_eq!(copied(&h), [md]);
+    assert_eq!(copied(&h), [MIXED_PLAIN]);
 }
 
 #[test]
 fn preview_right_click_on_empty_space_keeps_selection() {
     let tmp = tempfile::tempdir().unwrap();
-    let md = "# Disk full\n\nSee [runbook](https://example.org/rb) now.";
-    fs::write(tmp.path().join("20261201_090000-infra.md"), md).unwrap();
-    let mut h = harness(tmp.path());
-    h.state_mut().sidebar.project = Some("infra".into());
-    h.run();
-    h.get_by_label_contains("Disk full").click();
-    h.run();
-    // A note opens in the preview.
-    assert!(h.state().preview);
-    let a = h.get_all_by_label("Disk full").last().unwrap().rect().left_center() + eframe::egui::vec2(1.0, 0.0);
-    let b = h.get_by_label(" now.").rect().right_center() - eframe::egui::vec2(1.0, 0.0);
-    h.drag_at(a);
-    h.run();
-    h.hover_at(b);
-    h.run();
-    h.drop_at(b);
-    h.run();
+    let mut h = note_in_preview(tmp.path(), MIXED);
+    let b = select_in_preview(&mut h, "Disk full", "Done.");
     // Well below the text, still inside the preview.
     right_click(&mut h, b + eframe::egui::vec2(0.0, 200.0));
     click_step(&mut h, "Copy selection");
-    assert_eq!(copied(&h), [md]);
+    assert_eq!(copied(&h), [MIXED_PLAIN]);
 }
 
 /// Width of the single-line text box in the editor top bar.
@@ -1913,7 +1931,8 @@ fn search_result_in_the_open_note_and_in_the_preview() {
     press(&mut h, Modifiers::COMMAND, Key::P);
     open_note(&mut h, "needle again");
     assert!(h.state().preview);
-    let shown = h.get_all_by_label("needle again").any(|n| n.rect().left() > 300.0 && (0.0..700.0).contains(&n.rect().top()));
+    // The whole note is one paragraph: its end, with the match, is in view.
+    let shown = h.get_all_by_label_contains("needle again").any(|n| n.rect().left() > 300.0 && (0.0..700.0).contains(&n.rect().bottom()));
     assert!(shown);
 }
 

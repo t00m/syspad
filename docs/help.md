@@ -129,7 +129,7 @@ Ctrl+P switches between the editor and the preview. The note shows in a centred 
 - Task lists such as `- [ ] drain web01` show a check box. A click ticks it and writes `[x]` in the note; Ctrl+S saves it. The status bar then shows how many are ticked, such as `3/7 done`.
 - Each code block has a **Copy** button. In a `console` block it copies only the commands, without the prompt and the output.
 - A shell block (`bash`, `sh`, `shell`, `zsh` or `console`; `cmd` or `bat` on Windows) also has a **Run** button. It opens the command dialog with the commands of the block, which run only when you click **Run**. **Insert into note** puts the output right after the block.
-- Text copied from the preview goes to the clipboard as Markdown.
+- Text copied from the preview goes to the clipboard as plain text, exactly as shown: one line per line, with a blank line between paragraphs and blocks. Links give their text, not their address. **Copy note** in the right-click menu, and **Copy** in the command palette, copy the whole note as saved, Markdown included.
 - Tables show as a grid with a grey header row. A wide table scrolls sideways.
 - `~~text~~` shows struck through, and a `!!!` admonition as a box (see [Formatting toolbar](#formatting-toolbar)).
 - Images show in the note: png, jpg, gif, webp, bmp and svg. A wide picture is scaled down to the column. A click opens the file. A picture that can't be found, or one on the web, stays a link.

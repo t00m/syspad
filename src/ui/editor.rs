@@ -3,7 +3,6 @@
 use eframe::egui;
 
 use super::SyspadApp;
-use crate::markdown::copy_source;
 
 const PICKER_ID: &str = "project-picker";
 const EDITOR_ID: &str = "note-editor";
@@ -723,7 +722,7 @@ fn code_paste(app: &mut SyspadApp, ctx: &egui::Context) {
     }
 }
 
-/// Right-click menu of the preview: copy the selection as Markdown, or the whole note.
+/// Right-click menu of the preview: copy the selection as plain text, or the whole note.
 fn preview_menu(app: &mut SyspadApp, ui: &mut egui::Ui, rect: egui::Rect) {
     let ctx = ui.ctx().clone();
     let secondary = egui::PointerButton::Secondary;
@@ -747,7 +746,7 @@ fn preview_menu(app: &mut SyspadApp, ui: &mut egui::Ui, rect: egui::Rect) {
             egui::Frame::menu(ui.style()).show(ui, |ui| {
                 let copy_selection = egui::Button::new(crate::tr!("editor-copy-selection"));
                 if ui.add_enabled(!selected.is_empty(), copy_selection).clicked() {
-                    ctx.copy_text(copy_source(&app.session.text, &selected));
+                    ctx.copy_text(super::preview::plain_text(&selected));
                     close = true;
                 }
                 if ui.button(crate::tr!("editor-copy-note")).clicked() {
