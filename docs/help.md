@@ -176,7 +176,8 @@ In the preview of a record (a Change, Incident, Task or Meeting), ticking a box 
 Ctrl+G or **Find** opens the find bar.
 
 - All matches are marked. Enter or F3 goes to the next one, Shift+Enter or Shift+F3 to the previous one.
-- Case, accents and extra spaces don't matter.
+- Case and accents don't matter. Spaces, tabs and line breaks must match exactly, so a run of spaces can be found and replaced.
+- To type a tab or a line break, write `\t` or `\n`. `\r` is a carriage return and `\\` is one backslash. Any other backslash stays as it is, but write `C:\\temp` for a path such as `C:\temp`, or `\t` turns into a tab.
 - Esc closes the bar.
 
 Ctrl+H, or **Replace…** in the find bar, opens a second row to replace matches. Type the new text, then:
@@ -184,7 +185,7 @@ Ctrl+H, or **Replace…** in the find bar, opens a second row to replace matches
 - **Replace**, or Enter in that box, replaces the current match and goes to the next one.
 - **Replace all** replaces every match of the note at once.
 
-The new text goes in as you typed it. The note changes in the editor only: Ctrl+S saves it, and Ctrl+Z takes the change back.
+The new text goes in as you typed it, with the same `\t`, `\n`, `\r` and `\\` escapes. For example, find `\n\n\n` and replace with `\n\n` to shorten runs of blank lines. The note changes in the editor only: Ctrl+S saves it, and Ctrl+Z takes the change back.
 
 ## Browse notes
 

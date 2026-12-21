@@ -2008,6 +2008,47 @@ fn replacement_that_holds_the_query_is_not_found_again() {
 }
 
 #[test]
+fn replace_all_runs_of_spaces() {
+    let tmp = tempfile::tempdir().unwrap();
+    let spaces = " ".repeat(28);
+    fs::write(tmp.path().join("20261203_090000-aaa.md"), format!("TITLE\nhost{spaces}db01\nhost db02\n")).unwrap();
+    let mut h = harness(tmp.path());
+    edit_note(&mut h, "TITLE");
+    press(&mut h, Modifiers::COMMAND, Key::H);
+    type_text(&mut h, &spaces);
+    // Only the run of 28 spaces matches, not the single space.
+    h.get_by_label("1 of 1");
+    h.state_mut().find.with = ";".into();
+    h.run();
+    h.get_by_label("Replace all").click();
+    h.run();
+    assert_eq!(h.state().session.text, "TITLE\nhost;db01\nhost db02\n");
+}
+
+#[test]
+fn replace_tabs_and_line_breaks_with_escapes() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261203_090000-aaa.md"), "TITLE\na\tb\n\n\n\nc\n").unwrap();
+    let mut h = harness(tmp.path());
+    edit_note(&mut h, "TITLE");
+    press(&mut h, Modifiers::COMMAND, Key::H);
+    type_text(&mut h, "\\t");
+    h.get_by_label("1 of 1");
+    h.state_mut().find.with = " | ".into();
+    h.run();
+    h.get_by_label("Replace all").click();
+    h.run();
+    assert_eq!(h.state().session.text, "TITLE\na | b\n\n\n\nc\n");
+    // Four line breaks: the first three become two, so three are left.
+    h.state_mut().find.query = "\\n\\n\\n".into();
+    h.state_mut().find.with = "\\n\\n".into();
+    h.run();
+    h.get_by_label("Replace all").click();
+    h.run();
+    assert_eq!(h.state().session.text, "TITLE\na | b\n\n\nc\n");
+}
+
+#[test]
 fn insert_timestamp_from_the_context_menu() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());

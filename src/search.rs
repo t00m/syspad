@@ -271,9 +271,83 @@ pub fn find_all(text: &str, term: &str) -> Vec<Range<usize>> {
     found
 }
 
-/// The folded term for text typed in the find bar, spaces included.
-pub fn find_term(typed: &str) -> String {
-    collapse(&fold(typed))
+/// Text typed in the find bar with `\t`, `\n` and `\r` turned into a tab, a line break and a carriage return.
+/// `\\` is one backslash. Any other backslash stays as typed.
+pub fn unescape(typed: &str) -> String {
+    let mut out = String::with_capacity(typed.len());
+    let mut chars = typed.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('t') => out.push('\t'),
+            Some('n') => out.push('\n'),
+            Some('r') => out.push('\r'),
+            Some('\\') => out.push('\\'),
+            Some(other) => {
+                out.push('\\');
+                out.push(other);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
+/// Note text as the find bar shows it: the reverse of `unescape`.
+pub fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Folds text char by char, keeping every space, tab and line break, and remembers where each folded char came from.
+fn fold_exact_map(text: &str) -> (String, Vec<usize>) {
+    let mut folded = String::new();
+    let mut origin = Vec::new();
+    for (i, ch) in text.chars().enumerate() {
+        if ch.is_ascii() {
+            folded.push(ch.to_ascii_lowercase());
+            origin.push(i);
+            continue;
+        }
+        for f in fold(&ch.to_string()).chars() {
+            folded.push(f);
+            origin.push(i);
+        }
+    }
+    (folded, origin)
+}
+
+/// Where the find bar term is in the text, as char ranges. Case and accents don't matter; whitespace must match exactly.
+pub fn find_exact(text: &str, term: &str) -> Vec<Range<usize>> {
+    let term = fold_exact_map(term).0;
+    if term.is_empty() {
+        return Vec::new();
+    }
+    let (folded, origin) = fold_exact_map(text);
+    let (mut byte, mut pos) = (0, 0);
+    let mut found: Vec<Range<usize>> = Vec::new();
+    for (at, m) in folded.match_indices(term.as_str()) {
+        pos += folded[byte..at].chars().count();
+        byte = at;
+        let range = origin[pos]..origin[pos + m.chars().count() - 1] + 1;
+        // A letter like `ß` folds to two chars and can match twice.
+        if found.last().is_none_or(|last| last.end <= range.start) {
+            found.push(range);
+        }
+    }
+    found
 }
 
 /// Char range of the match that the result row of this search shows.
@@ -527,7 +601,7 @@ mod tests {
 
     fn texts(text: &str, typed: &str) -> Vec<String> {
         let chars: Vec<char> = text.chars().collect();
-        find_all(text, &find_term(typed)).into_iter().map(|r| chars[r].iter().collect()).collect()
+        find_all(text, &collapse(&fold(typed))).into_iter().map(|r| chars[r].iter().collect()).collect()
     }
 
     #[test]
@@ -539,6 +613,35 @@ mod tests {
         assert_eq!(texts("aaa", "aa"), ["aa"]);
         assert_eq!(texts("abc", "  "), Vec::<String>::new());
         assert_eq!(texts("", "a"), Vec::<String>::new());
+    }
+
+    fn exact(text: &str, typed: &str) -> Vec<String> {
+        let chars: Vec<char> = text.chars().collect();
+        find_exact(text, &unescape(typed)).into_iter().map(|r| chars[r].iter().collect()).collect()
+    }
+
+    #[test]
+    fn find_exact_matches_whitespace_as_typed() {
+        assert_eq!(exact("a  b a b", "  "), ["  "]);
+        assert_eq!(exact("a  b a b", " "), [" ", " ", " ", " "]);
+        assert_eq!(exact("disk\n  full, disk full", "disk full"), ["disk full"]);
+        assert_eq!(exact("a\tb", "\\t"), ["\t"]);
+        assert_eq!(exact("x\n\n\ny", "\\n\\n"), ["\n\n"]);
+        // Case and accents still don't matter.
+        assert_eq!(exact("Café CAFE", "cafe"), ["Café", "CAFE"]);
+        assert_eq!(exact("Straße", "ss"), ["ß"]);
+        assert_eq!(exact("abc", ""), Vec::<String>::new());
+    }
+
+    #[test]
+    fn unescape_and_escape() {
+        assert_eq!(unescape(r"a\tb\nc\rd\\e"), "a\tb\nc\rd\\e");
+        // Other backslashes stay as typed.
+        assert_eq!(unescape(r"C:\Users\x\"), r"C:\Users\x\");
+        for text in ["a\tb\nc\r\n", r"C:\temp\new", "plain"] {
+            assert_eq!(unescape(&escape(text)), text);
+        }
+        assert_eq!(escape("a\tb\n\\"), r"a\tb\n\\");
     }
 
     #[test]

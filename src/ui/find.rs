@@ -5,7 +5,7 @@ use std::ops::Range;
 use eframe::egui;
 
 use super::{editor, SyspadApp};
-use crate::search::{find_all, find_term, locate};
+use crate::search::{escape, find_exact, locate, unescape};
 
 const FIND_ID: &str = "find-in-note";
 
@@ -41,7 +41,7 @@ impl Find {
             return &[];
         }
         if self.key.0 != self.query || self.key.1 != text {
-            self.matches = find_all(text, &find_term(&self.query));
+            self.matches = find_exact(text, &unescape(&self.query));
             self.key = (self.query.clone(), text.to_string());
             // Edits can move the match away.
             if self.current.as_ref().is_some_and(|c| !self.matches.contains(c)) {
@@ -83,7 +83,8 @@ impl SyspadApp {
         };
         self.find.open = true;
         self.find.focus = false;
-        self.find.query = self.session.text.chars().skip(range.start).take(range.len()).collect();
+        // Escaped, so a line break or a backslash in the match finds it again.
+        self.find.query = escape(&self.session.text.chars().skip(range.start).take(range.len()).collect::<String>());
         self.go_to(range, ctx);
     }
 
@@ -120,11 +121,12 @@ impl SyspadApp {
         };
         let text = &self.session.text;
         let bytes = editor::byte_at(text, range.start)..editor::byte_at(text, range.end);
-        self.session.text.replace_range(bytes, &self.find.with);
+        let with = unescape(&self.find.with);
+        self.session.text.replace_range(bytes, &with);
         self.session.mark_typing(super::now());
         self.find.current = None;
         // The next match starts after the new text, so a replacement that holds the query is not found again.
-        editor::set_cursor(self, ctx, range.start + self.find.with.chars().count());
+        editor::set_cursor(self, ctx, range.start + with.chars().count());
         self.preview = false;
         let left = self.find.matches(&self.session.text).len();
         if left == 0 {
@@ -142,7 +144,7 @@ impl SyspadApp {
             return;
         }
         let at = editor::cursor(self, ctx);
-        let with = self.find.with.clone();
+        let with = unescape(&self.find.with);
         // From the end, so the ranges before stay right.
         for range in matches.iter().rev() {
             let text = &self.session.text;
@@ -191,7 +193,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         let matches = app.find.matches(&app.session.text);
         let at = current.and_then(|c| matches.iter().position(|m| *m == c));
         let count = match (at, matches.len()) {
-            (_, 0) if find_term(&app.find.query).is_empty() => String::new(),
+            (_, 0) if app.find.query.is_empty() => String::new(),
             (_, 0) => crate::tr!("find-none"),
             (Some(i), n) => crate::tr!("find-position", at = i.saturating_add(1), n = n),
             (None, n) => crate::tr!("find-count", n = n),
