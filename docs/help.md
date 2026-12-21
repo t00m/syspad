@@ -57,7 +57,7 @@ Each note you open gets its own tab above the editor.
 - A note you open shows in the preview, unless it has nothing after its metadata. New notes, notes from a template and duplicates open in the editor.
 - Every tab keeps its own undo history and preview setting.
 - The tab of a note with unsaved changes is red. Hover it to see the file name and `not saved`. Several tabs can be red at once.
-- syspad remembers the notes open in tabs, the window size and the widths of the side panels, and opens them again at the next start. They are kept for this computer in `.syspad.layout` in the notes folder. A new note that was never saved is not remembered.
+- syspad remembers the notes open in tabs, the window size, the widths of the side panels and whether the notes show as a tree or a list, and restores them at the next start. They are kept for this computer in `.syspad.layout` in the notes folder. A new note that was never saved is not remembered.
 
 ## Editor top bar
 
@@ -215,7 +215,14 @@ The left panel has seven views. Pick one in the dropdown next to the ☰ menu, o
 
 **Notes** starts with the notes of this month and last month: the **Recent** period. The last row says how many older notes are hidden; click **Show all** to see them all.
 
-In **Notes**, the notes sit in a tree: year (`2026 (42)`), month (`12 December (17)`), day (`17 Thu (3)`), then the notes, newest first. Click a row to show or hide what is under it; each note shows its time, project and title. The newest year, month and day start open. A search opens every row with a match. A note you open from elsewhere, such as quick open, opens its year, month and day.
+In **Notes**, the notes sit in a tree: year (`2026 (42)`), month (`12 December (17)`), day (`17 Thu (3)`), then the notes, newest first. Click a row to show or hide what is under it; each note shows its time, project and title. The newest year, month and day start open. A note you open from elsewhere, such as quick open, opens its year, month and day.
+
+The icons at the right of the note count change how the notes show:
+
+- **Expand all** opens every year, month and day of the tree. **Collapse all** closes them, so only the years stay.
+- **Show as list** shows the notes one below the other with their date and time, newest first. **Show as tree** goes back to the tree.
+
+A search shows its results as a list, and clearing it brings your tree back. You can switch to the tree during a search too: it starts with every row open. syspad remembers one choice for browsing and one for searching.
 
 Narrow the list down with:
 

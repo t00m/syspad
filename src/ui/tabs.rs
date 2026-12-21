@@ -386,14 +386,18 @@ impl SyspadApp {
         self.layout.active = active;
         self.layout.find_regex = self.find.regex;
         self.layout.search_regex = self.sidebar.regex;
+        self.layout.browse_list = self.sidebar.browse_list;
+        self.layout.search_tree = self.sidebar.search_tree;
         // A layout that can't be written only costs the next run its sizes.
         let _ = self.layout.save(self.store.dir());
     }
 
-    /// Opens the notes that were open in tabs when syspad last closed, if they still exist, and sets the regex toggles as they were.
+    /// Opens the notes that were open in tabs when syspad last closed, if they still exist, and sets the regex toggles and the layout of the notes as they were.
     pub(super) fn restore_tabs(&mut self) {
         self.find.regex = self.layout.find_regex;
         self.sidebar.regex = self.layout.search_regex;
+        self.sidebar.browse_list = self.layout.browse_list;
+        self.sidebar.search_tree = self.layout.search_tree;
         let names = std::mem::take(&mut self.layout.tabs);
         let mut opened = Vec::new();
         for (i, name) in names.iter().enumerate() {

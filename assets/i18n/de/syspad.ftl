@@ -261,6 +261,10 @@ sidebar-older = { $n ->
    *[other] { $n } ältere Notizen ·
 }
 sidebar-show-all = Alle zeigen
+sidebar-expand = Alle aufklappen
+sidebar-collapse = Alle zuklappen
+sidebar-as-list = Als Liste zeigen
+sidebar-as-tree = Als Baum zeigen
 sidebar-metadata = Metadaten:
 sidebar-metadata-hover = Die Notizen zeigen, deren Metadaten diesen Wert haben. Filter addieren sich.
 sidebar-is = ist

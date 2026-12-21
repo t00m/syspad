@@ -7502,12 +7502,19 @@ fn search_notes(h: &mut Harness<'_, SyspadApp>, text: &str) {
     h.run();
 }
 
+/// Clicks a button of the note count line, by its name.
+fn list_button(h: &mut Harness<'_, SyspadApp>, name: &str) {
+    h.get_by_role_and_label(Role::Button, name).click();
+    h.run();
+}
+
 #[test]
 fn search_expands_every_day() {
     let tmp = tempfile::tempdir().unwrap();
     notes_on_two_days(tmp.path());
     let mut h = harness(tmp.path());
     search_notes(&mut h, "a");
+    list_button(&mut h, "Show as tree");
     h.get_by_label(&day_label("2026-12-15", 1, true));
     h.get_by_label_contains("Delta");
 }
@@ -7518,6 +7525,7 @@ fn clearing_the_search_brings_back_the_days() {
     notes_on_two_days(tmp.path());
     let mut h = harness(tmp.path());
     search_notes(&mut h, "a");
+    list_button(&mut h, "Show as tree");
     h.get_by_label(&day_label("2026-12-15", 1, true)).click();
     h.run();
     assert!(h.query_by_label_contains("Delta").is_none());
@@ -7697,6 +7705,7 @@ fn search_opens_every_level() {
     notes_tree(tmp.path());
     let mut h = harness(tmp.path());
     search_notes(&mut h, "t");
+    list_button(&mut h, "Show as tree");
     h.get_by_label(&group_label("2025", 1, true));
     h.get_by_label(&group_label("06 June", 1, true));
     h.get_by_label(&group_label("01 Sun", 1, true));
@@ -7711,6 +7720,141 @@ fn search_opens_every_level() {
     h.get_by_label(&group_label("2025", 1, false));
     h.get_by_label(&group_label("15 Tue", 1, false));
     h.get_by_label(&group_label("17 Thu", 2, true));
+}
+
+#[test]
+fn notes_switch_between_tree_and_list() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_tree(tmp.path());
+    let mut h = harness(tmp.path());
+    h.get_by_label(&group_label("2026", 4, true));
+    list_button(&mut h, "Show as list");
+    assert!(h.query_by_label_contains("2026 (").is_none());
+    assert!(h.query_by_label("Expand all").is_none() && h.query_by_label("Collapse all").is_none());
+    h.get_by_label("5 notes");
+    let rows = ["2026-12-17 10:00 db Bravo", "2026-12-17 09:05 web Alpha", "2026-12-15 08:00 db Delta", "2026-11-30 12:00 ops Echo", "2025-06-01 07:00 web Foxtrot"];
+    let tops = rows.map(|r| top_of(&h, r));
+    assert!(tops.windows(2).all(|w| w[0] < w[1]), "{tops:?}");
+    // A filter keeps the layout.
+    h.state_mut().sidebar.project = Some("web".into());
+    h.run();
+    h.get_by_label("2025-06-01 07:00 web Foxtrot");
+    h.state_mut().sidebar.project = None;
+    h.run();
+    list_button(&mut h, "Show as tree");
+    h.get_by_label(&group_label("2026", 4, true));
+    h.state_mut().sidebar.project = Some("web".into());
+    h.run();
+    h.get_by_label(&group_label("2026", 1, true));
+}
+
+#[test]
+fn a_search_shows_a_list_and_clearing_it_the_tree() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_tree(tmp.path());
+    let mut h = harness(tmp.path());
+    open_day(&mut h, "2026-12-15");
+    // Spaces are not a search.
+    search_notes(&mut h, "  ");
+    h.get_by_label(&group_label("2026", 4, true));
+    search_notes(&mut h, "t");
+    h.get_by_label("2025-06-01 07:00 web Foxtrot");
+    assert!(h.query_by_label_contains("2025 (").is_none());
+    search_notes(&mut h, "");
+    h.get_by_label(&group_label("15 Tue", 1, true));
+    h.get_by_label(&group_label("2025", 1, false));
+}
+
+#[test]
+fn browsing_and_searching_remember_their_layout() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_tree(tmp.path());
+    let mut h = harness(tmp.path());
+    list_button(&mut h, "Show as list");
+    search_notes(&mut h, "t");
+    list_button(&mut h, "Show as tree");
+    h.state_mut().save_layout();
+    let dir = tmp.path().to_path_buf();
+    let size = eframe::egui::vec2(1000.0, 700.0);
+    let mut h = Harness::builder().with_size(size).build_eframe(move |_| SyspadApp::new(dir).start(crate::import::Start::Plain));
+    h.state_mut().sidebar.period = crate::query::Period::All;
+    h.run();
+    h.get_by_label("2025-06-01 07:00 web Foxtrot");
+    search_notes(&mut h, "t");
+    h.get_by_label(&group_label("2025", 1, true));
+}
+
+#[test]
+fn expand_all_and_collapse_all() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_tree(tmp.path());
+    let mut h = harness(tmp.path());
+    list_button(&mut h, "Expand all");
+    for name in ["Alpha", "Bravo", "Delta", "Echo", "Foxtrot"] {
+        h.get_by_label_contains(name);
+    }
+    click_row(&mut h, "Foxtrot", Modifiers::COMMAND);
+    list_button(&mut h, "Collapse all");
+    h.run();
+    h.get_by_label(&group_label("2026", 4, false));
+    h.get_by_label(&group_label("2025", 1, false));
+    assert!(h.query_by_label_contains("December").is_none());
+    assert!(selected(&h).is_empty());
+    // The levels below are closed too.
+    h.get_by_label(&group_label("2026", 4, false)).click();
+    h.run();
+    h.get_by_label(&group_label("12 December", 3, false));
+}
+
+#[test]
+fn collapse_all_in_a_search_leaves_the_browsing_tree() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_tree(tmp.path());
+    let mut h = harness(tmp.path());
+    search_notes(&mut h, "t");
+    list_button(&mut h, "Show as tree");
+    list_button(&mut h, "Collapse all");
+    h.get_by_label(&group_label("2025", 1, false));
+    list_button(&mut h, "Expand all");
+    h.get_by_label_contains("Foxtrot");
+    list_button(&mut h, "Collapse all");
+    search_notes(&mut h, "");
+    h.get_by_label(&group_label("17 Thu", 2, true));
+    h.get_by_label(&group_label("2025", 1, false));
+}
+
+#[test]
+fn list_rows_work_as_tree_rows() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_tree(tmp.path());
+    let mut h = harness(tmp.path());
+    list_button(&mut h, "Show as list");
+    click_row(&mut h, "Alpha", Modifiers::COMMAND);
+    click_row(&mut h, "Echo", Modifiers::SHIFT);
+    assert_eq!(selected(&h), ["20261130_120000-ops.md", "20261215_080000-db.md", "20261217_090500-web.md"]);
+    let at = h.get_by_label_contains("Foxtrot").rect().center();
+    right_click(&mut h, at);
+    h.get_by_label("Duplicate");
+    assert!(h.query_by_label("Show in Notes").is_none(), "the note is in Notes already");
+}
+
+#[test]
+fn show_in_notes_scrolls_the_list() {
+    let tmp = tempfile::tempdir().unwrap();
+    for n in 0..200 {
+        fs::write(tmp.path().join(format!("202612{:02}_{:02}0000-infra.md", n % 28 + 1, n / 28)), format!("Note {n}")).unwrap();
+    }
+    fs::write(tmp.path().join("20250601_070000-web.md"), "Foxtrot").unwrap();
+    let mut h = harness(tmp.path());
+    list_button(&mut h, "Show as list");
+    let row = "2025-06-01 07:00 web Foxtrot";
+    assert!(h.query_by_label(row).is_none(), "the oldest note starts out of view");
+    let meta = h.state().notes.iter().find(|n| n.title == "Foxtrot").cloned().unwrap();
+    let ctx = h.ctx.clone();
+    super::sidebar::show_in_notes(h.state_mut(), meta, &ctx);
+    // The scroll bar fades in over a few frames.
+    h.run_steps(15);
+    h.get_by_label(row);
 }
 
 #[test]

@@ -31,6 +31,9 @@ pub(super) struct SidebarState {
     pub query: String,
     /// The search is a regular expression.
     pub regex: bool,
+    /// The notes show as a list while browsing, and as a tree in a search. Off is the default layout.
+    pub browse_list: bool,
+    pub search_tree: bool,
     pub project: Option<String>,
     pub period: Period,
     /// Metadata filters: a note must give each value to its property.
@@ -72,6 +75,8 @@ impl Default for SidebarState {
             open_repos: false,
             query: String::new(),
             regex: false,
+            browse_list: false,
+            search_tree: false,
             project: None,
             period: Period::recent(Local::now().date_naive()),
             meta_filters: Vec::new(),
@@ -93,6 +98,17 @@ impl Default for SidebarState {
 }
 
 impl SidebarState {
+    /// True if the notes show as a tree. Browsing and searching each keep their own choice.
+    fn as_tree(&self) -> bool {
+        if self.query.trim().is_empty() { !self.browse_list } else { self.search_tree }
+    }
+
+    /// Switches between tree and list, for browsing or for searching, whichever is on.
+    fn switch_layout(&mut self) {
+        let choice = if self.query.trim().is_empty() { &mut self.browse_list } else { &mut self.search_tree };
+        *choice = !*choice;
+    }
+
     /// Adds a metadata filter, unless the same one is set already. Values ignore case, as the filter does.
     pub fn add_filter(&mut self, key: &str, value: &str) {
         let same = |(k, v): &MetaFilter| k == key && v.to_lowercase() == value.to_lowercase();
@@ -186,16 +202,42 @@ pub(super) struct Days {
 }
 
 impl Days {
-    /// True if the row shows what is under it. `newest` is the date of the newest note in the list: its year, month
-    /// and day are open unless the user closed them. While searching, every row is open unless closed during this
-    /// search.
-    pub fn is_open(&mut self, node: Node, newest: NaiveDate, query: &str) -> bool {
+    /// True if there is a search. A new text forgets the rows closed during the last one.
+    fn searching(&mut self, query: &str) -> bool {
         let query = query.trim();
         if self.search_for != query {
             self.search_for = query.to_string();
             self.search_closed.clear();
         }
-        if !query.is_empty() {
+        !query.is_empty()
+    }
+
+    /// Opens or closes the year, month and day of every date.
+    pub fn set_all(&mut self, dates: impl Iterator<Item = NaiveDate>, open: bool, query: &str) {
+        let searching = self.searching(query);
+        for node in dates.flat_map(Node::path) {
+            let (add, remove) = match (searching, open) {
+                (true, true) => {
+                    self.search_closed.remove(&node);
+                    continue;
+                }
+                (true, false) => {
+                    self.search_closed.insert(node);
+                    continue;
+                }
+                (false, true) => (&mut self.opened, &mut self.closed),
+                (false, false) => (&mut self.closed, &mut self.opened),
+            };
+            remove.remove(&node);
+            add.insert(node);
+        }
+    }
+
+    /// True if the row shows what is under it. `newest` is the date of the newest note in the list: its year, month
+    /// and day are open unless the user closed them. While searching, every row is open unless closed during this
+    /// search.
+    pub fn is_open(&mut self, node: Node, newest: NaiveDate, query: &str) -> bool {
+        if self.searching(query) {
             return !self.search_closed.contains(&node);
         }
         self.opened.contains(&node) || (node.holds(newest) && !self.closed.contains(&node))
@@ -516,6 +558,7 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     ui.separator();
     // Recent never limits a search or a metadata filter. Without them, the notes it hides are counted, from the same search.
     let recent = matches!(s.period, Period::Recent(_));
+    let tree = s.as_tree();
     let asked = if recent { Period::All } else { s.period };
     let found = s.cache.rows(&app.index, app.index_gen, (&s.query, s.regex), s.project.as_deref(), asked, &s.meta_filters);
     let limit = recent && s.query.trim().is_empty() && s.meta_filters.is_empty();
@@ -523,25 +566,73 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
         found.iter().filter(|(m, _)| !limit || s.period.contains(m.timestamp)).map(|(m, line)| (m, line.as_str())).collect();
     let hidden = found.len() - rows.len();
     let invalid = s.regex.then(|| crate::search::pattern(&s.query).err()).flatten();
-    match invalid {
-        Some(e) => {
-            ui.label(egui::RichText::new(crate::tr!("find-invalid")).color(ui.visuals().warn_fg_color)).on_hover_text(e.to_string());
-        }
-        None => note_count(ui, rows.len()),
+    let picked = count_row(ui, rows.len(), invalid.map(|e| e.to_string()), tree);
+    if let Some(ListButton::Expand | ListButton::Collapse) = picked {
+        s.days.set_all(rows.iter().map(|(n, _)| n.timestamp.date()), picked == Some(ListButton::Expand), &s.query);
     }
+    let switch = picked == Some(ListButton::Switch);
+    let shape = if tree { Shape::Tree(&mut s.days, &s.query) } else { Shape::List };
     if hidden == 0 {
-        return note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open, Some((&mut s.days, &s.query)), &mut s.scroll_to);
+        let action = note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open, shape, &mut s.scroll_to);
+        if switch {
+            s.switch_layout();
+        }
+        return action;
     }
     // The list scrolls in what is left above the older row, so the row stays in sight.
     let spacing = ui.spacing();
     let reserve = spacing.interact_size.y + 3.0 * spacing.item_spacing.y + 1.0;
     let size = egui::vec2(ui.available_width(), (ui.available_height() - reserve).max(0.0));
-    let days = Some((&mut s.days, s.query.as_str()));
-    let action = ui.allocate_ui(size, |ui| note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open, days, &mut s.scroll_to)).inner;
+    let action = ui.allocate_ui(size, |ui| note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open, shape, &mut s.scroll_to)).inner;
+    if switch {
+        s.switch_layout();
+    }
     if older_row(ui, hidden) {
         s.period = Period::All;
     }
     action
+}
+
+/// A button of the note count line.
+#[derive(Clone, Copy, PartialEq)]
+enum ListButton {
+    Expand,
+    Collapse,
+    Switch,
+}
+
+/// The number of notes, or that the pattern is not valid, then at the right end the buttons of the tree and the one
+/// that switches between tree and list. Returns the button clicked.
+fn count_row(ui: &mut egui::Ui, count: usize, invalid: Option<String>, tree: bool) -> Option<ListButton> {
+    use egui_phosphor::regular as ph;
+    let mut picked = None;
+    let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let mut button = |ui: &mut egui::Ui, glyph: &str, name: String, what: ListButton| {
+            let resp = ui.add(egui::Button::new(icon_text(ui, glyph, "")).frame_when_inactive(false));
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+            if resp.on_hover_text(&name).clicked() {
+                picked = Some(what);
+            }
+        };
+        // Right to left. The switch shows the layout it goes to.
+        if tree {
+            button(ui, ph::LIST_BULLETS, crate::tr!("sidebar-as-list"), ListButton::Switch);
+            if count > 0 {
+                button(ui, ph::MINUS_SQUARE, crate::tr!("sidebar-collapse"), ListButton::Collapse);
+                button(ui, ph::PLUS_SQUARE, crate::tr!("sidebar-expand"), ListButton::Expand);
+            }
+        } else {
+            button(ui, ph::TREE_VIEW, crate::tr!("sidebar-as-tree"), ListButton::Switch);
+        }
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| match invalid {
+            Some(e) => {
+                ui.label(egui::RichText::new(crate::tr!("find-invalid")).color(ui.visuals().warn_fg_color)).on_hover_text(e);
+            }
+            None => note_count(ui, count),
+        });
+    });
+    picked
 }
 
 /// Last row of a Recent list: how many notes it hides, and a link to show them. True on a click.
@@ -638,7 +729,7 @@ fn bookmarks(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     note_count(ui, list.len());
     let rows: Vec<_> = list.iter().map(|n| (*n, n.title.as_str())).collect();
     let open = app.open_notes();
-    note_list(ui, &rows, &app.bookmarks, &mut app.sidebar.selection, &open, None, &mut None)
+    note_list(ui, &rows, &app.bookmarks, &mut app.sidebar.selection, &open, Shape::Bookmarks, &mut None)
 }
 
 pub(super) fn period_kind(p: Period) -> String {
@@ -998,15 +1089,25 @@ enum Row {
     Note(usize),
 }
 
-/// One row per note with a menu. Notes open in tabs are tinted. With `days`, the notes sit under a row per day,
-/// which opens and closes on a click; `days` also holds the search text. Updates the selection; returns any other action.
+/// How a note list shows its notes.
+enum Shape<'a> {
+    /// A flat list outside the Notes view.
+    Bookmarks,
+    /// A flat list in the Notes view.
+    List,
+    /// Under year, month and day rows, with the rows that are open and the search text.
+    Tree(&'a mut Days, &'a str),
+}
+
+/// One row per note with a menu. Notes open in tabs are tinted. In a tree, the year, month and day rows open and
+/// close on a click. Updates the selection; returns any other action.
 fn note_list(
     ui: &mut egui::Ui,
     list: &[(&NoteMeta, &str)],
     bookmarks: &Bookmarks,
     selection: &mut Selection,
     open: &OpenNotes,
-    mut days: Option<(&mut Days, &str)>,
+    mut shape: Shape<'_>,
     scroll_to: &mut Option<PathBuf>,
 ) -> Option<RowAction> {
     if list.is_empty() {
@@ -1015,9 +1116,9 @@ fn note_list(
         return None;
     }
     let newest = list[0].0.timestamp.date();
-    let rows: Vec<Row> = match &mut days {
-        None => (0..list.len()).map(Row::Note).collect(),
-        Some((days, query)) => {
+    let rows: Vec<Row> = match &mut shape {
+        Shape::Bookmarks | Shape::List => (0..list.len()).map(Row::Note).collect(),
+        Shape::Tree(days, query) => {
             let mut rows = Vec::new();
             tree_rows(list, 0, days, newest, query, &mut rows);
             rows
@@ -1029,12 +1130,13 @@ fn note_list(
         let paths: BTreeSet<&Path> = shown.iter().map(|(n, _)| n.path.as_path()).collect();
         selection.paths.retain(|p| paths.contains(p.as_path()));
     }
-    let grouped = days.is_some();
+    let grouped = matches!(shape, Shape::Tree(..));
+    let in_notes = !matches!(shape, Shape::Bookmarks);
     let time_format = if grouped { DAY_TIME_FORMAT } else { TIME_FORMAT };
     let mut clicked = None;
     let mut toggled = None;
     let row_height = ui.spacing().interact_size.y.max(ui.text_style_height(&egui::TextStyle::Body));
-    let mut area = egui::ScrollArea::vertical().id_salt("note-list");
+    let mut area = egui::ScrollArea::vertical().id_salt(if grouped { "note-tree" } else { "note-list" });
     // Show in Notes: the row of the note comes into view, a third down the list.
     if let Some(path) = scroll_to.take()
         && let Some(at) = rows.iter().position(|r| matches!(r, Row::Note(i) if list[*i].0.path == path))
@@ -1061,7 +1163,7 @@ fn note_list(
                     ui.add_space(3.0 * DAY_INDENT);
                 }
                 let dots = egui::Button::new("•••").small().frame(false);
-                egui::containers::menu::MenuButton::from_button(dots).ui(ui, |ui| note_menu(ui, n, marked, &open.targets, grouped, &mut clicked));
+                egui::containers::menu::MenuButton::from_button(dots).ui(ui, |ui| note_menu(ui, n, marked, &open.targets, in_notes, &mut clicked));
                 let selected = selection.paths.contains(&n.path);
                 let label = row_text(ui, n, text, marked, selected, time_format);
                 // Painted behind the row afterwards, so the hover effect still shows on top.
@@ -1079,7 +1181,7 @@ fn note_list(
                     let shape = egui::epaint::RectShape::new(resp.rect, radius, fill, stroke, egui::StrokeKind::Inside);
                     ui.painter().set(behind, shape);
                 }
-                resp.context_menu(|ui| note_menu(ui, n, marked, &open.targets, grouped, &mut clicked));
+                resp.context_menu(|ui| note_menu(ui, n, marked, &open.targets, in_notes, &mut clicked));
                 if resp.clicked() {
                     let modifiers = ui.input(|i| i.modifiers);
                     if modifiers.command || modifiers.shift {
@@ -1094,7 +1196,7 @@ fn note_list(
             ui.scope_builder(egui::UiBuilder::new().scope_id(id), |ui| ui.horizontal(row));
         }
     });
-    if let (Some(node), Some((days, query))) = (toggled, days) {
+    if let (Some(node), Shape::Tree(days, query)) = (toggled, shape) {
         days.toggle(node, newest, query);
     }
     clicked

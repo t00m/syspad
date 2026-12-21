@@ -24,6 +24,9 @@ pub struct Layout {
     /// The regex toggles of the find bar and of the notes search.
     pub find_regex: bool,
     pub search_regex: bool,
+    /// The notes show as a list while browsing, and as a tree in a search. Off is the default layout.
+    pub browse_list: bool,
+    pub search_tree: bool,
 }
 
 pub fn path(notes_dir: &Path) -> PathBuf {
@@ -65,6 +68,8 @@ impl Layout {
                 "active" => l.active = value.parse().unwrap_or(0),
                 "find_regex" => l.find_regex = value == "on",
                 "search_regex" => l.search_regex = value == "on",
+                "browse_list" => l.browse_list = value == "on",
+                "search_tree" => l.search_tree = value == "on",
                 _ => {}
             }
         }
@@ -88,7 +93,13 @@ impl Layout {
         if !self.tabs.is_empty() {
             out.push_str(&format!("active = {}\n", self.active));
         }
-        for (key, on) in [("find_regex", self.find_regex), ("search_regex", self.search_regex)] {
+        let toggles = [
+            ("find_regex", self.find_regex),
+            ("search_regex", self.search_regex),
+            ("browse_list", self.browse_list),
+            ("search_tree", self.search_tree),
+        ];
+        for (key, on) in toggles {
             if on {
                 out.push_str(&format!("{key} = on\n"));
             }
@@ -120,6 +131,8 @@ mod tests {
             active: 1,
             find_regex: true,
             search_regex: false,
+            browse_list: true,
+            search_tree: true,
         };
         let tmp = tempfile::tempdir().unwrap();
         l.save(tmp.path()).unwrap();
