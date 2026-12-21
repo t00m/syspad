@@ -8770,23 +8770,95 @@ fn tasks_view_lists_open_records_and_boxes() {
     assert_eq!(open, Some(tmp.path().join("20261203_090000-db01.md")));
 }
 
+/// Ctrl+V of a small red picture.
+fn paste_picture(h: &mut Harness<'_, SyspadApp>) {
+    let image = eframe::egui::ColorImage::new([4, 3], vec![eframe::egui::Color32::RED; 12]);
+    h.event(eframe::egui::Event::PasteImage(std::sync::Arc::new(image)));
+    h.run();
+}
+
+/// Names of the files in the images folder.
+fn pasted_files(dir: &Path) -> Vec<String> {
+    let Ok(files) = fs::read_dir(dir.join("resources/images")) else { return Vec::new() };
+    files.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect()
+}
+
 #[test]
 fn a_pasted_picture_is_saved_and_linked() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
     type_text(&mut h, "Error on web01:\n");
-    let image = eframe::egui::ColorImage::new([4, 3], vec![eframe::egui::Color32::RED; 12]);
-    h.event(eframe::egui::Event::PasteImage(std::sync::Arc::new(image)));
-    h.run();
-    let dir = tmp.path().join("resources/images");
-    let names: Vec<String> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    paste_picture(&mut h);
+    h.get_by_label("Paste picture");
+    assert!(pasted_files(tmp.path()).is_empty(), "nothing is saved before the user agrees");
+    // Enter takes the suggested name.
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    let names = pasted_files(tmp.path());
     assert_eq!(names.len(), 1, "{names:?}");
     assert!(names[0].starts_with("screenshot-") && names[0].ends_with(".png"));
-    let png = image::open(dir.join(&names[0])).unwrap();
+    let png = image::open(tmp.path().join("resources/images").join(&names[0])).unwrap();
     assert_eq!((png.width(), png.height()), (4, 3));
     let text = h.state().session.text.clone();
     assert_eq!(text, format!("Error on web01:\n![{0}](resources/images/{0})", names[0]));
     h.get_by_label_contains("Pasted picture");
+    // Typing goes on in the note.
+    type_text(&mut h, "!");
+    assert!(h.state().session.text.ends_with(".png)!"));
+}
+
+#[test]
+fn a_pasted_picture_gets_a_name_and_an_alternative_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    paste_picture(&mut h);
+    // The suggested name is selected, so typing replaces it. A typed extension is not doubled.
+    type_text(&mut h, "disk full.PNG");
+    press(&mut h, Modifiers::NONE, Key::Tab);
+    type_text(&mut h, r"Usage of C:\ [db01]");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(pasted_files(tmp.path()), ["disk full.png"]);
+    assert_eq!(h.state().session.text, r"![Usage of C:\\ \[db01\]](<resources/images/disk full.png>)");
+}
+
+#[test]
+fn a_taken_or_unusable_name_keeps_the_paste_window_open() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::create_dir_all(tmp.path().join("resources/images")).unwrap();
+    fs::write(tmp.path().join("resources/images/disk.png"), "old").unwrap();
+    let mut h = harness(tmp.path());
+    paste_picture(&mut h);
+    type_text(&mut h, "disk");
+    h.get_by_role_and_label(Role::Button, "Paste").click();
+    h.run();
+    h.get_by_label("There is already an image called disk.png");
+    assert_eq!(fs::read(tmp.path().join("resources/images/disk.png")).unwrap(), b"old");
+    // The name is selected again. One with nothing usable is refused too.
+    type_text(&mut h, "??");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.get_by_label("Give the image another name");
+    assert_eq!(h.state().session.text, "");
+    type_text(&mut h, "disk2");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(h.query_by_label("Paste picture").is_none());
+    assert_eq!(h.state().session.text, "![disk2.png](resources/images/disk2.png)");
+}
+
+#[test]
+fn cancel_pastes_no_picture() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "Error");
+    paste_picture(&mut h);
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert!(h.query_by_label("Paste picture").is_none());
+    paste_picture(&mut h);
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.query_by_label("Paste picture").is_none());
+    assert!(pasted_files(tmp.path()).is_empty());
+    assert_eq!(h.state().session.text, "Error");
+    type_text(&mut h, "!");
+    assert_eq!(h.state().session.text, "Error!");
 }
 
 #[test]

@@ -101,6 +101,25 @@ pub fn link(kind: Kind, name: &str) -> String {
     format!("{bang}[{name}]({target})")
 }
 
+/// Markdown link to an image with an alternative text; the file name stands in for an empty one.
+pub fn image_with_alt(name: &str, alt: &str) -> String {
+    let alt = alt.split_whitespace().collect::<Vec<_>>().join(" ");
+    if alt.is_empty() {
+        return link(Kind::Image, name);
+    }
+    let mut text = String::new();
+    for c in alt.chars() {
+        // These would end the text early or open a code span.
+        if matches!(c, '\\' | '[' | ']' | '`') {
+            text.push('\\');
+        }
+        text.push(c);
+    }
+    let target = format!("{}/{name}", Kind::Image.dir());
+    let target = if needs_brackets(&target) { format!("<{target}>") } else { target };
+    format!("![{text}]({target})")
+}
+
 /// `stem (n).ext` for n of 2 and more, the name itself for less.
 pub fn numbered_name(name: &str, n: u32) -> String {
     if n < 2 {
@@ -142,6 +161,12 @@ pub fn add_bytes(notes_dir: &Path, name: &str, bytes: &[u8]) -> io::Result<(Kind
             Err(e) => return Err(e),
         }
     }
+}
+
+/// Writes bytes as a new image with exactly this name. A taken name is an `AlreadyExists` error.
+pub fn add_image(notes_dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+    fs::create_dir_all(folder(notes_dir, Kind::Image))?;
+    create_file(&path(notes_dir, Kind::Image, name), bytes)
 }
 
 /// A picture as PNG bytes, from its size and its pixels as RGBA.
@@ -228,6 +253,19 @@ mod tests {
     fn image_link() {
         assert_eq!(link(Kind::Image, "error.PNG"), "![error.PNG](resources/images/error.PNG)");
         assert_eq!(link(Kind::Image, "a.jpeg"), "![a.jpeg](resources/images/a.jpeg)");
+    }
+
+    #[test]
+    fn image_link_keeps_the_alternative_text() {
+        assert_eq!(image_with_alt("a.png", "  "), "![a.png](resources/images/a.png)");
+        for alt in ["Disk usage on db01", r"C:\", "[db01] ] [", "a ` b", r"\[x\]"] {
+            let text = format!("{}\n\nThen `code`.", image_with_alt("a b.png", alt));
+            let blocks = crate::markdown::parse(&text);
+            let crate::markdown::Block::Paragraph(spans) = &blocks[0].0 else { panic!("{blocks:?}") };
+            let shown: String = spans.iter().map(|s| s.text.as_str()).collect();
+            assert_eq!(shown, alt, "{text}");
+            assert!(spans.iter().all(|s| s.image && s.link.as_deref() == Some("resources/images/a b.png")), "{spans:?}");
+        }
     }
 
     #[test]

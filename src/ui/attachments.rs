@@ -20,6 +20,16 @@ pub(super) struct RenameDialog {
     focus: bool,
 }
 
+/// A pasted picture that waits for its name and alternative text.
+pub(super) struct PasteDialog {
+    png: Vec<u8>,
+    /// The file name, without `.png`.
+    name: String,
+    alt: String,
+    error: Option<String>,
+    focus: bool,
+}
+
 /// Size as people read it: bytes, KB or MB.
 pub(super) fn size_text(bytes: u64) -> String {
     const KB: u64 = 1024;
@@ -245,10 +255,11 @@ fn show_drop(app: &mut SyspadApp, ctx: &egui::Context) {
     }
 }
 
-/// The rename dialog, the delete question and the drop question.
+/// The paste and rename dialogs, the delete question and the drop question.
 pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     show_drop(app, ctx);
     show_delete(app, ctx);
+    show_paste(app, ctx);
     let Some(d) = &mut app.attachment_dialog else { return };
     let (mut rename, mut cancel) = (false, false);
     egui::Modal::new(egui::Id::unique("attachment-rename")).show(ctx, |ui| {
@@ -320,31 +331,123 @@ fn show_delete(app: &mut SyspadApp, ctx: &egui::Context) {
 }
 
 impl SyspadApp {
-    /// Ctrl+V of a picture, such as a screenshot: saves it as a PNG in `resources/images` and links it at the cursor.
+    /// Ctrl+V of a picture, such as a screenshot: asks for its name and alternative text before it is saved.
     pub(super) fn paste_image(&mut self, ctx: &egui::Context) {
-        let images: Vec<_> = ctx.input(|i| {
-            i.events.iter().filter_map(|e| if let egui::Event::PasteImage(img) = e { Some(img.clone()) } else { None }).collect()
+        let image = ctx.input(|i| i.events.iter().find_map(|e| if let egui::Event::PasteImage(img) = e { Some(img.clone()) } else { None }));
+        let Some(image) = image else { return };
+        let [w, h] = image.resolution();
+        let rgba: Vec<u8> = image.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
+        let png = attachments::png(w as u32, h as u32, rgba).and_then(|png| match png.len() as u64 {
+            n if n > attachments::LIMIT => Err(std::io::Error::other("larger than 10 MB")),
+            _ => Ok(png),
         });
-        for image in images {
-            let [w, h] = image.resolution();
-            let rgba: Vec<u8> = image.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
-            let name = format!("screenshot-{}.png", super::now().format("%Y%m%d_%H%M%S"));
-            let saved = attachments::png(w as u32, h as u32, rgba).and_then(|bytes| attachments::add_bytes(self.store.dir(), &name, &bytes));
-            match saved {
-                Ok((kind, name)) => {
-                    super::editor::insert_block(self, ctx, &attachments::link(kind, &name));
-                    self.status = Some(crate::tr!("attach-pasted", name = name.clone()));
-                    self.commit_attachment_added(kind, &name);
-                    self.reload_attachments();
-                }
-                Err(e) => self.status = Some(crate::tr!("attach-cant-paste", error = e.to_string())),
+        match png {
+            Ok(png) => {
+                let name = format!("screenshot-{}", super::now().format("%Y%m%d_%H%M%S"));
+                self.paste_dialog = Some(PasteDialog { png, name, alt: String::new(), error: None, focus: true });
+            }
+            Err(e) => self.status = Some(crate::tr!("attach-cant-paste", error = e.to_string())),
+        }
+    }
+}
+
+/// The PNG file name for what the user typed, with or without the extension. None if nothing usable is left.
+fn png_name(typed: &str) -> Option<String> {
+    let typed = typed.trim();
+    let stem = match typed.len().checked_sub(4).and_then(|at| typed.split_at_checked(at)) {
+        Some((stem, ext)) if ext.eq_ignore_ascii_case(".png") => stem,
+        _ => typed,
+    };
+    crate::naming::sanitize_file_stem(stem).map(|s| format!("{s}.png"))
+}
+
+/// The window for a pasted picture: its file name and its alternative text.
+fn show_paste(app: &mut SyspadApp, ctx: &egui::Context) {
+    let Some(d) = &mut app.paste_dialog else { return };
+    let (mut paste, mut cancel) = (false, false);
+    let modal = egui::Modal::new(egui::Id::unique("paste-picture")).show(ctx, |ui| {
+        ui.set_width(460.0);
+        ui.heading(crate::tr!("paste-title"));
+        egui::Grid::new("paste-fields").num_columns(2).show(ui, |ui| {
+            let label = ui.label(crate::tr!("templates-name"));
+            let resp = ui
+                .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(".png");
+                    ui.add(egui::TextEdit::singleline(&mut d.name).desired_width(f32::INFINITY))
+                })
+                .inner
+                .labelled_by(label.id);
+            if std::mem::take(&mut d.focus) {
+                resp.request_focus();
+                // The whole name is selected, so typing replaces it.
+                let mut state = egui::TextEdit::load_state(ui.ctx(), resp.id).unwrap_or_default();
+                state.cursor.set_char_range(Some(egui::text::CCursorRange::select_all_str(&d.name)));
+                state.store(ui.ctx(), resp.id);
+            }
+            paste = resp.lost_focus();
+            ui.end_row();
+            let label = ui.label(crate::tr!("paste-alt"));
+            let resp = ui.add(egui::TextEdit::singleline(&mut d.alt).desired_width(f32::INFINITY)).labelled_by(label.id);
+            paste |= resp.lost_focus();
+            ui.end_row();
+        });
+        // A field left with Enter pastes; one left with Tab or a click does not.
+        paste &= ui.input(|i| i.key_pressed(egui::Key::Enter));
+        ui.label(egui::RichText::new(crate::tr!("paste-alt-help")).weak());
+        if let Some(e) = &d.error {
+            ui.colored_label(ui.visuals().error_fg_color, e);
+        }
+        ui.horizontal(|ui| {
+            paste |= ui.button(crate::tr!("paste-button")).clicked();
+            cancel = ui.button(crate::tr!("cancel")).clicked();
+        });
+    });
+    cancel |= modal.should_close();
+    if paste {
+        let saved = match png_name(&d.name) {
+            None => Err(crate::tr!("paste-bad-name")),
+            Some(name) => match attachments::add_image(app.store.dir(), &name, &d.png) {
+                Ok(()) => Ok(name),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(crate::tr!("paste-taken", name = name)),
+                Err(e) => Err(crate::tr!("attach-cant-paste", error = e.to_string())),
+            },
+        };
+        match saved {
+            Ok(name) => {
+                let link = attachments::image_with_alt(&name, &d.alt);
+                app.paste_dialog = None;
+                super::editor::insert_block(app, ctx, &link);
+                app.status = Some(crate::tr!("attach-pasted", name = name.clone()));
+                app.commit_attachment_added(Kind::Image, &name);
+                app.reload_attachments();
+            }
+            Err(e) => {
+                d.error = Some(e);
+                // Back to the name, so it can be fixed at once.
+                d.focus = true;
             }
         }
+    } else if cancel {
+        app.paste_dialog = None;
+        app.focus_editor = true;
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn png_names() {
+        let name = |typed| super::png_name(typed);
+        assert_eq!(name(" disk full "), Some("disk full.png".into()));
+        assert_eq!(name("disk.PNG"), Some("disk.png".into()));
+        assert_eq!(name("db01.example"), Some("db01.example.png".into()));
+        assert_eq!(name("año"), Some("año.png".into()));
+        assert_eq!(name("../a/b"), Some("ab.png".into()));
+        for bad in ["", "  ", ".png", "???", "con"] {
+            assert_eq!(name(bad), None, "{bad}");
+        }
+    }
+
     #[test]
     fn sizes() {
         assert_eq!(super::size_text(0), "0 B");

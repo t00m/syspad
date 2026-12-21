@@ -120,6 +120,7 @@ pub struct SyspadApp {
     images: Vec<crate::attachments::Attachment>,
     /// Attachment open in the rename dialog, and the one to confirm a delete for.
     attachment_dialog: Option<attachments::RenameDialog>,
+    paste_dialog: Option<attachments::PasteDialog>,
     attachment_delete: Option<(crate::attachments::Kind, String)>,
     /// Opens files with the system's program, and the answers still to come.
     open_file: attachments::Opener,
@@ -249,6 +250,7 @@ impl SyspadApp {
             attachments: Vec::new(),
             images: Vec::new(),
             attachment_dialog: None,
+            paste_dialog: None,
             attachment_delete: None,
             open_file: Box::new(crate::opener::open),
             opening: Vec::new(),
@@ -1075,6 +1077,7 @@ impl eframe::App for SyspadApp {
             || self.new_dialog.is_some()
             || self.retime_dialog.is_some()
             || self.attachment_dialog.is_some()
+            || self.paste_dialog.is_some()
             || self.attachment_delete.is_some()
             || self.drop_ask.is_some()
             || !self.import_reports.is_empty()
