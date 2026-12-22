@@ -456,6 +456,11 @@ mdz-readme-more = More information
 mdz-readme-spec = MDZip specification
 mdz-readme-site = MDZip website
 mdz-readme-syspad = syspad, the notepad that wrote this file
+mdz-report-same = { $name } is already in the notes folder, with the same text
+mdz-report-too-big = { $path } is bigger than { $max } MB and is not imported
+mdz-report-not-text = { $path } is not UTF-8 text and is not imported
+mdz-report-skipped = { $path }: { $why }
+mdz-report-document = The archive is one document in parts: each part becomes its own note.
 files-restored = { $n ->
     [one] Restored 1 file
    *[other] Restored { $n } files

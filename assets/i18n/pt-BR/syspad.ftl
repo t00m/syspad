@@ -456,6 +456,11 @@ mdz-readme-more = Mais informações
 mdz-readme-spec = Especificação do MDZip
 mdz-readme-site = Site do MDZip
 mdz-readme-syspad = syspad, o bloco de notas que escreveu este arquivo
+mdz-report-same = { $name } já está na pasta de notas, com o mesmo texto
+mdz-report-too-big = { $path } passa de { $max } MB e não é importado
+mdz-report-not-text = { $path } não é texto UTF-8 e não é importado
+mdz-report-skipped = { $path }: { $why }
+mdz-report-document = O arquivo compactado é um documento em partes: cada parte vira uma nota.
 files-restored = { $n ->
     [one] 1 arquivo restaurado
    *[other] { $n } arquivos restaurados

@@ -182,7 +182,7 @@ impl Archive {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::mdzip::tests::fixture;
     use std::io::Write;

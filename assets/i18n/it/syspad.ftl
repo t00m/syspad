@@ -456,6 +456,11 @@ mdz-readme-more = Altre informazioni
 mdz-readme-spec = Specifica MDZip
 mdz-readme-site = Sito di MDZip
 mdz-readme-syspad = syspad, il blocco note che ha scritto questo file
+mdz-report-same = { $name } è già nella cartella delle note, con lo stesso testo
+mdz-report-too-big = { $path } supera { $max } MB e non viene importato
+mdz-report-not-text = { $path } non è testo UTF-8 e non viene importato
+mdz-report-skipped = { $path }: { $why }
+mdz-report-document = L'archivio è un documento in più parti: ogni parte diventa una nota.
 files-restored = { $n ->
     [one] 1 file ripristinato
    *[other] { $n } file ripristinati
