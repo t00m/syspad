@@ -2,7 +2,9 @@
 
 Syspad, the best System Administrator companion.
 
-syspad is a Markdown notepad built for system administrators. Take notes fast: commands, logs, numbers, long texts and source code. Notes are plain `.md` files in a folder you choose, readable with any editor. syspad is one portable program for Linux and Windows.
+Syspad is a Markdown editor built for system administrators. Write changes, procedures, tasks, incidents, meeting minutes and reports on the fly, from a template or straight from the command line. Notes are plain `.md` files in a folder you choose, readable with any editor.
+
+It's one portable program for Linux and Windows.
 
 ![A procedure in the preview, with the Notes tree on the left and the outline on the right](docs/screenshots/note-preview.png)
 
