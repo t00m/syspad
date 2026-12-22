@@ -2759,7 +2759,7 @@ fn a_changed_path_is_asked_about_again() {
 #[test]
 fn selection_is_exported_as_saved() {
     let tmp = tempfile::tempdir().unwrap();
-    let (dir, zip) = (tmp.path().join("notes"), tmp.path().join("out.zip"));
+    let (dir, out) = (tmp.path().join("notes"), tmp.path().join("out.mdz"));
     fs::create_dir(&dir).unwrap();
     seed(&dir);
     let mut h = harness(&dir);
@@ -2769,20 +2769,137 @@ fn selection_is_exported_as_saved() {
     for t in ["Rotate logs", "Kernel update"] {
         click_row(&mut h, t, Modifiers::COMMAND);
     }
-    h.get_by_label("Export…").click();
+    h.get_by_label("Export as MDZip…").click();
     h.run();
-    // Unsaved changes are not exported, and the file keeps its name.
+    // Unsaved changes are not exported, and the files keep their names.
     h.state_mut().session.text.push_str(" now");
     h.state_mut().picker.input = "web".into();
-    export_to(&mut h, &zip);
-    assert_eq!(h.state().status.as_deref(), Some(format!("Exported 2 notes to {}", zip.display()).as_str()));
+    export_to(&mut h, &out);
+    let status = format!("Exported 2 notes and 0 images and attachments to {}", out.display());
+    assert_eq!(h.state().status.as_deref(), Some(status.as_str()));
     let rotate = "20261201_100000-ops.md";
     assert_eq!(selected(&h), [rotate, KERNEL]);
-    let back = tmp.path().join("back");
-    fs::create_dir(&back).unwrap();
-    crate::backup::restore(&back, &zip).unwrap();
-    assert_eq!(names(&back), [rotate, KERNEL]);
-    assert_eq!(read(&back, rotate), "Rotate logs");
+    let entries = crate::mdzip::export::tests::entries(&out);
+    let text = |name: &str| entries.iter().find(|(n, _)| n == name).map(|(_, b)| String::from_utf8(b.clone()).unwrap());
+    assert_eq!(text(rotate).as_deref(), Some("Rotate logs"));
+    assert_eq!(text(KERNEL).as_deref(), Some("Kernel update"));
+    assert!(text("manifest.json").is_some() && text("index.md").is_some());
+}
+
+#[test]
+fn selection_offers_mdzip_export() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    open_day(&mut h, "2026-12-01");
+    open_note(&mut h, "Rotate logs");
+    for t in ["Rotate logs", "Disk full"] {
+        click_row(&mut h, t, Modifiers::COMMAND);
+    }
+    assert_eq!(selected(&h).len(), 2);
+    h.get_by_label("Export as MDZip…");
+    assert!(h.query_by_label("Export…").is_none(), "the zip export is gone");
+    click_nth(&mut h, "•••", 1);
+    h.get_by_label("Export…");
+    // The menu item, next to the one of the selection bar.
+    assert_eq!(h.query_all_by_label("Export as MDZip…").count(), 2);
+}
+
+#[test]
+fn mdzip_export_adds_the_extension_and_takes_the_title() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("notes");
+    fs::create_dir(&dir).unwrap();
+    seed(&dir);
+    let mut h = harness(&dir);
+    open_day(&mut h, "2026-12-01");
+    open_note(&mut h, "Rotate logs");
+    for t in ["Rotate logs", "Kernel update"] {
+        click_row(&mut h, t, Modifiers::COMMAND);
+    }
+    h.get_by_label("Export as MDZip…").click();
+    h.run();
+    let d = h.state().files.as_ref().unwrap();
+    assert_eq!(d.title, "syspad notes, 2026-12-01 to 2026-12-04");
+    assert!(d.path.ends_with(".mdz") && d.path.contains("syspad-export-"), "{}", d.path);
+    h.get_by_label("Title");
+    h.state_mut().files.as_mut().unwrap().title = "Ops week".into();
+    export_to(&mut h, &tmp.path().join("notes-out"));
+    let out = tmp.path().join("notes-out.mdz");
+    let manifest = crate::mdzip::archive::open(&out).unwrap().manifest.unwrap();
+    assert_eq!(manifest["title"], "Ops week");
+    // One note: its title.
+    h.state_mut().sidebar.selection.paths.clear();
+    h.run();
+    row_menu(&mut h, 1, "Export as MDZip…");
+    assert_eq!(h.state().files.as_ref().unwrap().title, "Rotate logs");
+}
+
+#[test]
+fn mdzip_export_reports_links_out_and_missing_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("notes");
+    fs::create_dir(&dir).unwrap();
+    seed(&dir);
+    fs::write(dir.join(LOGS), format!("Rotate logs\n[k]({KERNEL})\n![g](resources/images/gone.png)\n")).unwrap();
+    let mut h = harness(&dir);
+    open_day(&mut h, "2026-12-01");
+    row_menu(&mut h, 1, "Export as MDZip…");
+    let out = tmp.path().join("one.mdz");
+    export_to(&mut h, &out);
+    let status = h.state().status.clone().unwrap();
+    assert!(status.starts_with(&format!("Exported 1 note and 0 images and attachments to {}", out.display())), "{status}");
+    assert!(status.contains("Links to notes that are not in the export: 1."), "{status}");
+    assert!(status.contains("Not found, left out: resources/images/gone.png."), "{status}");
+}
+
+#[test]
+fn mdzip_export_hides_secrets() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("notes");
+    fs::create_dir(&dir).unwrap();
+    seed(&dir);
+    fs::write(dir.join(LOGS), "Rotate logs\npassword: hunter22secret\n").unwrap();
+    let mut h = harness(&dir);
+    open_day(&mut h, "2026-12-01");
+    row_menu(&mut h, 1, "Export as MDZip…");
+    let out = tmp.path().join("one.mdz");
+    export_to(&mut h, &out);
+    h.get_by_label_contains("Found secrets: 1, in 1 note.");
+    assert!(!out.exists(), "nothing is written before the answer");
+    h.get_by_label("Export with secrets hidden").click();
+    h.run();
+    assert!(h.state().files.is_none());
+    let entries = crate::mdzip::export::tests::entries(&out);
+    let note = String::from_utf8(entries.iter().find(|(n, _)| n == LOGS).unwrap().1.clone()).unwrap();
+    assert!(note.contains("[REDACTED]") && !note.contains("hunter22secret"), "{note}");
+    assert!(read(&dir, LOGS).contains("hunter22secret"), "the note itself keeps it");
+}
+
+#[test]
+fn mdzip_export_secrets_cancel() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("notes");
+    fs::create_dir(&dir).unwrap();
+    seed(&dir);
+    fs::write(dir.join(LOGS), "Rotate logs\npassword: hunter22secret\n").unwrap();
+    let mut h = harness(&dir);
+    open_day(&mut h, "2026-12-01");
+    row_menu(&mut h, 1, "Export as MDZip…");
+    let out = tmp.path().join("one.mdz");
+    export_to(&mut h, &out);
+    h.get_by_label("Export as is");
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert!(h.state().files.is_none());
+    assert!(!out.exists());
+    // As is, the secret goes in.
+    row_menu(&mut h, 1, "Export as MDZip…");
+    export_to(&mut h, &out);
+    h.get_by_label("Export as is").click();
+    h.run();
+    let entries = crate::mdzip::export::tests::entries(&out);
+    assert!(String::from_utf8_lossy(&entries.iter().find(|(n, _)| n == LOGS).unwrap().1).contains("hunter22secret"));
 }
 
 /// Imports the files like the command line does, then opens the window with the result.

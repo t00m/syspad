@@ -318,6 +318,7 @@ note-retime = Change timestamp…
 note-bookmark = Bookmark
 note-unbookmark = Remove bookmark
 note-export = Export…
+note-export-mdzip = Export as MDZip…
 note-export-html = Export as HTML…
 note-trash = Move to trash
 note-move = Move to repository
@@ -487,6 +488,19 @@ files-export-notes-text = Saves a copy of the selected notes to a zip file.
 files-export-button = Export
 files-html-title = Export as HTML
 files-html-text = Saves the note as one web page, with its images inside. A web browser shows it, and prints it as PDF.
+files-mdzip-title = Export as MDZip
+files-mdzip-text = Saves the notes, with the images and attachments they link, to an MDZip file (.mdz) that other programs and AI tools can read.
+files-mdzip-name = Title
+files-mdzip-exported = Exported { $notes } and { $files } to { $path }
+files-mdzip-links-out = Links to notes that are not in the export: { $n }.
+files-mdzip-missing = Not found, left out: { $names }.
+files-mdzip-secrets = Found secrets: { $secrets }, in { $notes }. The archive can hold them as [REDACTED].
+files-mdzip-hide = Export with secrets hidden
+files-mdzip-as-is = Export as is
+mdz-files-count = { $n ->
+    [one] 1 image or attachment
+   *[other] { $n } images and attachments
+}
 files-hint-restore = A .zip backup or a folder
 files-hint-path = Full path
 files-browse = Browse…
@@ -975,6 +989,7 @@ save-first = Save the note first
 filter-zip = Zip file
 filter-web = Web page
 filter-md = Markdown file
+filter-mdz = MDZip file
 meta-start-change = Start a change
 meta-start-change-hover = Start a Change record that runs this procedure
 palette-start-change = Start a change from this procedure

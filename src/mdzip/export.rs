@@ -102,6 +102,11 @@ pub const SYSPAD_URL: &str = "https://github.com/t00m/syspad";
 pub const SPEC_URL: &str = "https://github.com/mdzip-project/mdzip-spec";
 pub const SITE_URL: &str = "https://mdzip.org";
 
+/// The file name the export dialog suggests.
+pub fn default_name(now: chrono::NaiveDateTime) -> String {
+    format!("syspad-export-{}.mdz", crate::naming::format_timestamp(now))
+}
+
 /// The title the export dialog suggests: the note title for one note, else the dates of the first and last note.
 pub fn default_title(notes: &[NoteMeta]) -> String {
     if let [note] = notes {

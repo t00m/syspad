@@ -16,6 +16,7 @@ pub(super) enum Kind {
     Folder,
     Export,
     Html,
+    Mdzip,
 }
 
 pub(super) struct FilesDialog {
@@ -23,6 +24,12 @@ pub(super) struct FilesDialog {
     pub path: String,
     /// Notes to export.
     pub notes: Vec<PathBuf>,
+    /// Title of an MDZip export.
+    pub title: String,
+    /// Secrets found in the notes to export, and in how many notes: the question is showing.
+    secrets: Option<(usize, usize)>,
+    /// The answer to it: true hides them in the archive.
+    hide: Option<bool>,
     /// The path the system dialog returned. It already asked about replacing the file.
     picked: Option<String>,
     /// The typed path whose file exists, and was asked about: Replace overwrites it.
@@ -37,6 +44,7 @@ enum Browse {
     SaveZip,
     SaveNote,
     SaveHtml,
+    SaveMdz,
     OpenZip,
     Folder,
 }
@@ -61,6 +69,7 @@ fn browse(what: Browse, start: &str, ctx: &egui::Context) -> Receiver<Option<Pat
     let start = typed_path(start).ok();
     // The picker runs on its own thread, which has no language: its texts are taken here.
     let (zip_name, web_name, md_name) = (crate::tr!("filter-zip"), crate::tr!("filter-web"), crate::tr!("filter-md"));
+    let mdz_name = crate::tr!("filter-mdz");
     std::thread::spawn(move || {
         let mut dialog = rfd::FileDialog::new();
         let folder = start.as_ref().and_then(|p| p.ancestors().find(|a| a.is_dir()));
@@ -71,11 +80,12 @@ fn browse(what: Browse, start: &str, ctx: &egui::Context) -> Receiver<Option<Pat
         let picked = match what {
             Browse::Folder => dialog.pick_folder(),
             Browse::OpenZip => zip(dialog).pick_file(),
-            Browse::SaveZip | Browse::SaveNote | Browse::SaveHtml => {
+            Browse::SaveZip | Browse::SaveNote | Browse::SaveHtml | Browse::SaveMdz => {
                 let name = start.as_ref().and_then(|p| p.file_name()).unwrap_or_default().to_string_lossy();
                 let dialog = match what {
                     Browse::SaveZip => zip(dialog),
                     Browse::SaveHtml => dialog.add_filter(&web_name, &["html"]),
+                    Browse::SaveMdz => dialog.add_filter(&mdz_name, &["mdz"]),
                     _ => dialog.add_filter(&md_name, &["md"]),
                 };
                 dialog.set_file_name(name).save_file()
@@ -95,6 +105,7 @@ fn target(kind: Kind, notes: usize, path: PathBuf) -> Option<(PathBuf, bool)> {
         Kind::Export if notes == 1 => "md",
         Kind::Export => "zip",
         Kind::Html => "html",
+        Kind::Mdzip => "mdz",
         Kind::Restore | Kind::Folder => return None,
     };
     Some(with_extension(path, ext))
@@ -118,9 +129,9 @@ impl SyspadApp {
             Kind::Backup => dir.parent().unwrap_or(dir).join(backup::default_name(super::now())).display().to_string(),
             Kind::Restore => String::new(),
             Kind::Folder => dir.display().to_string(),
-            Kind::Export | Kind::Html => String::new(),
+            Kind::Export | Kind::Html | Kind::Mdzip => String::new(),
         };
-        self.files = Some(FilesDialog { kind, path, notes: Vec::new(), picked: None, confirm: None, error: None, browse: None });
+        self.files = Some(FilesDialog { kind, path, notes: Vec::new(), title: String::new(), secrets: None, hide: None, picked: None, confirm: None, error: None, browse: None });
     }
 
     /// Asks where to export notes to.
@@ -131,7 +142,16 @@ impl SyspadApp {
         };
         let dir = self.store.dir();
         let path = dir.parent().unwrap_or(dir).join(name).display().to_string();
-        self.files = Some(FilesDialog { kind: Kind::Export, path, notes, picked: None, confirm: None, error: None, browse: None });
+        self.files = Some(FilesDialog { kind: Kind::Export, path, notes, title: String::new(), secrets: None, hide: None, picked: None, confirm: None, error: None, browse: None });
+    }
+
+    /// Asks where to export notes as an MDZip archive, and its title.
+    pub(super) fn open_export_mdzip(&mut self, notes: Vec<PathBuf>) {
+        let dir = self.store.dir();
+        let path = dir.parent().unwrap_or(dir).join(crate::mdzip::export::default_name(super::now())).display().to_string();
+        let metas: Vec<_> = self.notes.iter().filter(|n| notes.contains(&n.path)).cloned().collect();
+        let title = crate::mdzip::export::default_title(&metas);
+        self.files = Some(FilesDialog { kind: Kind::Mdzip, path, notes, title, secrets: None, hide: None, picked: None, confirm: None, error: None, browse: None });
     }
 
     /// Asks where to save a note as a web page.
@@ -139,7 +159,7 @@ impl SyspadApp {
         let name = note.with_extension("html").file_name().unwrap_or_default().to_owned();
         let dir = self.store.dir();
         let path = dir.parent().unwrap_or(dir).join(name).display().to_string();
-        self.files = Some(FilesDialog { kind: Kind::Html, path, notes: vec![note], picked: None, confirm: None, error: None, browse: None });
+        self.files = Some(FilesDialog { kind: Kind::Html, path, notes: vec![note], title: String::new(), secrets: None, hide: None, picked: None, confirm: None, error: None, browse: None });
     }
 
     /// Does what the dialog is for. The error is shown in the dialog.
@@ -161,6 +181,32 @@ impl SyspadApp {
                 let (path, _) = with_extension(path, if notes.len() == 1 { "md" } else { "zip" });
                 backup::export(&notes, &path, replace).map_err(|e| crate::tr!("files-cant-export", error = e.to_string()))?;
                 self.status = Some(crate::tr!("files-exported", notes = super::count_notes(notes.len()), path = path.display().to_string()));
+            }
+            Kind::Mdzip => {
+                // Copies the files as saved: unsaved changes are not in them.
+                let (notes, title, hide) = self.files.as_ref().map(|f| (f.notes.clone(), f.title.trim().to_string(), f.hide == Some(true))).unwrap_or_default();
+                let replace = replace(&path);
+                let (path, _) = with_extension(path, "mdz");
+                let title = if title.is_empty() {
+                    let metas: Vec<_> = self.notes.iter().filter(|n| notes.contains(&n.path)).cloned().collect();
+                    crate::mdzip::export::default_title(&metas)
+                } else {
+                    title
+                };
+                let opts = crate::mdzip::export::Options { title, hide_secrets: hide, now: chrono::Local::now() };
+                let done = crate::mdzip::export::export(&notes, self.store.dir(), &opts, &path, replace)
+                    .map_err(|e| crate::tr!("files-cant-export", error = e.to_string()))?;
+                let files = crate::tr!("mdz-files-count", n = done.resources);
+                let mut status = crate::tr!("files-mdzip-exported", notes = super::count_notes(done.notes), files = files, path = path.display().to_string());
+                if done.links_out > 0 {
+                    status.push(' ');
+                    status.push_str(&crate::tr!("files-mdzip-links-out", n = done.links_out));
+                }
+                if !done.missing.is_empty() {
+                    status.push(' ');
+                    status.push_str(&crate::tr!("files-mdzip-missing", names = done.missing.join(", ")));
+                }
+                self.status = Some(status);
             }
             Kind::Html => {
                 let note = self.files.as_ref().and_then(|f| f.notes.first().cloned()).ok_or_else(|| crate::tr!("files-no-note"))?;
@@ -230,6 +276,7 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         Kind::Export if d.notes.len() == 1 => ("files-export-note-title", "files-export-note-text", "files-export-button"),
         Kind::Export => ("files-export-notes-title", "files-export-notes-text", "files-export-button"),
         Kind::Html => ("files-html-title", "files-html-text", "files-export-button"),
+        Kind::Mdzip => ("files-mdzip-title", "files-mdzip-text", "files-export-button"),
     };
     let text_of = |id: &str| crate::i18n::with(|loader| loader.get(id));
     let (title, text, button) = (text_of(title), text_of(text), text_of(button));
@@ -254,6 +301,7 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
                 Kind::Export if d.notes.len() == 1 => &[("files-browse", Browse::SaveNote)],
                 Kind::Export => &[("files-browse", Browse::SaveZip)],
                 Kind::Html => &[("files-browse", Browse::SaveHtml)],
+                Kind::Mdzip => &[("files-browse", Browse::SaveMdz)],
             };
             for (id, what) in choices {
                 if ui.add_enabled(d.browse.is_none(), egui::Button::new(text_of(id))).clicked() {
@@ -267,6 +315,12 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
                 d.error = None;
             }
         });
+        if d.kind == Kind::Mdzip {
+            ui.horizontal(|ui| {
+                let label = ui.label(crate::tr!("files-mdzip-name"));
+                ui.add(egui::TextEdit::singleline(&mut d.title).desired_width(f32::INFINITY)).labelled_by(label.id);
+            });
+        }
         if let Some(e) = &d.error {
             ui.colored_label(ui.visuals().error_fg_color, e);
         }
@@ -276,9 +330,21 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
             let name = file.map(|(p, _)| p.display().to_string()).unwrap_or_default();
             ui.colored_label(ui.visuals().warn_fg_color, crate::tr!("files-replace-ask", path = name));
         }
+        if let Some((secrets, notes)) = d.secrets {
+            ui.colored_label(ui.visuals().warn_fg_color, crate::tr!("files-mdzip-secrets", secrets = secrets, notes = super::count_notes(notes)));
+        }
         ui.separator();
         ui.horizontal(|ui| {
-            go |= ui.button(if asking { crate::tr!("files-replace") } else { button.clone() }).clicked();
+            if d.secrets.is_some() {
+                for (key, hide) in [("files-mdzip-hide", true), ("files-mdzip-as-is", false)] {
+                    if ui.button(text_of(key)).clicked() {
+                        d.hide = Some(hide);
+                        go = true;
+                    }
+                }
+            } else {
+                go |= ui.button(if asking { crate::tr!("files-replace") } else { button.clone() }).clicked();
+            }
             cancel = ui.button(crate::tr!("cancel")).clicked();
         });
     });
@@ -294,6 +360,12 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         let result = match typed_path(&d.path) {
             Ok(path) if !confirmed && exists(&path) => {
                 d.confirm = Some(d.path.clone());
+                d.error = None;
+                return;
+            }
+            // Secrets get a question before anything is written.
+            Ok(_) if kind == Kind::Mdzip && d.hide.is_none() && crate::mdzip::export::secrets(&d.notes).0 > 0 => {
+                d.secrets = Some(crate::mdzip::export::secrets(&d.notes));
                 d.error = None;
                 return;
             }

@@ -290,6 +290,7 @@ pub(super) enum RowAction {
     Delete(NoteMeta),
     Bookmark(NoteMeta),
     Export(NoteMeta),
+    ExportMdzip(NoteMeta),
     ExportHtml(NoteMeta),
     ShowInNotes(NoteMeta),
 }
@@ -385,6 +386,7 @@ pub(super) fn run_row_action(app: &mut SyspadApp, action: RowAction, ctx: &egui:
         RowAction::Delete(meta) => app.pending_delete = vec![meta],
         RowAction::Bookmark(meta) => app.toggle_bookmark(&meta),
         RowAction::Export(meta) => app.open_export(vec![meta.path]),
+        RowAction::ExportMdzip(meta) => app.open_export_mdzip(vec![meta.path]),
         RowAction::ExportHtml(meta) => app.open_export_html(meta.path),
         RowAction::ShowInNotes(meta) => show_in_notes(app, meta, ctx),
     }
@@ -481,8 +483,8 @@ fn selection_bar(app: &mut SyspadApp, ui: &mut egui::Ui) {
             }
         });
         ui.horizontal_wrapped(|ui| {
-            if ui.button(crate::tr!("note-export")).clicked() {
-                app.open_export(notes.iter().map(|n| n.path.clone()).collect());
+            if ui.button(crate::tr!("note-export-mdzip")).clicked() {
+                app.open_export_mdzip(notes.iter().map(|n| n.path.clone()).collect());
             }
             let marked = notes.iter().all(|n| app.bookmarks.contains(&n.path));
             if ui.button(bookmark_label(marked)).clicked() {
@@ -1058,6 +1060,7 @@ pub(super) fn note_menu(
     item(crate::tr!("note-retime"), RowAction::Retime);
     item(bookmark_label(marked), RowAction::Bookmark);
     item(crate::tr!("note-export"), RowAction::Export);
+    item(crate::tr!("note-export-mdzip"), RowAction::ExportMdzip);
     item(crate::tr!("note-export-html"), RowAction::ExportHtml);
     item(crate::tr!("note-trash"), RowAction::Delete);
     if let Some(target) = move_menu(ui, targets) {
