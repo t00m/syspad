@@ -344,7 +344,9 @@ Pick an `.mdz` file with **☰ > Import files…** or drop it on the window. The
 - **Notes**: each Markdown file, at any depth, with the note it becomes and where its date comes from. Untick the ones you don't want. **Show** displays the text.
 - **Support files**: `README`, `AGENTS`, `LICENSE`, `CHANGELOG` and `CONTRIBUTING` at the top of the archive, and the `index.md` of a syspad export. They are not notes and start unticked; read them with **Show** and tick one to import it next to the latest note.
 - **Resources**: the other files and where they go: pictures to `resources/images`, other files to `resources/attachments`.
-- **Report**: what is left out and why, and links that point outside the archive.
+- **Report**: what is left out and why, and links that point outside the archive. When the archive holds several notes and its `manifest.json` has no `mode`, or `mode` `document`, it also says that each part of the document becomes its own note.
+
+If the `manifest.json` names a start page (`entryPoint`) that is not a valid Markdown file path or is not in the archive, a warning above the tabs says so, with the code `ERR_ENTRYPOINT_INVALID` or `ERR_ENTRYPOINT_MISSING`. You can still import: check the notes first, as the archive may not be what its maker meant.
 
 Each note goes to the notes folder itself. A file named like a syspad note keeps its name. Any other file gets a new name with the **Project** you type, or the archive name. Its date comes from the first of these that it has: a `Date`, `date` or `created` property in its metadata (`2026-03-08`, `2026-03-08 14:30` or `2026-03-08T14:30:00+01:00`), the archive's creation time when it holds one note, the file time in the archive, or the time of the import. A date without a time takes the file time.
 
