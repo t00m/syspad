@@ -668,6 +668,16 @@ mod tests {
     }
 
     #[test]
+    fn byte_order_mark_and_crlf_are_dropped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = plan_of(tmp.path(), "a.mdz", &[("a.md", b"\xEF\xBB\xBF---\r\nDate: 2026-03-08\r\n---\r\n# A\r\n")], "");
+        let n = note(&p, "a.md");
+        assert_eq!(n.text, "---\nDate: 2026-03-08\n---\n# A\n");
+        // The front matter is still read after the mark.
+        assert_eq!(n.from, Origin::FrontMatter);
+    }
+
+    #[test]
     fn syspad_names_are_kept() {
         let tmp = tempfile::tempdir().unwrap();
         let notes = tmp.path().join("notes");
