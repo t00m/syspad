@@ -429,6 +429,9 @@ files-exists = { $path } ya existe
 files-nothing-to-export = no hay notas que exportar
 files-nothing-to-back-up = no hay notas que copiar
 files-no-notes-in = no se encontraron notas en { $path }
+mdz-bad-path = El archivo comprimido tiene un nombre de archivo no seguro: { $path }
+mdz-duplicate-path = El archivo comprimido tiene dos archivos llamados { $path }
+mdz-path-conflict = El archivo comprimido tiene { $path } como archivo y como carpeta
 files-restored = { $n ->
     [one] 1 archivo restaurado
    *[other] { $n } archivos restaurados

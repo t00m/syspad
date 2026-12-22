@@ -32,6 +32,7 @@ pub mod fuzzy;
 pub mod run;
 pub mod git;
 pub mod transfer;
+pub mod mdzip;
 pub mod problem;
 pub mod metadata;
 pub mod dictionary;

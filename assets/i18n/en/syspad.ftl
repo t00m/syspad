@@ -429,6 +429,9 @@ files-exists = { $path } already exists
 files-nothing-to-export = there are no notes to export
 files-nothing-to-back-up = there are no notes to back up
 files-no-notes-in = no notes found in { $path }
+mdz-bad-path = The archive has an unsafe file name: { $path }
+mdz-duplicate-path = The archive has two files named { $path }
+mdz-path-conflict = The archive has { $path } as a file and as a folder
 files-restored = { $n ->
     [one] Restored 1 file
    *[other] Restored { $n } files
