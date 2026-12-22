@@ -4,6 +4,8 @@ Syspad, the best System Administrator companion.
 
 syspad is a Markdown notepad built for system administrators. Take notes fast: commands, logs, numbers, long texts and source code. Notes are plain `.md` files in a folder you choose, readable with any editor. syspad is one portable program for Linux and Windows.
 
+![A procedure in the preview, with the Notes tree on the left and the outline on the right](docs/screenshots/note-preview.png)
+
 ## Features
 
 - **Fast notes**: one file per note, named by timestamp and project, saved with Ctrl+S. Tabs, drafts after a crash and undo per tab.
@@ -26,6 +28,18 @@ syspad is a Markdown notepad built for system administrators. Take notes fast: c
 - **Six languages**: English, Español, Deutsch, Français, Português (Brasil) and Italiano. The help, the command line and **Copy details** of a sync report stay in English. KB4IT property names and values stay as they are.
 
 The full guide is built into the program: press F1, or read [docs/help.md](docs/help.md).
+
+## Screenshots
+
+| Notes tree, filtered by Product RHEL | Tasks view |
+|---|---|
+| ![Notes tree by year, month and day, with a metadata filter](docs/screenshots/notes-tree.png) | ![Tasks view with a due change, open records and open boxes](docs/screenshots/tasks-view.png) |
+
+The metadata editor suggests values and checks the KB4IT rules:
+
+![Metadata editor next to the preview of a procedure](docs/screenshots/metadata-editor.png)
+
+![About syspad](docs/screenshots/about.png)
 
 ## Install
 
