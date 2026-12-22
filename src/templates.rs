@@ -9,7 +9,7 @@ use crate::store::{create_file, write_atomic};
 
 pub const DIR_NAME: &str = crate::resources::TEMPLATES;
 
-fn invalid(msg: &str) -> io::Error {
+fn invalid(msg: String) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, msg)
 }
 
@@ -49,10 +49,10 @@ pub fn save(notes_dir: &Path, old: Option<(&str, &str)>, name: &str, text: &str)
     // A name that was not edited stays as it is, even if syspad would not create it.
     let name = match old {
         Some((o, _)) if o == name => name.to_string(),
-        _ => sanitize_file_stem(name).ok_or_else(|| invalid("Give the template a name"))?,
+        _ => sanitize_file_stem(name).ok_or_else(|| invalid(crate::tr!("templates-give-name")))?,
     };
     if text.trim().is_empty() {
-        return Err(invalid("The template is empty"));
+        return Err(invalid(crate::tr!("templates-empty")));
     }
     fs::create_dir_all(folder(notes_dir))?;
     let target = path(notes_dir, &name);
@@ -63,7 +63,7 @@ pub fn save(notes_dir: &Path, old: Option<(&str, &str)>, name: &str, text: &str)
     let source = path(notes_dir, old_name);
     match fs::read(&source) {
         Ok(now) if now != old_text.as_bytes() => {
-            return Err(io::Error::other("Another program changed this template. Cancel and open it again"));
+            return Err(io::Error::other(crate::tr!("templates-changed-elsewhere")));
         }
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
         _ => {}
@@ -111,7 +111,7 @@ pub fn add_defaults(notes_dir: &Path) -> io::Result<usize> {
 
 fn create(target: &Path, name: &str, text: &str) -> io::Result<()> {
     create_file(target, text.as_bytes()).map_err(|e| match e.kind() {
-        io::ErrorKind::AlreadyExists => io::Error::new(e.kind(), format!("There is already a template called {name}")),
+        io::ErrorKind::AlreadyExists => io::Error::new(e.kind(), crate::tr!("templates-name-taken", name = name.to_string())),
         _ => e,
     })
 }
@@ -280,5 +280,18 @@ mod tests {
         assert_eq!(read(tmp.path(), "a"), "outside");
         assert!(save(tmp.path(), None, " .. ", "x").is_err());
         assert!(save(tmp.path(), None, "empty", " \n").is_err());
+    }
+
+    #[test]
+    fn french_template_errors() {
+        crate::i18n::set_current(std::rc::Rc::new(crate::i18n::Texts::new(crate::i18n::Lang::Fr).unwrap()));
+        let tmp = tempfile::tempdir().unwrap();
+        let err = |r: io::Result<String>| r.unwrap_err().to_string();
+        save(tmp.path(), None, "a", "one").unwrap();
+        assert_eq!(err(save(tmp.path(), None, "a", "x")), "Il existe déjà un modèle nommé a");
+        assert_eq!(err(save(tmp.path(), None, " .. ", "x")), "Donnez un nom au modèle");
+        assert_eq!(err(save(tmp.path(), None, "b", " \n")), "Le modèle est vide");
+        fs::write(path(tmp.path(), "a"), "outside").unwrap();
+        assert_eq!(err(save(tmp.path(), Some(("a", "one")), "a", "mine")), "Un autre programme a modifié ce modèle. Annulez et rouvrez-le");
     }
 }
