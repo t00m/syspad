@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This archive is an **MDZip (`.mdz`)** file: a ZIP container that holds Markdown documents, the images and other files they use, and a `manifest.json` that describes them. It was written by **syspad**, a Markdown notepad for system administrators (https://github.com/t00m/syspad).
+This archive is an **MDZip (`.mdz`)** file: a ZIP container that holds Markdown documents, the images and other files they use, and a `manifest.json` that describes them. It was written by **syspad**, a Markdown editor for system administrators (https://github.com/t00m/syspad).
 
 This file is guidance for AI agents and tools that open the archive. It is advisory: `manifest.json` is authoritative.
 

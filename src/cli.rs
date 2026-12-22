@@ -10,7 +10,7 @@ use crate::naming::sanitize_project;
 use crate::store::{NoteMeta, NoteStore, SaveError};
 
 pub const USAGE: &str = "\
-syspad, a Markdown notepad for system administrators
+syspad, a Markdown editor for system administrators
 
 Usage:
   syspad [--notes DIR]                                       open the window

@@ -728,14 +728,14 @@ fn about_shows_and_closes() {
     h.run();
     h.get_by_label("About syspad…").click();
     h.run();
-    h.get_by_label_contains("notepad for system administrators");
+    h.get_by_label_contains("editor for system administrators");
     h.get_by_label(&format!("Version {}", env!("CARGO_PKG_VERSION")));
     h.get_by_label("github.com/t00m/syspad");
     h.get_by_label_contains("Tomás Vírseda");
     h.get_by_label_contains("GPL-3.0");
     h.get_by_label("Close").click();
     h.run();
-    assert!(h.query_by_label_contains("notepad for system administrators").is_none());
+    assert!(h.query_by_label_contains("editor for system administrators").is_none());
 }
 
 #[test]

@@ -10,7 +10,7 @@ maintainer: Tomás Vírseda <t00m@users.noreply.github.com>
 homepage: https://github.com/t00m/syspad
 license: GPL-3.0-only
 description: |
-  Markdown notepad for system administrators
+  Markdown editor for system administrators
   Take notes fast: numbers, commands, long texts and source code.
   Each note is a plain Markdown file, named after its time and project.
 

@@ -1,6 +1,6 @@
 # syspad help
 
-syspad is a Markdown notepad for system administrators. It is made to take notes fast: numbers, commands, long text and code. Each note is a plain `.md` file in the notes folder, so any editor can read it.
+syspad is a Markdown editor for system administrators. It is made to write notes fast: numbers, commands, long text and code. Each note is a plain `.md` file in the notes folder, so any editor can read it.
 
 Open this help with **☰ > Help…** or F1.
 
