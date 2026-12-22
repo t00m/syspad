@@ -1102,6 +1102,10 @@ impl eframe::App for SyspadApp {
         }
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
+                if self.folders.is_some() {
+                    sidebar::repo_picker(self, ui);
+                    ui.separator();
+                }
                 let parts = summary(&self.session.text);
                 for (i, part) in parts.iter().enumerate() {
                     if i > 0 {

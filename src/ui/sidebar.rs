@@ -302,33 +302,22 @@ const DAY_TIME_FORMAT: &str = "%H:%M";
 const DAY_INDENT: f32 = 14.0;
 /// Width of the project filter, so both filters fit one row of the default panel.
 const PROJECT_WIDTH: f32 = 76.0;
+/// Widest repository name in the status bar; a longer one is cut with "…".
+const REPO_WIDTH: f32 = 160.0;
+/// Narrowest repository list, so rows with their folder keep their width.
+const REPO_LIST_WIDTH: f32 = 260.0;
 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
-    // With several repositories the menu shares their row and the view dropdown gets its own.
-    if app.folders.is_some() {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            menu(app, ui);
-            repo_picker(app, ui);
-        });
-        let picked = ui.scope(|ui| {
-            ui.spacing_mut().button_padding.x = 4.0;
-            view_picker(ui, app.sidebar.tab)
-        });
-        if let Some(tab) = picked.inner {
+    // The repository dropdown is in the status bar, so the menu and the view dropdown share the row.
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        menu(app, ui);
+        ui.spacing_mut().button_padding.x = 4.0;
+        if let Some(tab) = view_picker(ui, app.sidebar.tab) {
             show_view(app, tab);
         }
-    } else {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            menu(app, ui);
-            ui.spacing_mut().button_padding.x = 4.0;
-            if let Some(tab) = view_picker(ui, app.sidebar.tab) {
-                show_view(app, tab);
-            }
-        });
-    }
+    });
     ui.separator();
     if matches!(app.sidebar.tab, Tab::Templates | Tab::Attachments | Tab::Images | Tab::Tasks | Tab::Searches) {
         app.sidebar.selection.paths.clear();
@@ -891,47 +880,57 @@ enum RepoPick {
     Manage,
 }
 
-/// The repository dropdown: the folders of `syspad.conf`, and a way to add one.
-fn repo_picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
+/// The repository dropdown of the status bar: the folders of `syspad.conf`, and a way to add one.
+pub(super) fn repo_picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     let current = crate::repos::position(&app.repos, app.store.dir());
     let name = current.map_or_else(|| crate::repos::name_of(app.store.dir()), |i| app.repos[i].name.clone());
-    // The popup id of a ComboBox is its own id with "popup"; its own id comes from `IdSalt::new(salt)`.
-    if std::mem::take(&mut app.sidebar.open_repos) {
-        egui::Popup::open_id(&ctx, ui.make_persistent_id(egui::IdSalt::new("repository")).with("popup"));
-    }
     let home = std::env::home_dir();
     let mut picked = None;
-    let combo = egui::ComboBox::from_id_salt("repository")
-        .width(ui.available_width())
-        .selected_text(icon_text(ui, egui_phosphor::regular::FOLDER, &name))
-        .show_ui(ui, |ui| {
-            for (i, r) in app.repos.iter().enumerate() {
-                let found = r.dir.is_dir();
-                let side = if found { crate::repos::branch(&r.dir) } else { Some(crate::tr!("repos-not-found")) };
-                let path = crate::repos::short_path(&r.dir, home.as_deref(), 34);
-                let selected = Some(i) == current;
-                let row = full_row(ui, found, selected, repo_row(ui, &r.name, &path, selected), side.as_deref());
-                row.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, found, selected, &r.name));
-                if row.clicked() {
-                    picked = Some(RepoPick::Switch(i));
+    let text = icon_text(ui, egui_phosphor::regular::FOLDER, &name);
+    let wide = ui.fonts_mut(|f| f.layout_job(text.clone()).size().x).min(REPO_WIDTH);
+    let width = wide + ui.spacing().icon_width + ui.spacing().item_spacing.x + 2.0 * ui.spacing().button_padding.x;
+    // Truncation follows the room the dropdown has, so it gets only this much.
+    let size = egui::vec2(width, ui.spacing().interact_size.y);
+    let combo = ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        // The popup id of a ComboBox is its own id with "popup"; its own id comes from `IdSalt::new(salt)`.
+        if std::mem::take(&mut app.sidebar.open_repos) {
+            egui::Popup::open_id(&ctx, ui.make_persistent_id(egui::IdSalt::new("repository")).with("popup"));
+        }
+        egui::ComboBox::from_id_salt("repository")
+            .width(width)
+            .truncate()
+            .selected_text(text)
+            .show_ui(ui, |ui| {
+                ui.set_min_width(REPO_LIST_WIDTH);
+                for (i, r) in app.repos.iter().enumerate() {
+                    let found = r.dir.is_dir();
+                    let side = if found { crate::repos::branch(&r.dir) } else { Some(crate::tr!("repos-not-found")) };
+                    let path = crate::repos::short_path(&r.dir, home.as_deref(), 34);
+                    let selected = Some(i) == current;
+                    let row = full_row(ui, found, selected, repo_row(ui, &r.name, &path, selected), side.as_deref());
+                    row.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, found, selected, &r.name));
+                    if row.clicked() {
+                        picked = Some(RepoPick::Switch(i));
+                    }
+                    row.on_hover_text(r.dir.display().to_string()).on_disabled_hover_text(r.dir.display().to_string());
                 }
-                row.on_hover_text(r.dir.display().to_string()).on_disabled_hover_text(r.dir.display().to_string());
-            }
-            ui.separator();
-            if ui.button(crate::tr!("repos-add")).on_hover_text(crate::tr!("repos-add-hover")).clicked() {
-                picked = Some(RepoPick::Add);
-            }
-            if ui.button(crate::tr!("repos-manage")).on_hover_text(crate::tr!("repos-manage-hover")).clicked() {
-                picked = Some(RepoPick::Manage);
-            }
-        });
+                ui.separator();
+                if ui.button(crate::tr!("repos-add")).on_hover_text(crate::tr!("repos-add-hover")).clicked() {
+                    picked = Some(RepoPick::Add);
+                }
+                if ui.button(crate::tr!("repos-manage")).on_hover_text(crate::tr!("repos-manage-hover")).clicked() {
+                    picked = Some(RepoPick::Manage);
+                }
+            })
+    })
+    .inner;
     combo.response.widget_info(|| {
         let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, true, crate::tr!("repos-picker"));
         info.current_text_value = Some(name.clone());
         info
     });
-    combo.response.on_hover_text(crate::tr!("repos-picker-hover"));
+    combo.response.on_hover_text(format!("{name}\n{}\n\n{}", app.store.dir().display(), crate::tr!("repos-picker-hover")));
     match picked {
         Some(RepoPick::Switch(i)) => app.switch_repo(i, &ctx),
         Some(RepoPick::Add) => app.open_files(files::Kind::Folder),

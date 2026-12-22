@@ -6954,6 +6954,52 @@ fn add_folder_opens_the_folder_dialog() {
 }
 
 #[test]
+fn repository_dropdown_sits_in_the_status_bar() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (h, _, _) = harness_repos(tmp.path());
+    let repo = h.get_by_role_and_label(Role::ComboBox, "Repository").rect();
+    let view = h.get_by_role_and_label(Role::ComboBox, "View").rect();
+    // The status bar is the bottom row of the 700 points high window, and the dropdown starts it.
+    assert!(repo.bottom() > 680.0 && repo.left() < 20.0, "repository dropdown at {repo:?}");
+    let lines = h.get_by_label_contains("lines").rect();
+    assert!(repo.right() < lines.left(), "dropdown {repo:?} is not left of {lines:?}");
+    assert!(view.bottom() < 100.0);
+}
+
+#[test]
+fn menu_and_view_share_a_row_with_repositories() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (h, _, _) = harness_repos(tmp.path());
+    let menu = h.get_by_label("Menu").rect();
+    let view = h.get_by_role_and_label(Role::ComboBox, "View").rect();
+    assert!((menu.center().y - view.center().y).abs() < 4.0, "menu {menu:?} and view {view:?} are on different rows");
+    assert!(view.left() > menu.right());
+}
+
+#[test]
+fn a_long_repository_name_is_cut() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notes = tmp.path().join("notes");
+    fs::create_dir_all(tmp.path().join("bin")).unwrap();
+    let name = "A very long repository name that goes on and on and on, really";
+    fs::write(tmp.path().join("bin/syspad.conf"), format!("notes = {0}\nrepository = {name} | {0}\n", notes.display())).unwrap();
+    let (h, _) = harness_machine(tmp.path());
+    let repo = h.get_by_role_and_label(Role::ComboBox, "Repository").rect();
+    assert!(repo.width() <= 200.0, "dropdown {repo:?} is too wide");
+}
+
+#[test]
+fn repository_dropdown_opens_upward() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, _, _) = harness_repos(tmp.path());
+    open_repos(&mut h);
+    let repo = h.get_by_role_and_label(Role::ComboBox, "Repository").rect();
+    let add = h.get_by_label("Add folder…").rect();
+    assert!(add.bottom() <= repo.top(), "list item {add:?} is not above {repo:?}");
+    assert!(h.get_by_role_and_label(Role::Button, "Work").rect().width() >= 250.0);
+}
+
+#[test]
 fn no_repository_dropdown_without_syspad_conf() {
     let tmp = tempfile::tempdir().unwrap();
     let h = harness(tmp.path());
@@ -7987,19 +8033,6 @@ fn show_in_notes_scrolls_the_list() {
     // The scroll bar fades in over a few frames.
     h.run_steps(15);
     h.get_by_label(row);
-}
-
-#[test]
-fn menu_sits_left_of_the_repository_picker() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (h, _, _) = harness_repos(tmp.path());
-    let menu = h.get_by_label("Menu").rect();
-    let repo = h.get_by_role_and_label(Role::ComboBox, "Repository").rect();
-    let view = h.get_by_role_and_label(Role::ComboBox, "View").rect();
-    assert!(menu.right() <= repo.left(), "{menu:?} {repo:?}");
-    assert!((menu.center().y - repo.center().y).abs() < 2.0, "{menu:?} {repo:?}");
-    assert!(view.top() >= repo.bottom(), "{view:?} {repo:?}");
-    assert!((view.left() - menu.left()).abs() < 1.0, "{view:?} {menu:?}");
 }
 
 #[test]
