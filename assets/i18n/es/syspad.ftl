@@ -461,6 +461,7 @@ mdz-report-too-big = { $path } ocupa más de { $max } MB y no se importa
 mdz-report-not-text = { $path } no es texto UTF-8 y no se importa
 mdz-report-skipped = { $path }: { $why }
 mdz-report-document = El archivo comprimido es un documento en partes: cada parte será una nota.
+mdz-report-hidden = { $path } es un archivo oculto y no se importa
 files-restored = { $n ->
     [one] 1 archivo restaurado
    *[other] { $n } archivos restaurados

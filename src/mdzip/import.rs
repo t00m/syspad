@@ -44,12 +44,31 @@ pub struct NotePlan {
     same: bool,
 }
 
+/// A file of the archive that is not Markdown, and where it goes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResourcePlan {
+    pub source: String,
+    pub kind: crate::attachments::Kind,
+    /// Its file name in the resources folder of its kind.
+    pub name: String,
+    /// A file with these bytes is there already, or comes from an earlier entry: nothing is written.
+    pub reuse: bool,
+}
+
+impl ResourcePlan {
+    /// Its path in the notes folder, relative and with `/`.
+    pub fn target(&self) -> String {
+        format!("{}/{}", self.kind.dir(), self.name)
+    }
+}
+
 /// What an import will do.
 #[derive(Debug, Default)]
 pub struct Plan {
     pub notes: Vec<NotePlan>,
     /// README, AGENTS, LICENSE, CHANGELOG, CONTRIBUTING and, from syspad, index.md. Unticked at first.
     pub support: Vec<NotePlan>,
+    pub resources: Vec<ResourcePlan>,
     /// One line per thing left out, and why.
     pub report: Vec<String>,
     /// The manifest says `mode` `document`: the parts of one publication become separate notes.
@@ -135,6 +154,7 @@ pub fn plan(archive: &mut Archive, project: &str, notes_dir: &Path, now: NaiveDa
         let note = NotePlan { source: entry.path.clone(), name: String::new(), ts, from, text, keep_name: own.is_some(), tick: !support, base: ts, same: false };
         if support { plan.support.push(note) } else { plan.notes.push(note) }
     }
+    plan_resources(archive, &mut plan, notes_dir);
     let project = plan.project.clone();
     rename(&mut plan, &project, notes_dir);
     for n in plan.notes.iter_mut().filter(|n| n.same) {
@@ -145,6 +165,61 @@ pub fn plan(archive: &mut Archive, project: &str, notes_dir: &Path, now: NaiveDa
         plan.report.push(crate::tr!("mdz-report-document"));
     }
     plan
+}
+
+/// Plans every file that is not Markdown nor the manifest: flat, in the resources folder of its kind, under its own
+/// name or the next free `name (n).ext`. A name taken by the same bytes is reused, so nothing is written twice.
+fn plan_resources(archive: &mut Archive, plan: &mut Plan, notes_dir: &Path) {
+    use crate::attachments::{numbered_name, Kind, LIMIT};
+    let others: Vec<_> = archive.entries.iter().filter(|e| !is_markdown(&e.path) && e.path != "manifest.json").cloned().collect();
+    // The files planned so far: target, entry and a hash of the bytes. Only a matching hash reads the entry again.
+    let mut planned: Vec<(String, super::archive::Entry, u64)> = Vec::new();
+    let hash = |bytes: &[u8]| {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        bytes.hash(&mut h);
+        h.finish()
+    };
+    for entry in others {
+        let name = file_name(&entry.path).to_string();
+        if name.starts_with('.') {
+            plan.report.push(crate::tr!("mdz-report-hidden", path = entry.path.clone()));
+            continue;
+        }
+        let bytes = match archive.read(&entry, LIMIT) {
+            Ok(bytes) => bytes,
+            Err(e) if e.code == "ERR_LIMIT_EXCEEDED" => {
+                plan.report.push(crate::tr!("mdz-report-too-big", path = entry.path.clone(), max = (LIMIT / (1024 * 1024)).to_string()));
+                continue;
+            }
+            Err(e) => {
+                plan.report.push(crate::tr!("mdz-report-skipped", path = entry.path.clone(), why = e.to_string()));
+                continue;
+            }
+        };
+        let kind = Kind::of(&name);
+        let digest = hash(&bytes);
+        let mut n = 1;
+        let (name, reuse) = loop {
+            let candidate = numbered_name(&name, n);
+            let target = format!("{}/{candidate}", kind.dir());
+            let earlier = planned.iter().find(|(t, _, _)| *t == target).cloned();
+            let earlier = earlier.map(|(_, e, d)| d == digest && archive.read(&e, LIMIT).is_ok_and(|b| b == bytes));
+            let path = crate::resources::dir(notes_dir, &target);
+            let on_disk = path.exists().then(|| std::fs::read(&path).is_ok_and(|b| b == bytes));
+            match (earlier, on_disk) {
+                (Some(true), _) => break (candidate, true),
+                (None, Some(true)) => break (candidate, true),
+                (None, None) => break (candidate, false),
+                _ => n += 1,
+            }
+        };
+        let resource = ResourcePlan { source: entry.path.clone(), kind, name, reuse };
+        if !planned.iter().any(|(t, _, _)| *t == resource.target()) {
+            planned.push((resource.target(), entry, digest));
+        }
+        plan.resources.push(resource);
+    }
 }
 
 /// The timestamp in the front matter: `Date`, then `date`, then `created`. A date alone takes the time of `entry`.
@@ -210,6 +285,7 @@ mod tests {
     use super::*;
     use crate::mdzip::archive::{self, tests::zip_of};
     use crate::mdzip::tests::fixture;
+    use crate::attachments::Kind;
 
     fn now() -> NaiveDateTime {
         NaiveDateTime::parse_from_str("2026-12-22 08:00:00", "%Y-%m-%d %H:%M:%S").unwrap()
@@ -224,6 +300,50 @@ mod tests {
 
     fn note<'a>(p: &'a Plan, source: &str) -> &'a NotePlan {
         p.notes.iter().chain(&p.support).find(|n| n.source == source).unwrap_or_else(|| panic!("{source}: {p:?}"))
+    }
+
+    fn resource<'a>(p: &'a Plan, source: &str) -> &'a ResourcePlan {
+        p.resources.iter().find(|r| r.source == source).unwrap_or_else(|| panic!("{source}: {:?}", p.resources))
+    }
+
+    #[test]
+    fn resources_are_flattened_without_overwrite() {
+        let tmp = tempfile::tempdir().unwrap();
+        let images = tmp.path().join("notes/resources/images");
+        std::fs::create_dir_all(&images).unwrap();
+        std::fs::write(images.join("logo.png"), b"LOGO").unwrap();
+        let files: &[(&str, &[u8])] = &[
+            ("a.md", b"# A\n"),
+            ("images/logo.png", b"LOGO"),
+            ("guide/images/logo.png", b"OTHER"),
+            ("more/logo.png", b"OTHER"),
+            ("data/table.csv", b"a,b"),
+            ("manifest.json", b"{}"),
+            (".DS_Store", b"x"),
+        ];
+        let p = plan_of(tmp.path(), "a.mdz", files, "x");
+        let first = resource(&p, "images/logo.png");
+        assert_eq!((first.kind, first.name.as_str(), first.reuse), (Kind::Image, "logo.png", true));
+        let second = resource(&p, "guide/images/logo.png");
+        assert_eq!((second.name.as_str(), second.reuse), ("logo (2).png", false));
+        // The same bytes as an earlier file of the archive share its name.
+        let third = resource(&p, "more/logo.png");
+        assert_eq!((third.name.as_str(), third.reuse), ("logo (2).png", true));
+        let csv = resource(&p, "data/table.csv");
+        assert_eq!((csv.kind, csv.name.as_str()), (Kind::Attachment, "table.csv"));
+        assert_eq!(csv.target(), "resources/attachments/table.csv");
+        assert!(!p.resources.iter().any(|r| r.source == "manifest.json" || r.source == ".DS_Store"));
+        assert!(p.report.iter().any(|l| l.contains(".DS_Store")), "{:?}", p.report);
+    }
+
+    #[test]
+    fn big_resources_are_reported() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut seed = 3u32;
+        let big: Vec<u8> = (0..crate::attachments::LIMIT + 1).map(|_| { seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345); (seed >> 24) as u8 }).collect();
+        let p = plan_of(tmp.path(), "a.mdz", &[("a.md", b"# A\n"), ("big.bin", &big)], "x");
+        assert!(p.resources.is_empty());
+        assert!(p.report.iter().any(|l| l.contains("big.bin")), "{:?}", p.report);
     }
 
     #[test]

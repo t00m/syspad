@@ -461,6 +461,7 @@ mdz-report-too-big = { $path } is bigger than { $max } MB and is not imported
 mdz-report-not-text = { $path } is not UTF-8 text and is not imported
 mdz-report-skipped = { $path }: { $why }
 mdz-report-document = The archive is one document in parts: each part becomes its own note.
+mdz-report-hidden = { $path } is a hidden file and is not imported
 files-restored = { $n ->
     [one] Restored 1 file
    *[other] Restored { $n } files
