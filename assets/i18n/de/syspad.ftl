@@ -432,6 +432,14 @@ files-no-notes-in = keine Notizen in { $path } gefunden
 mdz-bad-path = Das Archiv enthält einen unsicheren Dateinamen: { $path }
 mdz-duplicate-path = Das Archiv enthält zwei Dateien namens { $path }
 mdz-path-conflict = Das Archiv enthält { $path } als Datei und als Ordner
+mdz-not-zip = { $path } ist kein ZIP-Archiv oder ist beschädigt: { $error }
+mdz-encrypted = Das Archiv enthält eine verschlüsselte Datei: { $path }
+mdz-method = Das Archiv packt { $path } auf eine Art, die syspad nicht lesen kann
+mdz-too-many = Das Archiv enthält mehr als { $max } Dateien
+mdz-too-large = Das Archiv ist entpackt größer als { $max } MB
+mdz-too-tight = Das Archiv packt { $path } zu stark, um sicher zu sein
+mdz-too-big = { $path } im Archiv ist größer als { $max } Bytes
+mdz-symlink = ein symbolischer Link, nicht gefolgt
 files-restored = { $n ->
     [one] 1 Datei wiederhergestellt
    *[other] { $n } Dateien wiederhergestellt

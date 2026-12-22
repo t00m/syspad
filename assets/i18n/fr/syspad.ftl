@@ -432,6 +432,14 @@ files-no-notes-in = aucune note trouvée dans { $path }
 mdz-bad-path = L'archive contient un nom de fichier dangereux : { $path }
 mdz-duplicate-path = L'archive contient deux fichiers nommés { $path }
 mdz-path-conflict = L'archive contient { $path } comme fichier et comme dossier
+mdz-not-zip = { $path } n'est pas une archive ZIP ou est endommagé : { $error }
+mdz-encrypted = L'archive contient un fichier chiffré : { $path }
+mdz-method = L'archive compresse { $path } d'une façon que syspad ne sait pas lire
+mdz-too-many = L'archive contient plus de { $max } fichiers
+mdz-too-large = L'archive décompressée dépasse { $max } Mo
+mdz-too-tight = L'archive compresse { $path } trop fortement pour être sûre
+mdz-too-big = { $path } dans l'archive dépasse { $max } octets
+mdz-symlink = un lien symbolique, non suivi
 files-restored = { $n ->
     [one] { $n } fichier restauré
    *[other] { $n } fichiers restaurés

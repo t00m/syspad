@@ -432,6 +432,14 @@ files-no-notes-in = nenhuma nota encontrada em { $path }
 mdz-bad-path = O arquivo compactado tem um nome de arquivo inseguro: { $path }
 mdz-duplicate-path = O arquivo compactado tem dois arquivos chamados { $path }
 mdz-path-conflict = O arquivo compactado tem { $path } como arquivo e como pasta
+mdz-not-zip = { $path } não é um arquivo ZIP ou está danificado: { $error }
+mdz-encrypted = O arquivo compactado tem um arquivo criptografado: { $path }
+mdz-method = O arquivo compactado guarda { $path } de um jeito que o syspad não consegue ler
+mdz-too-many = O arquivo compactado tem mais de { $max } arquivos
+mdz-too-large = O arquivo compactado descompactado passa de { $max } MB
+mdz-too-tight = O arquivo compactado comprime { $path } demais para ser seguro
+mdz-too-big = { $path } no arquivo compactado passa de { $max } bytes
+mdz-symlink = um link simbólico, não seguido
 files-restored = { $n ->
     [one] 1 arquivo restaurado
    *[other] { $n } arquivos restaurados

@@ -1,6 +1,8 @@
 //! MDZip (`.mdz`) archives: Markdown files and their resources in one ZIP, with a `manifest.json`.
 //! The rules follow the MDZip specification 1.2.2, https://github.com/mdzip-project/mdzip-spec.
 
+pub mod archive;
+
 use std::collections::HashSet;
 use std::fmt;
 
