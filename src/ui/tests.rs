@@ -4968,6 +4968,116 @@ fn metadata_suggestion_is_picked_with_the_mouse() {
     assert!(h.state().session.text.contains("\nProduct: RHEL\n"), "{}", h.state().session.text);
 }
 
+/// The text after `key: ` in the note being edited.
+fn meta_value(h: &Harness<'_, SyspadApp>, key: &str) -> String {
+    let text = &h.state().session.text;
+    text.lines().find_map(|l| l.strip_prefix(&format!("{key}:"))).map(|v| v.trim().to_string()).unwrap_or_default()
+}
+
+fn focused(h: &Harness<'_, SyspadApp>, role: Role, name: &str) -> bool {
+    h.get_by_role_and_label(role, name).is_focused()
+}
+
+#[test]
+fn metadata_value_suggestion_by_keys() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261202_090000-infra.md"), "---\nProduct: Rocky\n---\n\n# Other\n").unwrap();
+    let mut h = metadata_harness(tmp.path(), "---\nCategory: Note\nProduct:\nTag:\n---\n\n# Disk full\n");
+    let first = h.state().dictionary.suggest("Product", "R", &[])[0].clone();
+    field(&h, "Product").click();
+    h.run();
+    type_text(&mut h, "R");
+    for key in [Key::ArrowDown, Key::ArrowDown, Key::ArrowUp] {
+        press(&mut h, Modifiers::NONE, key);
+    }
+    assert!(h.get_by_role_and_label(Role::Button, &first).accesskit_node().toggled() == Some(eframe::egui::accesskit::Toggled::True), "{first} is not highlighted");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(meta_value(&h, "Product"), first);
+    // A second value after a comma.
+    let tag = h.state().dictionary.suggest("Tag", "", &["backup".to_string()])[0].clone();
+    field(&h, "Tag").click();
+    h.run();
+    type_text(&mut h, "backup, ");
+    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(meta_value(&h, "Tag"), format!("backup, {tag}"));
+}
+
+#[test]
+fn typing_clears_the_metadata_highlight() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = metadata_harness(tmp.path(), "---\nCategory: Note\nProduct:\n---\n\n# Disk full\n");
+    field(&h, "Product").click();
+    h.run();
+    type_text(&mut h, "R");
+    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    type_text(&mut h, "h");
+    let lit = h.query_all_by_role(Role::Button).filter(|o| o.accesskit_node().toggled() == Some(eframe::egui::accesskit::Toggled::True)).filter_map(|o| o.accesskit_node().label()).collect::<Vec<_>>();
+    assert!(lit.iter().all(|l| !l.starts_with('R')), "a suggestion stays highlighted: {lit:?}");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(meta_value(&h, "Product"), "Rh");
+}
+
+#[test]
+fn new_property_suggestion_by_keys() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = metadata_harness(tmp.path(), "---\nCategory: Note\n---\n\n# Disk full\n");
+    let taken: Vec<String> = ["Category"].iter().chain(crate::metadata::MANDATORY).map(|k| k.to_string()).collect();
+    let first = h.state().dictionary.suggest_keys("Ser", &taken)[0].clone();
+    field(&h, "Add property:").click();
+    h.run();
+    type_text(&mut h, "Ser");
+    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(h.state().session.text.contains(&format!("\n{first}:\n")), "{}", h.state().session.text);
+    assert!(focused(&h, Role::TextInput, &first), "{first} has no cursor");
+}
+
+#[test]
+fn closed_field_by_keys() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = metadata_harness(tmp.path(), "---\nCategory: Note\nStatus: Draft\n---\n\n# Disk full\n");
+    let list = crate::metadata::closed("Status").unwrap();
+    let at = list.iter().position(|v| *v == "Draft").unwrap();
+    // Tab from Scope reaches Status, the next field.
+    field(&h, "Scope").click();
+    h.run();
+    press(&mut h, Modifiers::NONE, Key::Tab);
+    assert!(focused(&h, Role::ComboBox, "Status"));
+    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    h.get_by_role_and_label(Role::Button, "Draft");
+    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(meta_value(&h, "Status"), list[at + 2]);
+    assert!(h.query_by_role_and_label(Role::Button, "Draft").is_none(), "the list stays open");
+    // Escape closes without a change.
+    press(&mut h, Modifiers::NONE, Key::Space);
+    h.get_by_role_and_label(Role::Button, "Draft");
+    press(&mut h, Modifiers::NONE, Key::ArrowUp);
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert_eq!(meta_value(&h, "Status"), list[at + 2]);
+}
+
+#[test]
+fn tab_moves_between_metadata_fields() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = metadata_harness(tmp.path(), "---\nCategory: Note\n---\n\n# Disk full\n");
+    field(&h, "Author").click();
+    h.run();
+    press(&mut h, Modifiers::NONE, Key::Tab);
+    assert!(focused(&h, Role::ComboBox, "Category"), "Tab does not reach Category");
+    press(&mut h, Modifiers::SHIFT, Key::Tab);
+    assert!(focused(&h, Role::TextInput, "Author"), "Shift+Tab does not come back");
+    press(&mut h, Modifiers::SHIFT, Key::Tab);
+    assert!(focused(&h, Role::TextInput, "Add property:"), "Shift+Tab does not go round");
+    press(&mut h, Modifiers::SHIFT, Key::Tab);
+    assert!(focused(&h, Role::ComboBox, "WorkType"), "WorkType is not before Add property");
+    press(&mut h, Modifiers::NONE, Key::Tab);
+    press(&mut h, Modifiers::NONE, Key::Tab);
+    assert!(focused(&h, Role::TextInput, "Author"), "Tab does not go round");
+}
+
 #[test]
 fn ctrl_m_opens_the_metadata_editor_and_remembers_it() {
     let tmp = tempfile::tempdir().unwrap();

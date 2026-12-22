@@ -26,6 +26,55 @@ pub(super) struct Panel {
     focus: Option<String>,
     /// In the preview, the pane shows the editor instead of the values to read.
     editing: bool,
+    /// The field whose list has a highlighted entry, and which one.
+    lit: Option<(String, usize)>,
+    /// The fields in the order shown, for Tab and Shift+Tab.
+    order: Vec<String>,
+}
+
+/// The key that stands for the Add property box in `Panel::focus` and the Tab order.
+const NEW_PROPERTY: &str = "";
+
+/// Keeps Tab and the arrows for the metadata fields, which use them for their lists and the Tab order.
+const KEYS: egui::EventFilter = egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: false };
+
+impl Panel {
+    /// The highlighted entry of the list of `key`.
+    fn lit(&self, key: &str) -> Option<usize> {
+        self.lit.as_ref().filter(|(k, _)| k == key).map(|(_, i)| *i)
+    }
+}
+
+/// Tab and Shift+Tab in the focused field `key`: the next or previous field gets the focus, going round.
+fn tab_keys(app: &mut SyspadApp, ui: &egui::Ui, key: &str) -> bool {
+    // Shift+Tab first: a key asked for without Shift also matches it with Shift.
+    let back = ui.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab));
+    let next = !back && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab));
+    if !next && !back {
+        return false;
+    }
+    let mut ring = app.meta_panel.order.clone();
+    ring.push(NEW_PROPERTY.to_string());
+    let at = ring.iter().position(|k| k == key).unwrap_or(0);
+    let to = if next { (at + 1) % ring.len() } else { (at + ring.len() - 1) % ring.len() };
+    app.meta_panel.focus = Some(ring[to].clone());
+    app.meta_panel.lit = None;
+    true
+}
+
+/// Up and Down in the focused field `key` whose list has `len` entries: moves the highlight, no wrap.
+fn arrow_keys(app: &mut SyspadApp, ui: &egui::Ui, key: &str, len: usize, start: Option<usize>) -> bool {
+    let (down, up) = ui.input_mut(|i| {
+        (i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown), i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp))
+    });
+    if (!down && !up) || len == 0 {
+        return down || up;
+    }
+    let current = app.meta_panel.lit(key).or(start).map_or(-1, |i| i as i64);
+    // Down from nothing reaches the first entry, as Up from nothing does.
+    let next = if current < 0 { 0 } else { (current + if down { 1 } else { -1 }).clamp(0, len as i64 - 1) };
+    app.meta_panel.lit = Some((key.to_string(), next as usize));
+    true
 }
 
 /// Opens or closes the editor, and remembers it.
@@ -283,6 +332,7 @@ fn fields(app: &mut SyspadApp, ui: &mut egui::Ui, block: &meta::Metadata) {
         }
     }
     keys.sort_by_key(|k| k.to_lowercase());
+    app.meta_panel.order.clone_from(&keys);
     // Values take what the names and the buttons leave.
     let width = (ui.available_width() - 150.0).max(140.0);
     let mut removed = None;
@@ -334,12 +384,44 @@ fn fields(app: &mut SyspadApp, ui: &mut egui::Ui, block: &meta::Metadata) {
 fn choice(app: &mut SyspadApp, ui: &mut egui::Ui, key: &str, value: &str, list: &[&str], width: f32, label: egui::Id) {
     let mut chosen = None;
     let shown = if value.is_empty() { crate::tr!("sidebar-choose") } else { value.to_string() };
-    egui::ComboBox::from_id_salt(("metadata-choice", key))
+    let salt = ("metadata-choice", key);
+    // The id egui gives the dropdown, and its popup's, as in `sidebar::repo_picker`.
+    let id = ui.make_persistent_id(egui::IdSalt::new(salt));
+    let popup = id.with("popup");
+    let ctx = ui.ctx().clone();
+    let open = egui::Popup::is_id_open(&ctx, popup);
+    let current = list.iter().position(|v| *v == value);
+    if !open && app.meta_panel.lit(key).is_some() {
+        app.meta_panel.lit = None;
+    }
+    if app.meta_panel.focus.as_deref() == Some(key) {
+        app.meta_panel.focus = None;
+        ui.memory_mut(|m| m.request_focus(id));
+    }
+    if ui.memory(|m| m.has_focus(id)) {
+        ui.memory_mut(|m| m.set_focus_lock_filter(id, egui::EventFilter { escape: open, ..KEYS }));
+        if tab_keys(app, ui, key) {
+            egui::Popup::close_id(&ctx, popup);
+        } else if open {
+            arrow_keys(app, ui, key, list.len(), current);
+            // Enter also clicks the dropdown, which closes the list.
+            if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                chosen = app.meta_panel.lit(key).or(current).map(|i| list[i]);
+            }
+            if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                egui::Popup::close_id(&ctx, popup);
+            }
+        } else if arrow_keys(app, ui, key, 0, None) {
+            egui::Popup::open_id(&ctx, popup);
+        }
+    }
+    let lit = app.meta_panel.lit(key).or(current);
+    egui::ComboBox::from_id_salt(salt)
         .selected_text(shown)
         .width(width)
         .show_ui(ui, |ui| {
-            for v in list {
-                if ui.selectable_label(*v == value, *v).clicked() {
+            for (i, v) in list.iter().enumerate() {
+                if ui.selectable_label(Some(i) == lit, *v).clicked() {
                     chosen = Some(*v);
                 }
             }
@@ -369,8 +451,17 @@ fn text_field(app: &mut SyspadApp, ui: &mut egui::Ui, key: &str, value: &str, wi
         Some((k, t)) if k == key => t.clone(),
         _ => value.to_string(),
     };
-    let edit = egui::TextEdit::singleline(&mut text).id(id).hint_text(hint(key)).desired_width(width);
+    // The suggestions shown last frame, for the arrow keys, which must be taken before the text box moves its cursor.
+    let suggests = !matches!(key, "Summary" | "Date");
+    if ui.memory(|m| m.has_focus(id)) && !tab_keys(app, ui, key) && suggests {
+        let shown = suggestions(app, key, &text).0;
+        arrow_keys(app, ui, key, shown.len(), None);
+    }
+    let edit = egui::TextEdit::singleline(&mut text).id(id).hint_text(hint(key)).desired_width(width).event_filter(KEYS);
     let resp = ui.add(edit).labelled_by(label);
+    if resp.gained_focus() || resp.changed() {
+        app.meta_panel.lit = None;
+    }
     if app.meta_panel.focus.as_deref() == Some(key) {
         app.meta_panel.focus = None;
         resp.request_focus();
@@ -386,20 +477,22 @@ fn text_field(app: &mut SyspadApp, ui: &mut egui::Ui, key: &str, value: &str, wi
     if resp.lost_focus() && app.meta_panel.draft.as_ref().is_some_and(|(k, _)| k == key) {
         app.meta_panel.draft = None;
     }
-    if matches!(key, "Summary" | "Date") {
+    if !suggests {
         return;
     }
-    // The value being typed is the one after the last comma.
-    let (done, typed) = text.rsplit_once(',').map_or(("", text.as_str()), |(d, t)| (d, t));
-    let taken = meta::split_values(key, done);
-    let options: Vec<String> = app.dictionary.suggest(key, typed, &taken).into_iter().take(SUGGESTIONS).collect();
-    let exact = options.len() == 1 && options[0] == typed.trim();
-    let open = resp.has_focus() && !options.is_empty() && !exact;
+    let (options, done) = suggestions(app, key, &text);
+    let lit = app.meta_panel.lit(key);
     let mut chosen = None;
+    // Enter takes the highlighted suggestion; without one, the typed text stays.
+    if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+        chosen = lit.and_then(|i| options.get(i).cloned());
+        app.meta_panel.lit = None;
+    }
+    let open = resp.has_focus() && !options.is_empty();
     egui::Popup::from_response(&resp).open(open).width(resp.rect.width()).show(|ui| {
-        for o in &options {
+        for (i, o) in options.iter().enumerate() {
             // Picked on press: the press takes focus from the text box and closes this popup.
-            let item = ui.add(egui::Button::selectable(false, o.as_str()).truncate());
+            let item = ui.add(egui::Button::selectable(Some(i) == lit, o.as_str()).truncate());
             if item.clicked() || (item.hovered() && ui.input(|i| i.pointer.primary_pressed())) {
                 chosen = Some(o.clone());
             }
@@ -414,28 +507,63 @@ fn text_field(app: &mut SyspadApp, ui: &mut egui::Ui, key: &str, value: &str, wi
     }
 }
 
+/// The suggestions for the value being typed after the last comma, none once it is typed in full, and the values before it.
+fn suggestions(app: &SyspadApp, key: &str, text: &str) -> (Vec<String>, String) {
+    let (done, typed) = text.rsplit_once(',').map_or(("", text), |(d, t)| (d, t));
+    let taken = meta::split_values(key, done);
+    let options: Vec<String> = app.dictionary.suggest(key, typed, &taken).into_iter().take(SUGGESTIONS).collect();
+    let exact = options.len() == 1 && options[0] == typed.trim();
+    (if exact { Vec::new() } else { options }, done.to_string())
+}
+
 /// Adds a property that is not in the list yet.
 fn new_property(app: &mut SyspadApp, ui: &mut egui::Ui, block: &meta::Metadata) {
     let taken: Vec<String> = block.fields.iter().map(|f| f.key.clone()).chain(meta::MANDATORY.iter().map(|k| k.to_string())).collect();
     let mut add = None;
+    let options_for = |app: &SyspadApp| -> Vec<String> {
+        let typed = app.meta_panel.new_key.trim();
+        let options: Vec<String> = app.dictionary.suggest_keys(typed, &taken).into_iter().take(SUGGESTIONS).collect();
+        if options.len() == 1 && options[0] == typed { Vec::new() } else { options }
+    };
+    let id = egui::Id::unique("metadata-new-property");
     ui.horizontal(|ui| {
         let label = ui.label(crate::tr!("meta-add-property"));
-        let edit = egui::TextEdit::singleline(&mut app.meta_panel.new_key).hint_text(crate::tr!("meta-property-hint")).desired_width(140.0);
+        if ui.memory(|m| m.has_focus(id)) && !tab_keys(app, ui, NEW_PROPERTY) {
+            let len = options_for(app).len();
+            arrow_keys(app, ui, NEW_PROPERTY, len, None);
+        }
+        let edit = egui::TextEdit::singleline(&mut app.meta_panel.new_key)
+            .id(id)
+            .hint_text(crate::tr!("meta-property-hint"))
+            .desired_width(140.0)
+            .event_filter(KEYS);
         let resp = ui.add(edit).labelled_by(label.id);
+        if resp.gained_focus() || resp.changed() {
+            app.meta_panel.lit = None;
+        }
+        if app.meta_panel.focus.as_deref() == Some(NEW_PROPERTY) {
+            app.meta_panel.focus = None;
+            resp.request_focus();
+        }
         let typed = app.meta_panel.new_key.trim().to_string();
-        let options: Vec<String> = app.dictionary.suggest_keys(&typed, &taken).into_iter().take(SUGGESTIONS).collect();
-        let open = resp.has_focus() && !options.is_empty() && !(options.len() == 1 && options[0] == typed);
+        let options = options_for(app);
+        let lit = app.meta_panel.lit(NEW_PROPERTY);
+        let open = resp.has_focus() && !options.is_empty();
         egui::Popup::from_response(&resp).open(open).width(160.0).show(|ui| {
-            for o in &options {
-                let item = ui.add(egui::Button::selectable(false, o.as_str()).truncate());
+            for (i, o) in options.iter().enumerate() {
+                let item = ui.add(egui::Button::selectable(Some(i) == lit, o.as_str()).truncate());
                 if item.clicked() || (item.hovered() && ui.input(|i| i.pointer.primary_pressed())) {
                     add = Some(o.clone());
                 }
             }
         });
         let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if enter && let Some(o) = lit.and_then(|i| options.get(i)) {
+            add = Some(o.clone());
+            app.meta_panel.lit = None;
+        }
         let button = ui.add_enabled(!typed.is_empty() && !typed.contains(':'), egui::Button::new(crate::tr!("meta-add-button")));
-        if (button.clicked() || enter) && !typed.is_empty() && !typed.contains(':') {
+        if add.is_none() && (button.clicked() || enter) && !typed.is_empty() && !typed.contains(':') {
             add = Some(typed);
         }
     });
