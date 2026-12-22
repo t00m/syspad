@@ -5060,6 +5060,19 @@ fn closed_field_by_keys() {
 }
 
 #[test]
+fn closed_field_opened_with_the_mouse_takes_the_keys() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = metadata_harness(tmp.path(), "---\nCategory: Note\nStatus: Draft\n---\n\n# Disk full\n");
+    let list = crate::metadata::closed("Status").unwrap();
+    let at = list.iter().position(|v| *v == "Draft").unwrap();
+    h.get_by_role_and_label(Role::ComboBox, "Status").click();
+    h.run();
+    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(meta_value(&h, "Status"), list[at + 1]);
+}
+
+#[test]
 fn tab_moves_between_metadata_fields() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = metadata_harness(tmp.path(), "---\nCategory: Note\n---\n\n# Disk full\n");

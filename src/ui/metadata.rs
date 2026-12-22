@@ -416,7 +416,7 @@ fn choice(app: &mut SyspadApp, ui: &mut egui::Ui, key: &str, value: &str, list: 
         }
     }
     let lit = app.meta_panel.lit(key).or(current);
-    egui::ComboBox::from_id_salt(salt)
+    let combo = egui::ComboBox::from_id_salt(salt)
         .selected_text(shown)
         .width(width)
         .show_ui(ui, |ui| {
@@ -428,6 +428,10 @@ fn choice(app: &mut SyspadApp, ui: &mut egui::Ui, key: &str, value: &str, list: 
         })
         .response
         .labelled_by(label);
+    // A click does not give a button the focus in egui; the list opened with the mouse takes the keys too.
+    if combo.clicked() {
+        combo.request_focus();
+    }
     if let Some(v) = chosen.filter(|v| *v != value) {
         change(app, |t| {
             meta::set_paired(t, key, v);
