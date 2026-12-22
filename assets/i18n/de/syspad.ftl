@@ -462,6 +462,7 @@ mdz-report-not-text = { $path } ist kein UTF-8-Text und wird nicht importiert
 mdz-report-skipped = { $path }: { $why }
 mdz-report-document = Das Archiv ist ein Dokument in Teilen: Jeder Teil wird eine eigene Notiz.
 mdz-report-hidden = { $path } ist eine versteckte Datei und wird nicht importiert
+mdz-report-links-out = Links, die aus dem Archiv hinauszeigen, bleiben, wie sie sind: { $count }
 files-restored = { $n ->
     [one] 1 Datei wiederhergestellt
    *[other] { $n } Dateien wiederhergestellt

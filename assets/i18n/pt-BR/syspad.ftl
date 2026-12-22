@@ -462,6 +462,7 @@ mdz-report-not-text = { $path } não é texto UTF-8 e não é importado
 mdz-report-skipped = { $path }: { $why }
 mdz-report-document = O arquivo compactado é um documento em partes: cada parte vira uma nota.
 mdz-report-hidden = { $path } é um arquivo oculto e não é importado
+mdz-report-links-out = Links que apontam para fora do arquivo compactado e ficam como estão: { $count }
 files-restored = { $n ->
     [one] 1 arquivo restaurado
    *[other] { $n } arquivos restaurados

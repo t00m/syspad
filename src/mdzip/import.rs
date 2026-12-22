@@ -5,7 +5,12 @@ use std::path::Path;
 
 use chrono::NaiveDateTime;
 
+use std::collections::{HashMap, HashSet};
+
 use super::archive::Archive;
+use super::Link;
+use crate::import::{Outcome, Report};
+use crate::store::NoteMeta;
 
 /// Where the timestamp of a note comes from.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -155,6 +160,11 @@ pub fn plan(archive: &mut Archive, project: &str, notes_dir: &Path, now: NaiveDa
         if support { plan.support.push(note) } else { plan.notes.push(note) }
     }
     plan_resources(archive, &mut plan, notes_dir);
+    let entries: HashSet<String> = archive.entries.iter().map(|e| super::nfc(&e.path)).collect();
+    let out = links_out(&plan, &|p| entries.contains(p));
+    if out > 0 {
+        plan.report.push(crate::tr!("mdz-report-links-out", count = out));
+    }
     let project = plan.project.clone();
     rename(&mut plan, &project, notes_dir);
     for n in plan.notes.iter_mut().filter(|n| n.same) {
@@ -165,6 +175,115 @@ pub fn plan(archive: &mut Archive, project: &str, notes_dir: &Path, now: NaiveDa
         plan.report.push(crate::tr!("mdz-report-document"));
     }
     plan
+}
+
+/// Where each link and image of a note points: source range of the destination, the entry and the fragment.
+fn archive_links(text: &str, source: &str, exists: &dyn Fn(&str) -> bool) -> Vec<(std::ops::Range<usize>, Link)> {
+    use pulldown_cmark::{Event, Options, Parser, Tag};
+    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let mut found = Vec::new();
+    for (event, range) in Parser::new_ext(text, options).into_offset_iter() {
+        let dest = match event {
+            Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) => dest_url.to_string(),
+            _ => continue,
+        };
+        // The destination is after the last `](` of the source; reference links have none and stay as they are.
+        let Some(open) = text[range.clone()].rfind("](") else { continue };
+        let from = range.start + open + 2;
+        let Some(at) = text[from..range.end].find(&dest) else { continue };
+        if dest.is_empty() {
+            continue;
+        }
+        found.push((from + at..from + at + dest.len(), super::resolve(source, &dest, exists)));
+    }
+    found
+}
+
+/// Links of the notes that leave the archive.
+fn links_out(plan: &Plan, exists: &dyn Fn(&str) -> bool) -> usize {
+    let all = plan.notes.iter().chain(&plan.support);
+    all.map(|n| archive_links(&n.text, &n.source, exists).into_iter().filter(|(_, l)| *l == Link::Outside).count()).sum()
+}
+
+/// The text with each link to an imported file pointing to its new place. Other links stay as written.
+fn rewrite(text: &str, source: &str, places: &HashMap<String, String>, exists: &dyn Fn(&str) -> bool) -> String {
+    let mut out = text.to_string();
+    let mut links = archive_links(text, source, exists);
+    // From the end of the text, so earlier ranges stay right; a link around an image comes before the image.
+    links.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+    for (range, link) in links {
+        let Link::Inside { path, fragment } = link else { continue };
+        let Some(place) = places.get(&path) else { continue };
+        if *place == path {
+            continue;
+        }
+        let mut dest = place.clone();
+        if let Some(f) = fragment {
+            dest = format!("{dest}#{f}");
+        }
+        let bracketed = text[..range.start].ends_with('<');
+        if !bracketed && crate::attachments::needs_brackets(&dest) {
+            dest = format!("<{dest}>");
+        }
+        out.replace_range(range, &dest);
+    }
+    out
+}
+
+/// Saves the ticked notes and support files, and the resources they need, as the plan says. A file that can't be
+/// saved is reported; the others are still saved. Nothing in the notes folder is overwritten.
+pub fn save(plan: &Plan, archive: &mut Archive, notes_dir: &Path) -> Outcome {
+    let entries: HashSet<String> = archive.entries.iter().map(|e| super::nfc(&e.path)).collect();
+    let exists = |p: &str| entries.contains(p);
+    let all: Vec<&NotePlan> = plan.notes.iter().chain(&plan.support).collect();
+    // A resource comes in unless only unticked notes link it.
+    let mut wanted: HashSet<String> = HashSet::new();
+    let mut unwanted: HashSet<String> = HashSet::new();
+    for n in &all {
+        for (_, link) in archive_links(&n.text, &n.source, &exists) {
+            if let Link::Inside { path, .. } = link {
+                if n.tick { wanted.insert(path) } else { unwanted.insert(path) };
+            }
+        }
+    }
+    let keep = |r: &ResourcePlan| wanted.contains(&super::nfc(&r.source)) || !unwanted.contains(&super::nfc(&r.source));
+    let resources: Vec<&ResourcePlan> = plan.resources.iter().filter(|r| keep(r)).collect();
+    let mut places: HashMap<String, String> = HashMap::new();
+    for n in all.iter().filter(|n| n.tick || n.same) {
+        places.insert(super::nfc(&n.source), n.name.clone());
+    }
+    for r in &resources {
+        places.insert(super::nfc(&r.source), r.target());
+    }
+    let mut out = Outcome::default();
+    let fail = |out: &mut Outcome, what: &str, e: &dyn std::fmt::Display| {
+        out.reports.push(Report { line: format!("{what}: {e}"), failed: true });
+    };
+    for r in resources.iter().filter(|r| !r.reuse) {
+        let path = crate::resources::dir(notes_dir, &r.target());
+        let entry = archive.entries.iter().find(|e| e.path == r.source).cloned();
+        let written = entry.ok_or_else(|| std::io::Error::other("missing")).and_then(|e| {
+            let bytes = archive.read(&e, crate::attachments::LIMIT).map_err(std::io::Error::other)?;
+            std::fs::create_dir_all(path.parent().unwrap_or(notes_dir))?;
+            crate::store::create_file(&path, &bytes)
+        });
+        if let Err(e) = written {
+            fail(&mut out, &r.source, &e);
+        }
+    }
+    for n in all.iter().filter(|n| n.tick) {
+        let text = rewrite(&n.text, &n.source, &places, &exists);
+        let path = notes_dir.join(&n.name);
+        let written = std::fs::create_dir_all(notes_dir).and_then(|()| crate::store::create_file(&path, text.as_bytes()));
+        match (written, crate::naming::parse_filename(&n.name)) {
+            (Ok(()), Some((timestamp, sep, project))) => {
+                out.saved.push(NoteMeta { path, timestamp, sep, project, title: crate::store::title_in(&text) });
+            }
+            (Ok(()), None) => {}
+            (Err(e), _) => fail(&mut out, &n.source, &e),
+        }
+    }
+    out
 }
 
 /// Plans every file that is not Markdown nor the manifest: flat, in the resources folder of its kind, under its own
@@ -344,6 +463,118 @@ mod tests {
         let p = plan_of(tmp.path(), "a.mdz", &[("a.md", b"# A\n"), ("big.bin", &big)], "x");
         assert!(p.resources.is_empty());
         assert!(p.report.iter().any(|l| l.contains("big.bin")), "{:?}", p.report);
+    }
+
+    fn saved_names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".md")).collect();
+        names.sort();
+        names
+    }
+
+    /// Plans and saves an archive with these files into `notes`.
+    fn import_of(tmp: &Path, files: &[(&str, &[u8])], edit: impl FnOnce(&mut Plan)) -> (Plan, crate::import::Outcome) {
+        let path = zip_of(tmp, "a.mdz", files);
+        let mut a = archive::open(&path).unwrap();
+        let notes = tmp.join("notes");
+        let mut p = plan(&mut a, "x", &notes, now());
+        edit(&mut p);
+        let out = save(&p, &mut a, &notes);
+        (p, out)
+    }
+
+    #[test]
+    fn links_are_rewritten() {
+        let tmp = tempfile::tempdir().unwrap();
+        let intro = "# Intro\n![m](../images/map.png#x) [n](next.md) [o](../../Notes.md) [w](https://example.com) `[c](next.md)`\n\n```\n[d](next.md)\n```\n[nested ![i](../images/map.png)](next.md \"Next\")\n";
+        let files: &[(&str, &[u8])] = &[
+            ("chapters/intro.md", intro.as_bytes()),
+            ("chapters/next.md", b"---\nDate: 2026-03-09 10:00\n---\n# Next\n"),
+            ("images/map.png", b"PNG"),
+        ];
+        let (p, out) = import_of(tmp.path(), files, |_| {});
+        assert_eq!(out.saved.len(), 2, "{:?}", out.reports);
+        let notes = tmp.path().join("notes");
+        let intro_name = &note(&p, "chapters/intro.md").name;
+        let text = std::fs::read_to_string(notes.join(intro_name)).unwrap();
+        assert!(text.contains("![m](resources/images/map.png#x)"), "{text}");
+        assert!(text.contains("[n](20260309_100000-x.md)"), "{text}");
+        assert!(text.contains("[o](../../Notes.md)") && text.contains("[w](https://example.com)"), "{text}");
+        assert!(text.contains("`[c](next.md)`") && text.contains("[d](next.md)\n```"), "{text}");
+        assert!(text.contains("[nested ![i](resources/images/map.png)](20260309_100000-x.md \"Next\")"), "{text}");
+        assert_eq!(std::fs::read(notes.join("resources/images/map.png")).unwrap(), b"PNG");
+        assert!(p.report.iter().any(|l| l.contains('1') && l.contains("outside")), "{:?}", p.report);
+    }
+
+    #[test]
+    fn names_with_spaces_get_brackets() {
+        let tmp = tempfile::tempdir().unwrap();
+        let files: &[(&str, &[u8])] = &[("a.md", b"# A\n[m](docs/My%20Manual.pdf)\n"), ("docs/My Manual.pdf", b"PDF")];
+        let (p, _) = import_of(tmp.path(), files, |_| {});
+        let text = std::fs::read_to_string(tmp.path().join("notes").join(&note(&p, "a.md").name)).unwrap();
+        assert!(text.contains("[m](<resources/attachments/My Manual.pdf>)"), "{text}");
+    }
+
+    #[test]
+    fn only_ticked_items_are_saved() {
+        let tmp = tempfile::tempdir().unwrap();
+        let files: &[(&str, &[u8])] = &[
+            ("a.md", b"# A\n![p](a.png)\n"),
+            ("b.md", b"# B\n![p](b.png)\n"),
+            ("README.md", b"# Read me\n"),
+            ("a.png", b"A"),
+            ("b.png", b"B"),
+            ("loose.txt", b"L"),
+        ];
+        let (p, out) = import_of(tmp.path(), files, |p| {
+            p.notes.iter_mut().find(|n| n.source == "b.md").unwrap().tick = false;
+            p.support[0].tick = true;
+        });
+        let notes = tmp.path().join("notes");
+        let names = saved_names(&notes);
+        assert_eq!(names.len(), 2, "{names:?}");
+        assert!(names.contains(&note(&p, "README.md").name));
+        assert_eq!(out.saved.len(), 2);
+        assert!(notes.join("resources/images/a.png").exists());
+        assert!(!notes.join("resources/images/b.png").exists(), "only an unticked note links it");
+        assert!(notes.join("resources/attachments/loose.txt").exists(), "no note links it: it comes in");
+    }
+
+    #[test]
+    fn partial_save_failure() {
+        let tmp = tempfile::tempdir().unwrap();
+        let files: &[(&str, &[u8])] = &[("a.md", b"---\nDate: 2026-03-01 10:00\n---\n# A\n"), ("b.md", b"---\nDate: 2026-03-02 10:00\n---\n# B\n")];
+        let (_, out) = import_of(tmp.path(), files, |p| {
+            // Another program takes the name after the plan was made.
+            let notes = tmp.path().join("notes");
+            std::fs::create_dir_all(&notes).unwrap();
+            std::fs::write(notes.join(&p.notes[0].name), "theirs").unwrap();
+        });
+        assert_eq!(out.saved.len(), 1);
+        assert_eq!(out.reports.iter().filter(|r| r.failed).count(), 1, "{:?}", out.reports);
+        assert_eq!(std::fs::read_to_string(tmp.path().join("notes/20260301_100000-x.md")).unwrap(), "theirs");
+    }
+
+    #[test]
+    fn round_trip() {
+        use crate::mdzip::export::{export, tests::{opts, put}};
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        let a = put(&src, "20261210_090000-infra.md", b"---\nTag: dns\n---\n\n# A\n![r](resources/images/rack.png)\nSee [B](20261211_080000_old.md#steps).\n");
+        let b = put(&src, "20261211_080000_old.md", b"# B\n[c](<resources/attachments/vendor manual.pdf>)\n");
+        put(&src, "resources/images/rack.png", b"RACK");
+        put(&src, "resources/attachments/vendor manual.pdf", b"PDF");
+        let target = tmp.path().join("out.mdz");
+        export(&[a, b], &src, &opts(), &target, false).unwrap();
+        let dest = tmp.path().join("dest");
+        let mut archive = archive::open(&target).unwrap();
+        let p = plan(&mut archive, "", &dest, now());
+        assert_eq!(p.support.len(), 3, "index, README and AGENTS");
+        let out = save(&p, &mut archive, &dest);
+        assert!(out.reports.iter().all(|r| !r.failed), "{:?}", out.reports);
+        assert_eq!(saved_names(&dest), saved_names(&src));
+        for rel in ["20261210_090000-infra.md", "20261211_080000_old.md", "resources/images/rack.png", "resources/attachments/vendor manual.pdf"] {
+            assert_eq!(std::fs::read(crate::resources::dir(&dest, rel)).unwrap(), std::fs::read(crate::resources::dir(&src, rel)).unwrap(), "{rel}");
+        }
     }
 
     #[test]

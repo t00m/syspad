@@ -462,6 +462,7 @@ mdz-report-not-text = { $path } no es texto UTF-8 y no se importa
 mdz-report-skipped = { $path }: { $why }
 mdz-report-document = El archivo comprimido es un documento en partes: cada parte será una nota.
 mdz-report-hidden = { $path } es un archivo oculto y no se importa
+mdz-report-links-out = Enlaces que apuntan fuera del archivo comprimido y se quedan como están: { $count }
 files-restored = { $n ->
     [one] 1 archivo restaurado
    *[other] { $n } archivos restaurados
