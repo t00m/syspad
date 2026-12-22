@@ -140,6 +140,11 @@ pub fn with<R>(f: impl FnOnce(&FluentLanguageLoader) -> R) -> R {
     f(texts.loader())
 }
 
+/// The language of this thread's texts, English when none was set.
+pub fn current() -> Lang {
+    CURRENT.with(|c| c.borrow().as_ref().map_or(Lang::En, |t| t.lang()))
+}
+
 /// A text in the language of this thread's window, checked against the English file at build time.
 #[macro_export]
 macro_rules! tr {

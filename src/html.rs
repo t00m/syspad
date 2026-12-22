@@ -191,7 +191,7 @@ pub fn page(text: &str, base: &Path, title: &str, linked_from: &[String]) -> Str
     };
     let mut links = String::new();
     if !linked_from.is_empty() {
-        links.push_str("<section class=\"linked-from\">\n<h2>Linked from</h2>\n<ul>\n");
+        links.push_str(&format!("<section class=\"linked-from\">\n<h2>{}</h2>\n<ul>\n", escape(&crate::tr!("preview-linked-from"))));
         for name in linked_from {
             links.push_str(&format!("<li>{}</li>\n", escape(name)));
         }
@@ -200,15 +200,16 @@ pub fn page(text: &str, base: &Path, title: &str, linked_from: &[String]) -> Str
     let mut table = String::new();
     let pairs: Vec<_> = props.iter().filter(|(k, _)| !k.is_empty()).collect();
     if !pairs.is_empty() {
-        table.push_str("<section class=\"metadata\">\n<h2>Metadata</h2>\n<table class=\"properties\">\n");
+        table.push_str(&format!("<section class=\"metadata\">\n<h2>{}</h2>\n<table class=\"properties\">\n", escape(&crate::tr!("html-metadata"))));
         for (k, v) in pairs {
             table.push_str(&format!("<tr><th>{}</th><td>{}</td></tr>\n", escape(k), escape(v)));
         }
         table.push_str("</table>\n</section>\n");
     }
     format!(
-        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+        "<!DOCTYPE html>\n<html lang=\"{}\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
          <meta name=\"generator\" content=\"syspad\">\n<title>{}</title>\n<style>{STYLE}</style>\n</head>\n<body>\n{}{links}{table}</body>\n</html>\n",
+        crate::i18n::current().tag(),
         escape(title),
         body_html(body, base)
     )
@@ -244,6 +245,16 @@ mod tests {
         assert!(body < links && links < meta && body.is_some(), "{html}");
         assert!(html.contains("<li>Patch weekend · infra</li>"));
         assert!(html.contains("break-before: page"));
+    }
+
+    #[test]
+    fn headings_follow_the_language() {
+        crate::i18n::set_current(std::rc::Rc::new(crate::i18n::Texts::new(crate::i18n::Lang::Es).unwrap()));
+        let tmp = tempfile::tempdir().unwrap();
+        let html = page("---\nStatus: Open\n---\n# Disk full\n", tmp.path(), "Disk full", &["Patch weekend · infra".into()]);
+        assert!(html.contains("<html lang=\"es\">"), "{html}");
+        assert!(html.contains("<h2>Enlazada desde</h2>") && html.contains("<h2>Metadatos</h2>"), "{html}");
+        assert!(!html.contains("Linked from") && !html.contains("<h2>Metadata</h2>"), "{html}");
     }
 
     #[test]

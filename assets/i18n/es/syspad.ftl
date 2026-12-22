@@ -555,6 +555,7 @@ attach-cant-trash = { $kind ->
 }
 preview-open = Abrir { $name }
 preview-linked-from = Enlazada desde
+html-metadata = Metadatos
 preview-undone = Marcar como no hecha
 preview-done = Marcar como hecha
 preview-copy = Copiar
