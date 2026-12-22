@@ -440,6 +440,10 @@ mdz-too-large = El archivo comprimido ocupa más de { $max } MB descomprimido
 mdz-too-tight = El archivo comprimido comprime { $path } demasiado para ser seguro
 mdz-too-big = { $path } en el archivo comprimido ocupa más de { $max } bytes
 mdz-symlink = un enlace simbólico, no se sigue
+mdz-bad-manifest = El manifest.json del archivo comprimido no es válido: { $error }
+mdz-version = El archivo comprimido necesita MDZip { $version }, más nuevo de lo que syspad puede leer
+mdz-mode = El archivo comprimido tiene un modo que syspad no conoce: { $mode }
+mdz-entry-point = El punto de entrada de manifest.json no es un nombre de archivo
 files-restored = { $n ->
     [one] 1 archivo restaurado
    *[other] { $n } archivos restaurados

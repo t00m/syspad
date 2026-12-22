@@ -440,6 +440,10 @@ mdz-too-large = O arquivo compactado descompactado passa de { $max } MB
 mdz-too-tight = O arquivo compactado comprime { $path } demais para ser seguro
 mdz-too-big = { $path } no arquivo compactado passa de { $max } bytes
 mdz-symlink = um link simbólico, não seguido
+mdz-bad-manifest = O manifest.json do arquivo compactado não é válido: { $error }
+mdz-version = O arquivo compactado precisa do MDZip { $version }, mais novo do que o syspad consegue ler
+mdz-mode = O arquivo compactado tem um modo que o syspad não conhece: { $mode }
+mdz-entry-point = O ponto de entrada em manifest.json não é um nome de arquivo
 files-restored = { $n ->
     [one] 1 arquivo restaurado
    *[other] { $n } arquivos restaurados

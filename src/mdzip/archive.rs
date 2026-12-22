@@ -79,13 +79,86 @@ pub fn open(path: &Path) -> Result<Archive, MdzError> {
     }
     super::check_names(&names)?;
     let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-    Ok(Archive { name, file: zip, manifest: None, entries, skipped })
+    let mut archive = Archive { name, file: zip, manifest: None, entries, skipped };
+    if let Some(entry) = archive.entries.iter().find(|e| e.path == "manifest.json").cloned() {
+        archive.manifest = Some(validate_manifest(&archive.read(&entry, MAX_MANIFEST)?)?);
+    }
+    Ok(archive)
 }
 
 fn local_time(t: zip::DateTime) -> Option<NaiveDateTime> {
     let date = chrono::NaiveDate::from_ymd_opt(t.year().into(), t.month().into(), t.day().into())?;
     date.and_hms_opt(t.hour().into(), t.minute().into(), t.second().into())
 }
+
+/// Checks a `manifest.json`, as MDZip 6.4 says: critical fields refuse the archive, descriptive ones are ignored.
+/// Of two members with the same name, the last one counts.
+pub fn validate_manifest(bytes: &[u8]) -> Result<serde_json::Value, MdzError> {
+    use serde_json::Value;
+    let bad = |error: String| MdzError::new("ERR_MANIFEST_INVALID", crate::tr!("mdz-bad-manifest", error = error));
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let value: Value = serde_json::from_slice(bytes).map_err(|e| bad(e.to_string()))?;
+    let Some(fields) = value.as_object() else { return Err(bad("not a JSON object".into())) };
+    match fields.get("spec") {
+        None => {}
+        Some(Value::Object(spec)) => match spec.get("version") {
+            None => {}
+            Some(Value::String(v)) => {
+                let Some(major) = semver_major(v) else { return Err(bad(format!("spec.version {v}"))) };
+                if major > 1 {
+                    return Err(MdzError::new("ERR_VERSION_UNSUPPORTED", crate::tr!("mdz-version", version = v.clone())));
+                }
+            }
+            Some(other) => return Err(bad(format!("spec.version {other}"))),
+        },
+        Some(other) => return Err(bad(format!("spec {other}"))),
+    }
+    match fields.get("mode") {
+        None => {}
+        Some(Value::String(m)) if m == "document" || m == "project" => {}
+        Some(Value::String(m)) => return Err(MdzError::new("ERR_MODE_UNSUPPORTED", crate::tr!("mdz-mode", mode = m.clone()))),
+        Some(other) => return Err(bad(format!("mode {other}"))),
+    }
+    if fields.get("entryPoint").is_some_and(|e| !e.is_string()) {
+        return Err(MdzError::new("ERR_ENTRYPOINT_INVALID", crate::tr!("mdz-entry-point")));
+    }
+    Ok(value)
+}
+
+/// The major number of a SemVer 2.0.0 version, or None if it is not one.
+fn semver_major(version: &str) -> Option<u64> {
+    let number = |s: &str| (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) && (s == "0" || !s.starts_with('0'))).then_some(());
+    let ident = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    let (rest, build) = version.split_once('+').map_or((version, None), |(r, b)| (r, Some(b)));
+    let (core, pre) = rest.split_once('-').map_or((rest, None), |(c, p)| (c, Some(p)));
+    if build.is_some_and(|b| !b.split('.').all(ident)) {
+        return None;
+    }
+    let pre_ok = |p: &str| p.split('.').all(|id| ident(id) && (!id.bytes().all(|b| b.is_ascii_digit()) || number(id).is_some()));
+    if pre.is_some_and(|p| !pre_ok(p)) {
+        return None;
+    }
+    let parts: Vec<&str> = core.split('.').collect();
+    if parts.len() != 3 || parts.iter().any(|p| number(p).is_none()) {
+        return None;
+    }
+    parts[0].parse().ok()
+}
+
+/// When the manifest says the archive was created, if it says so in RFC 3339.
+pub fn created(manifest: &serde_json::Value) -> Option<chrono::DateTime<chrono::FixedOffset>> {
+    let when = manifest.get("created")?;
+    let text = when.as_str().or_else(|| when.get("when")?.as_str())?;
+    chrono::DateTime::parse_from_rfc3339(text).ok()
+}
+
+/// The name of the program that wrote the archive.
+pub fn producer(manifest: &serde_json::Value) -> Option<&str> {
+    manifest.pointer("/producer/application/name")?.as_str()
+}
+
+/// The manifest is small; a bigger one is not read.
+const MAX_MANIFEST: u64 = 1024 * 1024;
 
 impl Archive {
     /// Reads an entry, at most `max` bytes, and never more than its declared size.
@@ -217,6 +290,53 @@ mod tests {
         assert_eq!(a.read(&e, 99).unwrap_err().code, "ERR_LIMIT_EXCEEDED");
         assert_eq!(a.read(&e, 100).unwrap().len(), 100);
         assert_eq!(e.modified.unwrap().to_string(), "2026-03-08 11:20:00");
+    }
+
+    #[test]
+    fn manifest_cases() {
+        let all: serde_json::Value = serde_json::from_slice(&std::fs::read(fixture("manifest-cases.json")).unwrap()).unwrap();
+        for case in all["cases"].as_array().unwrap() {
+            let (name, want) = (case["name"].as_str().unwrap(), &case["expected"]);
+            let got = validate_manifest(case["manifestJson"].as_str().unwrap().as_bytes());
+            if !want["valid"].as_bool().unwrap() {
+                assert_eq!(got.err().map(|e| e.code), want["errorCode"].as_str(), "{name}");
+                continue;
+            }
+            let value = got.unwrap_or_else(|e| panic!("{name}: {e}"));
+            for (pointer, v) in want["values"].as_object().into_iter().flatten() {
+                assert_eq!(value.pointer(pointer), Some(v), "{name}");
+            }
+            let ignored: Vec<&str> = want["ignoredFields"].as_array().into_iter().flatten().filter_map(|f| f.as_str()).collect();
+            if ignored.contains(&"created") {
+                assert_eq!(created(&value), None, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn created_and_producer() {
+        let m = validate_manifest(br#"{"created": {"when": "2026-01-15T09:00:00Z"}, "producer": {"application": {"name": "syspad"}}}"#).unwrap();
+        assert_eq!(created(&m).unwrap().to_rfc3339(), "2026-01-15T09:00:00+00:00");
+        assert_eq!(producer(&m), Some("syspad"));
+        let legacy = validate_manifest(br#"{"created": "2026-01-01T00:00:00+01:00"}"#).unwrap();
+        assert_eq!(created(&legacy).unwrap().to_rfc3339(), "2026-01-01T00:00:00+01:00");
+        // A byte order mark is allowed before the JSON.
+        assert!(validate_manifest(b"\xEF\xBB\xBF{}").is_ok());
+    }
+
+    #[test]
+    fn open_reads_and_checks_the_manifest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ok = zip_of(tmp.path(), "ok.mdz", &[("manifest.json", br#"{"title": "Guide"}"#), ("index.md", b"# Hi")]);
+        assert_eq!(open(&ok).unwrap().manifest.unwrap()["title"], "Guide");
+        let new = zip_of(tmp.path(), "new.mdz", &[("manifest.json", br#"{"spec": {"version": "2.0.0"}}"#), ("index.md", b"# Hi")]);
+        let err = open(&new).err().unwrap();
+        assert_eq!(err.code, "ERR_VERSION_UNSUPPORTED");
+        assert!(err.detail.contains("2.0.0"), "{err}");
+        let mode = zip_of(tmp.path(), "mode.mdz", &[("manifest.json", br#"{"mode": "slides"}"#)]);
+        assert_eq!(code(open(&mode)), "ERR_MODE_UNSUPPORTED");
+        let none = zip_of(tmp.path(), "none.mdz", &[("index.md", b"# Hi")]);
+        assert!(open(&none).unwrap().manifest.is_none());
     }
 
     #[test]

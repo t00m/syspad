@@ -440,6 +440,10 @@ mdz-too-large = The archive unpacks to more than { $max } MB
 mdz-too-tight = The archive packs { $path } too tightly to be safe
 mdz-too-big = { $path } in the archive is bigger than { $max } bytes
 mdz-symlink = a symbolic link, not followed
+mdz-bad-manifest = The manifest.json of the archive is not valid: { $error }
+mdz-version = The archive needs MDZip { $version }, newer than syspad can read
+mdz-mode = The archive has a mode syspad doesn't know: { $mode }
+mdz-entry-point = The entry point in manifest.json is not a file name
 files-restored = { $n ->
     [one] Restored 1 file
    *[other] Restored { $n } files
