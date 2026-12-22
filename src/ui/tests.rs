@@ -9342,3 +9342,45 @@ fn mdzip_import_window() {
     assert_eq!(fs::read(dir.join("resources/images/map.png")).unwrap(), b"PNG");
     assert_eq!(h.state().status.as_deref(), Some("Imported 2 notes and 1 image or attachment from Team Notes.mdz"));
 }
+
+#[test]
+fn spanish_mdzip_windows() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("notes");
+    fs::create_dir(&dir).unwrap();
+    seed(&dir);
+    fs::write(dir.join(LOGS), "Rotate logs\npassword: hunter22secret\n").unwrap();
+    let mdz = sample_mdz(tmp.path());
+    let mut h = harness(&dir);
+    open_day(&mut h, "2026-12-01");
+    set_language(&mut h, crate::i18n::Lang::Es);
+    let english = translated("", crate::i18n::Lang::Es);
+    let left = |h: &Harness<'_, SyspadApp>| shown_texts(h).into_iter().filter(|s| english.contains(s)).collect::<Vec<_>>();
+    // The export dialog, then its secrets question.
+    row_menu(&mut h, 1, "Exportar como MDZip…");
+    h.get_by_label("Exportar como MDZip");
+    assert!(left(&h).is_empty(), "export: {:?}", left(&h));
+    h.state_mut().files.as_mut().unwrap().path = tmp.path().join("es.mdz").display().to_string();
+    h.run();
+    h.get_by_label("Exportar").click();
+    h.run();
+    h.get_by_label("Exportar con los secretos ocultos");
+    assert!(left(&h).is_empty(), "secrets: {:?}", left(&h));
+    h.get_by_label("Cancelar").click();
+    h.run();
+    // The import window, tab by tab, with a text shown.
+    fake_picker(h.state_mut(), Some(vec![mdz]));
+    let ctx = h.ctx.clone();
+    h.state_mut().pick_import(String::new(), &ctx);
+    h.run();
+    h.run();
+    h.get_by_label("Importar Team Notes.mdz");
+    h.get_all_by_label("Mostrar").next().unwrap().click();
+    h.run();
+    for tab in ["Notas (2)", "Archivos de apoyo (1)", "Recursos (1)", "Informe (0)"] {
+        h.get_by_label(tab).click();
+        h.run();
+        assert!(left(&h).is_empty(), "{tab}: {:?}", left(&h));
+    }
+    h.get_by_label("Nada que informar.");
+}
