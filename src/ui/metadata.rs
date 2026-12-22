@@ -30,6 +30,8 @@ pub(super) struct Panel {
     lit: Option<(String, usize)>,
     /// The fields in the order shown, for Tab and Shift+Tab.
     order: Vec<String>,
+    /// The field whose suggestions stay hidden after a value was taken, until its text changes.
+    hidden: Option<String>,
 }
 
 /// The key that stands for the Add property box in `Panel::focus` and the Tab order.
@@ -60,6 +62,16 @@ fn tab_keys(app: &mut SyspadApp, ui: &egui::Ui, key: &str) -> bool {
     app.meta_panel.focus = Some(ring[to].clone());
     app.meta_panel.lit = None;
     true
+}
+
+/// Gives the cursor back to the text box of `key` at the end of `text` on the next frame, after Enter or a
+/// click took it away: a press outside the box drops the focus at the end of this one.
+fn cursor_to_end(app: &mut SyspadApp, ui: &egui::Ui, key: &str, id: egui::Id, text: &str) {
+    let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
+    let end = egui::text::CCursor::new(text.chars().count());
+    state.cursor.set_char_range(Some(egui::text::CCursorRange::one(end)));
+    state.store(ui.ctx(), id);
+    app.meta_panel.focus = Some(key.to_string());
 }
 
 /// Up and Down in the focused field `key` whose list has `len` entries: moves the highlight, no wrap.
@@ -404,8 +416,8 @@ fn choice(app: &mut SyspadApp, ui: &mut egui::Ui, key: &str, value: &str, list: 
             egui::Popup::close_id(&ctx, popup);
         } else if open {
             arrow_keys(app, ui, key, list.len(), current);
-            // Enter also clicks the dropdown, which closes the list.
-            if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            // Enter and Space also click the dropdown, which closes the list.
+            if ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space)) {
                 chosen = app.meta_panel.lit(key).or(current).map(|i| list[i]);
             }
             if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
@@ -429,7 +441,7 @@ fn choice(app: &mut SyspadApp, ui: &mut egui::Ui, key: &str, value: &str, list: 
         .response
         .labelled_by(label);
     // A click does not give a button the focus in egui; the list opened with the mouse takes the keys too.
-    if combo.clicked() {
+    if combo.clicked() || chosen.is_some() {
         combo.request_focus();
     }
     if let Some(v) = chosen.filter(|v| *v != value) {
@@ -466,7 +478,12 @@ fn text_field(app: &mut SyspadApp, ui: &mut egui::Ui, key: &str, value: &str, wi
     if resp.gained_focus() || resp.changed() {
         app.meta_panel.lit = None;
     }
-    if app.meta_panel.focus.as_deref() == Some(key) {
+    if resp.changed() && app.meta_panel.hidden.as_deref() == Some(key) {
+        app.meta_panel.hidden = None;
+    }
+    // Not while the mouse button is down or let go: a click outside the box drops the focus again.
+    let mouse = ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
+    if app.meta_panel.focus.as_deref() == Some(key) && !mouse {
         app.meta_panel.focus = None;
         resp.request_focus();
     }
@@ -487,12 +504,14 @@ fn text_field(app: &mut SyspadApp, ui: &mut egui::Ui, key: &str, value: &str, wi
     let (options, done) = suggestions(app, key, &text);
     let lit = app.meta_panel.lit(key);
     let mut chosen = None;
-    // Enter takes the highlighted suggestion; without one, the typed text stays.
+    // Enter takes the highlighted suggestion; without one, the typed text stays. The cursor stays in the field.
     if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
         chosen = lit.and_then(|i| options.get(i).cloned());
         app.meta_panel.lit = None;
+        app.meta_panel.hidden = Some(key.to_string());
+        cursor_to_end(app, ui, key, id, &text);
     }
-    let open = resp.has_focus() && !options.is_empty();
+    let open = resp.has_focus() && !options.is_empty() && app.meta_panel.hidden.as_deref() != Some(key);
     egui::Popup::from_response(&resp).open(open).width(resp.rect.width()).show(|ui| {
         for (i, o) in options.iter().enumerate() {
             // Picked on press: the press takes focus from the text box and closes this popup.
@@ -504,6 +523,8 @@ fn text_field(app: &mut SyspadApp, ui: &mut egui::Ui, key: &str, value: &str, wi
     });
     if let Some(o) = chosen {
         let new = if done.trim().is_empty() { o } else { format!("{}, {o}", done.trim_end()) };
+        app.meta_panel.hidden = Some(key.to_string());
+        cursor_to_end(app, ui, key, id, &new);
         app.meta_panel.draft = None;
         change(app, |t| {
             meta::set(t, key, &new);

@@ -5004,6 +5004,42 @@ fn metadata_value_suggestion_by_keys() {
 }
 
 #[test]
+fn a_chosen_value_keeps_the_cursor_in_its_field() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = metadata_harness(tmp.path(), "---\nCategory: Note\nProduct:\nStatus: Draft\n---\n\n# Disk full\n");
+    let first = h.state().dictionary.suggest("Product", "r", &[])[0].clone();
+    field(&h, "Product").click();
+    h.run();
+    type_text(&mut h, "r");
+    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(focused(&h, Role::TextInput, "Product"), "Enter took the cursor out of Product");
+    // The cursor is at the end, and the list is closed.
+    assert!(h.query_by_role_and_label(Role::Button, &first).is_none(), "the list is still open");
+    type_text(&mut h, "x");
+    assert_eq!(meta_value(&h, "Product"), format!("{first}x"));
+    // Enter with nothing highlighted keeps the cursor too.
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(focused(&h, Role::TextInput, "Product"), "Enter took the cursor out of Product");
+    // A click on a suggestion as well.
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    type_text(&mut h, "r");
+    click_popup_item(&mut h, &first);
+    assert!(focused(&h, Role::TextInput, "Product"), "a click took the cursor out of Product");
+    // A closed list: Space sets the highlighted value, and Tab goes on from there.
+    field(&h, "Scope").click();
+    h.run();
+    press(&mut h, Modifiers::NONE, Key::Tab);
+    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    press(&mut h, Modifiers::NONE, Key::Space);
+    assert_ne!(meta_value(&h, "Status"), "Draft", "Space did not set the value");
+    assert!(focused(&h, Role::ComboBox, "Status"), "the focus left Status");
+    press(&mut h, Modifiers::NONE, Key::Tab);
+    assert!(focused(&h, Role::TextInput, "Summary"), "Tab did not go on from Status");
+}
+
+#[test]
 fn typing_clears_the_metadata_highlight() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = metadata_harness(tmp.path(), "---\nCategory: Note\nProduct:\n---\n\n# Disk full\n");
