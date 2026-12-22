@@ -4687,19 +4687,34 @@ fn shown_texts(h: &Harness<'_, SyspadApp>) -> Vec<String> {
 fn spanish_main_window_has_no_english() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
+    // A note with a backlink, task boxes, an image and an attachment.
+    fs::write(tmp.path().join("20261201_110000-infra.md"), "# Patch db01\n\n- [ ] stop the database\n- [x] take a snapshot\n\n![disk](resources/images/disk.png)\n\n[runbook](resources/attachments/runbook.txt)\n").unwrap();
+    fs::write(tmp.path().join("20261201_120000-ops.md"), "# Follow up\n\nSee [the patch](20261201_110000-infra.md).\n").unwrap();
+    attach(tmp.path(), "disk.png", b"not a picture");
+    attach(tmp.path(), "runbook.txt", b"steps");
     let mut h = harness(tmp.path());
     open_day(&mut h, "2026-12-01");
+    open_note(&mut h, "Patch db01");
     set_language(&mut h, crate::i18n::Lang::Es);
     press(&mut h, Modifiers::COMMAND, Key::M);
+    h.get_by_label("Enlazada desde");
     let english = translated("", crate::i18n::Lang::Es);
-    let shown = shown_texts(&h);
-    assert!(shown.len() > 30, "{shown:?}");
-    let left: Vec<&String> = shown.iter().filter(|s| english.contains(s)).collect();
-    assert!(left.is_empty(), "English texts in Spanish: {left:?}");
+    let left = |h: &Harness<'_, SyspadApp>| {
+        let shown = shown_texts(h);
+        assert!(shown.len() > 20, "{shown:?}");
+        shown.into_iter().filter(|s| english.contains(s)).collect::<Vec<_>>()
+    };
+    assert!(left(&h).is_empty(), "English texts in Spanish: {:?}", left(&h));
+    for view in ["Tareas", "Adjuntos", "Imágenes"] {
+        h.get_by_role_and_label(Role::ComboBox, "Vista").click();
+        h.run();
+        h.get_by_label(view).click();
+        h.run();
+        assert!(left(&h).is_empty(), "English texts in Spanish, {view}: {:?}", left(&h));
+    }
     // The same check finds the English texts once the window is English again.
     set_language(&mut h, crate::i18n::Lang::En);
-    let shown = shown_texts(&h);
-    assert!(shown.iter().filter(|s| english.contains(s)).count() > 10, "{shown:?}");
+    assert!(left(&h).len() > 10, "{:?}", shown_texts(&h));
 }
 
 #[test]
