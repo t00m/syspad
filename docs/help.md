@@ -376,7 +376,7 @@ A folder from syspad 1.5.0 or older, with `.template` and `.attachments`, moves 
 
 **☰ > Notes folder…** chooses another folder for your notes. It can have any name. syspad remembers it. Your notes are not moved: copy them yourself, or use a backup.
 
-Notes repositories: the dropdown at the top of the left panel, right of the ☰ menu, shows the notes folder in use and switches to another one. Ctrl+Shift+O opens it. Each row shows the name, the folder and, for a git folder, its branch. A folder that can't be found, such as an unplugged disk, is greyed with **not found**. Switching asks first what to do with the unsaved text of each tab.
+Notes repositories: the dropdown at the left end of the status bar, at the bottom of the window, shows the notes folder in use and switches to another one. A long name is cut with …; hover over it to see the whole name and the folder. Ctrl+Shift+O opens it. Each row shows the name, the folder and, for a git folder, its branch. A folder that can't be found, such as an unplugged disk, is greyed with **not found**. Switching asks first what to do with the unsaved text of each tab.
 
 - Every folder you use is added to the list, named after its last part: at the first start, with **☰ > Notes folder…** or with **Add folder…** at the end of the dropdown.
 - **Manage repositories…** renames, orders and removes them. Removing one never deletes its files; the folder in use stays in the list. The folder button of a row opens that folder in your file manager.
