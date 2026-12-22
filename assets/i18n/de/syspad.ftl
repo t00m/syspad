@@ -119,6 +119,7 @@ tabs-not-saved = { $name }, nicht gespeichert
 tabs-new-hover = Neue Notiz (Ctrl+N)
 tabs-close = Tab schließen
 cant-read = { $path } kann nicht gelesen werden: { $error }
+note-gone = { $path } ist nicht mehr da. Ctrl+S schreibt die Datei neu
 cant-open = { $path } kann nicht geöffnet werden: { $error }
 status-unclassified = Notiz noch nicht eingeordnet
 status-words = { $n ->
@@ -532,6 +533,7 @@ attach-cant-trash = { $kind ->
    *[attachment] Anhang { $name } kann nicht in den Papierkorb verschoben werden: { $error }
 }
 preview-open = { $name } öffnen
+preview-linked-from = Verlinkt von
 preview-undone = Als nicht erledigt markieren
 preview-done = Als erledigt markieren
 preview-copy = Kopieren

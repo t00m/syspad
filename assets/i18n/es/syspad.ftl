@@ -119,6 +119,7 @@ tabs-not-saved = { $name }, sin guardar
 tabs-new-hover = Nota nueva (Ctrl+N)
 tabs-close = Cerrar pestaña
 cant-read = No se puede leer { $path }: { $error }
+note-gone = { $path } ya no existe. Ctrl+S lo vuelve a escribir
 cant-open = No se puede abrir { $path }: { $error }
 status-unclassified = Nota sin clasificar
 status-words = { $n ->
@@ -532,6 +533,7 @@ attach-cant-trash = { $kind ->
    *[attachment] No se puede mover el adjunto { $name } a la papelera: { $error }
 }
 preview-open = Abrir { $name }
+preview-linked-from = Enlazada desde
 preview-undone = Marcar como no hecha
 preview-done = Marcar como hecha
 preview-copy = Copiar

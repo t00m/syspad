@@ -120,7 +120,7 @@ impl SyspadApp {
             Ok(text) if text != self.session.text => self.show_note(meta, text),
             Ok(_) => {}
             Err(e) if e.kind() == ErrorKind::NotFound => {
-                self.status = Some(format!("{} is gone. Ctrl+S writes it again", meta.path.display()));
+                self.status = Some(crate::tr!("note-gone", path = meta.path.display().to_string()));
             }
             Err(e) => self.status = Some(crate::tr!("cant-read", path = meta.path.display().to_string(), error = e.to_string())),
         }

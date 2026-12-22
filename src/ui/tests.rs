@@ -9036,3 +9036,28 @@ fn open_tabs_and_panel_widths_come_back_on_the_next_run() {
     assert_eq!(saved.tabs, vec!["20261203_090000-aaa.md".to_string(), "20261203_100000-bbb.md".to_string()]);
     assert_eq!(saved.active, 1);
 }
+
+#[test]
+fn a_deleted_note_is_reported_in_spanish() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    open_note(&mut h, "ALPHA");
+    open_note(&mut h, "BRAVO");
+    fs::remove_file(tmp.path().join("20261203_090000-aaa.md")).unwrap();
+    press(&mut h, Modifiers::COMMAND, Key::Tab);
+    let path = tmp.path().join("20261203_090000-aaa.md").display().to_string();
+    assert_eq!(h.state().status.as_deref(), Some(format!("{path} ya no existe. Ctrl+S lo vuelve a escribir").as_str()));
+}
+
+#[test]
+fn spanish_preview_titles_the_backlinks() {
+    let tmp = tempfile::tempdir().unwrap();
+    linked_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    open_note(&mut h, "Bravo");
+    h.get_by_label("Enlazada desde");
+    assert!(h.query_by_label("Linked from").is_none());
+}

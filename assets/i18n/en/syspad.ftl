@@ -119,6 +119,7 @@ tabs-not-saved = { $name }, not saved
 tabs-new-hover = New note (Ctrl+N)
 tabs-close = Close tab
 cant-read = Can't read { $path }: { $error }
+note-gone = { $path } is gone. Ctrl+S writes it again
 cant-open = Can't open { $path }: { $error }
 status-unclassified = Note not classified yet
 status-words = { $n ->
@@ -532,6 +533,7 @@ attach-cant-trash = { $kind ->
    *[attachment] Can't move attachment { $name } to the trash: { $error }
 }
 preview-open = Open { $name }
+preview-linked-from = Linked from
 preview-undone = Mark as not done
 preview-done = Mark as done
 preview-copy = Copy

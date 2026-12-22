@@ -169,9 +169,9 @@ pub(super) fn show(
             blocks_ui(ui, blocks, &mut d);
             clicked = d.clicked.take();
             if !backlinks.is_empty() {
-                // A section of its own, drawn as a `## Linked from` heading of the note would be.
+                // A section of its own, drawn as a `## Linked from` heading of the note would be, in the window language.
                 ui.add_space(body);
-                let heading = parse("## Linked from");
+                let heading = parse(&format!("## {}", crate::tr!("preview-linked-from")));
                 let mut h = Draw { mark: None, marked: None, target: None, clicked: None, ..d };
                 blocks_ui(ui, heading, &mut h);
                 ui.add_space(GAP * body);
