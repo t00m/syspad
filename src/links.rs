@@ -15,6 +15,11 @@ pub fn note_target(url: &str) -> Option<&str> {
     crate::naming::parse_filename(name).map(|_| name)
 }
 
+/// The notes the text links to, once per link, in order. Links in code are not links.
+pub fn note_targets(text: &str) -> Vec<String> {
+    links(text).into_iter().filter_map(|(_, url)| note_target(&url).map(str::to_string)).collect()
+}
+
 /// Source range and destination of every link of the text. Links in code are not links.
 fn links(text: &str) -> Vec<(Range<usize>, String)> {
     Parser::new_ext(text, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS)

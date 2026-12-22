@@ -444,6 +444,18 @@ mdz-bad-manifest = Die manifest.json des Archivs ist ungültig: { $error }
 mdz-version = Das Archiv braucht MDZip { $version }, neuer als syspad lesen kann
 mdz-mode = Das Archiv hat einen Modus, den syspad nicht kennt: { $mode }
 mdz-entry-point = Der Einstiegspunkt in manifest.json ist kein Dateiname
+mdz-default-title = syspad-Notizen, { $from } bis { $to }
+mdz-default-title-day = syspad-Notizen, { $date }
+mdz-index-intro = Aus syspad exportierte Notizen vom { $date }, die neuesten zuerst.
+mdz-readme-what = Diese Datei ist ein MDZip-Paket: Markdown-Notizen und die Dateien, die sie verwenden, in einem ZIP-Archiv.
+mdz-readme-start = Beginne mit index.md: Sie listet alle Notizen, die neuesten zuerst, mit einem Link zu jeder.
+mdz-readme-open-title = So öffnest du sie
+mdz-readme-open = Es ist eine ZIP-Datei, also öffnet sie jedes Entpackprogramm. Öffne dann die .md-Dateien mit einem Markdown-Editor oder -Betrachter. syspad importiert sie mit Dateien importieren.
+mdz-readme-agents = AGENTS.md erklärt das Format und die Konventionen der Notizen, für KI-Agenten und Werkzeuge.
+mdz-readme-more = Weitere Informationen
+mdz-readme-spec = MDZip-Spezifikation
+mdz-readme-site = MDZip-Website
+mdz-readme-syspad = syspad, der Notizblock, der diese Datei geschrieben hat
 files-restored = { $n ->
     [one] 1 Datei wiederhergestellt
    *[other] { $n } Dateien wiederhergestellt

@@ -2,6 +2,7 @@
 //! The rules follow the MDZip specification 1.2.2, https://github.com/mdzip-project/mdzip-spec.
 
 pub mod archive;
+pub mod export;
 
 use std::collections::HashSet;
 use std::fmt;

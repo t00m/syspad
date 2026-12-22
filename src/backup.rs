@@ -112,7 +112,7 @@ fn files(dir: &Path) -> io::Result<Vec<(String, PathBuf)>> {
 }
 
 /// Opens a new file that only the owner may read, because notes can hold secrets.
-fn private_file(path: &Path) -> io::Result<File> {
+pub(crate) fn private_file(path: &Path) -> io::Result<File> {
     let mut open = File::options();
     open.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -122,7 +122,7 @@ fn private_file(path: &Path) -> io::Result<File> {
 
 /// Writes to a temporary file first, so a failure never leaves half a file.
 /// An existing file is replaced only if `replace` is set.
-fn write_target(target: &Path, replace: bool, write: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+pub(crate) fn write_target(target: &Path, replace: bool, write: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
     let name = target.file_name().ok_or_else(|| io::Error::other(crate::tr!("files-no-file-name")))?;
     if target.is_dir() || (target.exists() && !replace) {
         return Err(io::Error::new(io::ErrorKind::AlreadyExists, crate::tr!("files-exists", path = target.display().to_string())));
@@ -188,7 +188,7 @@ fn write_zip(file: &Path, files: &[(String, PathBuf)]) -> io::Result<()> {
     zip.finish()?.sync_all()
 }
 
-fn zip_time(t: SystemTime) -> Option<zip::DateTime> {
+pub(crate) fn zip_time(t: SystemTime) -> Option<zip::DateTime> {
     let t: DateTime<Local> = t.into();
     let part = |n: u32| n as u8;
     let year = u16::try_from(t.year()).ok()?;

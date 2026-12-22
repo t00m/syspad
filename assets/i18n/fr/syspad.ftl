@@ -444,6 +444,18 @@ mdz-bad-manifest = Le manifest.json de l'archive n'est pas valide : { $error }
 mdz-version = L'archive demande MDZip { $version }, plus récent que ce que syspad sait lire
 mdz-mode = L'archive a un mode que syspad ne connaît pas : { $mode }
 mdz-entry-point = Le point d'entrée de manifest.json n'est pas un nom de fichier
+mdz-default-title = Notes syspad, du { $from } au { $to }
+mdz-default-title-day = Notes syspad, { $date }
+mdz-index-intro = Notes exportées de syspad le { $date }, de la plus récente à la plus ancienne.
+mdz-readme-what = Ce fichier est un paquet MDZip : des notes Markdown et les fichiers qu'elles utilisent, dans une seule archive ZIP.
+mdz-readme-start = Commencez par index.md : il liste toutes les notes, de la plus récente à la plus ancienne, avec un lien vers chacune.
+mdz-readme-open-title = Comment l'ouvrir
+mdz-readme-open = C'est un fichier ZIP, donc tout outil de décompression l'ouvre. Ouvrez ensuite les fichiers .md avec un éditeur ou une visionneuse Markdown. syspad l'importe avec Importer des fichiers.
+mdz-readme-agents = AGENTS.md explique le format et les conventions des notes, pour les agents d'IA et les outils.
+mdz-readme-more = Pour en savoir plus
+mdz-readme-spec = Spécification MDZip
+mdz-readme-site = Site de MDZip
+mdz-readme-syspad = syspad, le bloc-notes qui a écrit ce fichier
 files-restored = { $n ->
     [one] { $n } fichier restauré
    *[other] { $n } fichiers restaurés
