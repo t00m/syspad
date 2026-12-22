@@ -235,20 +235,22 @@ Narrow the list down with:
 
 When the list is narrowed down by a search, a project, metadata filters or a year, month, week or day, **💾 Save search** shows below the filters. Give the search a name and press Enter or **Save**. A name in use replaces that search. The **Searches** view (Ctrl+7) lists them with what each one looks for: click one to show the Notes view with that search again, 🗑 removes it. A month, week or day is kept as the current one, so "This week" always shows this week. Searches are kept in `.searches.json` in the notes folder and synced with git.
 
-The ••• button or a right click on a note opens its actions: **Open**, **Edit**, **Duplicate**, **Change timestamp…**, **Bookmark**, **Export…**, **Export as HTML…**, **Move to trash** and, with more than one repository, **Move to repository**.
+The ••• button or a right click on a note opens its actions: **Open**, **Edit**, **Duplicate**, **Change timestamp…**, **Bookmark**, **Export…**, **Export as MDZip…**, **Export as HTML…**, **Move to trash** and, with more than one repository, **Move to repository**.
 
 The same menu opens with a right click on a tab, on a note in **Bookmarks** and on a record, a note or a box in **Tasks**. There it starts with **Show in Notes**: it goes to the Notes view, clears the filters that hide the note (period, project, search or the metadata filters it doesn't match), opens its day and scrolls to it. The note opens in a tab, if it is not the active one.
 
 - **Export as HTML…** saves the note as one web page, with its images inside it. After the note come **Linked from**, with the notes that link to it, and **Metadata**, with its properties as a table; printed, the metadata starts on a new page. Your web browser shows it once it is saved; print it there and choose **Save as PDF** to get a PDF. As with **Export…**, the saved text is exported. The command palette runs it for the open note.
 
-- **Export…**, **Export as HTML…** and **Back up…** ask before they replace a file that is there: the button becomes **Replace**.
+- **Export…** saves a copy of the note as a Markdown file. **Export as MDZip…** is explained in [MDZip](#mdzip).
+
+- **Export…**, **Export as MDZip…**, **Export as HTML…** and **Back up…** ask before they replace a file that is there: the button becomes **Replace**.
 
 - **Change timestamp…** gives the note another date and time. Type it as `YYYY-MM-DD HH:MM:SS` and click **Change**: the file is renamed, its text, project and bookmark stay, and the note moves to its new day. If another note already has that name, syspad says the name already exists and changes nothing. Unsaved changes are asked about first. The command palette runs it for the open note.
 
 - **Move to trash** moves the file to the `.trash` folder of the notes folder after you confirm. Restore it with your file manager.
 - Bookmarked notes have a ★ and are listed in **Bookmarks**, one row per note with its date and time.
 
-Select several notes with Ctrl+click and Shift+click. Only notes you can see are selected; closing a row drops the notes under it from the selection. The buttons below the list then export, bookmark, trash or move them all. Esc clears the selection.
+Select several notes with Ctrl+click and Shift+click. Only notes you can see are selected; closing a row drops the notes under it from the selection. The buttons below the list then export them as MDZip, bookmark, trash or move them all. Esc clears the selection.
 
 The list follows the notes folder: a note another program adds, renames or removes shows up within two seconds. F5 reads the folder at once.
 
@@ -311,6 +313,44 @@ syspad can copy files into new notes. The files themselves are never changed.
 - From the file manager with **Open with**. On Windows, turn this on with **☰ > Register file types**.
 
 Each note starts with the file name and its full path, then its text. Code files go in a code block with their language. Binary files and files larger than 5 MB are not imported.
+
+## MDZip
+
+MDZip (`.mdz`) is an open format for Markdown documents with their pictures and files, in one ZIP archive with a `manifest.json`. Its specification is at https://github.com/mdzip-project/mdzip-spec and its website at https://mdzip.org. syspad writes and reads version 1.
+
+### Export as MDZip
+
+**Export as MDZip…** is in the note menu and below the list when notes are selected. Give the file a name and a **Title**. The title starts as the note title, or for several notes as `syspad notes, <first date> to <last date>`. The `.mdz` extension is added when missing. The saved text is exported, not unsaved changes.
+
+The archive holds:
+
+- each note at the top, under its own file name, with its metadata;
+- the images and attachments the notes link to, in `resources/images` and `resources/attachments`, and no others;
+- `index.md`, the start page: the title and a link to each note, newest first;
+- `README.md`, which says what the file is and how to open it;
+- `AGENTS.md`, in English, which explains the syspad conventions to AI agents and tools: file names, metadata, folders and links;
+- `manifest.json`, with the title, `mode` `project` and `index.md` as the entry point.
+
+`index.md` and `README.md` are written in the window language. Links to notes that are not exported stay as they are; the status line counts them and names any linked file that is missing.
+
+If the notes hold passwords, tokens or keys, as **Hide secrets** finds them, syspad asks first: **Export with secrets hidden** writes `[REDACTED]` in the archive only, **Export as is** keeps them, **Cancel** writes nothing. Your notes never change.
+
+Any unzip tool opens an `.mdz` file, as it is a ZIP file.
+
+### Import MDZip
+
+Pick an `.mdz` file with **☰ > Import files…** or drop it on the window. The **Import MDZip** window shows what it holds before anything is saved:
+
+- **Notes**: each Markdown file, at any depth, with the note it becomes and where its date comes from. Untick the ones you don't want. **Show** displays the text.
+- **Support files**: `README`, `AGENTS`, `LICENSE`, `CHANGELOG` and `CONTRIBUTING` at the top of the archive, and the `index.md` of a syspad export. They are not notes and start unticked; read them with **Show** and tick one to import it next to the latest note.
+- **Resources**: the other files and where they go: pictures to `resources/images`, other files to `resources/attachments`.
+- **Report**: what is left out and why, and links that point outside the archive.
+
+Each note goes to the notes folder itself. A file named like a syspad note keeps its name. Any other file gets a new name with the **Project** you type, or the archive name. Its date comes from the first of these that it has: a `Date`, `date` or `created` property in its metadata (`2026-03-08`, `2026-03-08 14:30` or `2026-03-08T14:30:00+01:00`), the archive's creation time when it holds one note, the file time in the archive, or the time of the import. A date without a time takes the file time.
+
+Links between the files of the archive follow them to their new names. Links outside the archive and web links stay as they are. Nothing is ever overwritten: a taken name gets the next free second, or ` (2)` for a picture or attachment. A note that is already here with the same text, and a file with the same bytes, are not copied again.
+
+syspad refuses an archive that is damaged, encrypted, has unsafe file names, is too big (10 000 files, 512 MB) or needs a newer MDZip version. The message ends with the error code of the specification, such as `ERR_PATH_TRAVERSAL`. Markdown files over 5 MB and other files over 10 MB are left out and reported.
 
 ## Attachments and images
 

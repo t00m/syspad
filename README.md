@@ -25,6 +25,7 @@ syspad is a Markdown notepad built for system administrators. Take notes fast: c
 - **Picks up where you left off**: open tabs, window size and panel widths come back at the next start.
 - **Git sync**: keeps the notes folder in sync with a private git repository. It checks for secrets before each commit and never force-pushes.
 - **Several notes repositories**, backup and restore to zip, export to Markdown or HTML.
+- **MDZip export and import**: notes leave as one [MDZip](https://github.com/mdzip-project/mdzip-spec) `.mdz` file, with their pictures, attachments, an index and an `AGENTS.md` for AI tools. An `.mdz` from any tool comes in as notes, with names, dates and links that follow syspad's rules.
 - **Six languages**: English, Español, Deutsch, Français, Português (Brasil) and Italiano. The help, the command line and **Copy details** of a sync report stay in English. KB4IT property names and values stay as they are.
 
 The full guide is built into the program: press F1, or read [docs/help.md](docs/help.md).
