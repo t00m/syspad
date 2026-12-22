@@ -464,6 +464,25 @@ mdz-report-skipped = { $path }: { $why }
 mdz-report-document = O arquivo compactado é um documento em partes: cada parte vira uma nota.
 mdz-report-hidden = { $path } é um arquivo oculto e não é importado
 mdz-report-links-out = Links que apontam para fora do arquivo compactado e ficam como estão: { $count }
+mdz-import-title = Importar { $name }
+mdz-project = Projeto
+mdz-tab-notes = Notas ({ $n })
+mdz-tab-support = Arquivos de apoio ({ $n })
+mdz-tab-resources = Recursos ({ $n })
+mdz-tab-report = Relatório ({ $n })
+mdz-view = Mostrar
+mdz-hide = Ocultar
+mdz-reused = já está na pasta de notas
+mdz-nothing = Nada a relatar.
+mdz-support-hint = Estes arquivos descrevem o arquivo compactado. Marque um para importá-lo como nota, ao lado das outras.
+mdz-import = Importar
+mdz-imported = Importadas { $notes } e { $files } de { $name }
+mdz-from-file-name = mantém seu nome
+mdz-from-front-matter = data dos metadados
+mdz-from-manifest = data do manifesto
+mdz-from-entry = data do arquivo no compactado
+mdz-from-now = data da importação
+mdz-from-notes = ao lado da nota mais recente
 files-restored = { $n ->
     [one] 1 arquivo restaurado
    *[other] { $n } arquivos restaurados

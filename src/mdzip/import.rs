@@ -45,6 +45,8 @@ pub struct NotePlan {
     pub tick: bool,
     /// The time before it was moved to a free second.
     base: NaiveDateTime,
+    /// Its own time and origin, before a support file moved next to the notes.
+    own: (NaiveDateTime, Origin),
     /// A note with this name and text is in the notes folder.
     same: bool,
 }
@@ -80,6 +82,8 @@ pub struct Plan {
     pub document_mode: bool,
     /// The project of renamed notes.
     pub project: String,
+    /// The archive name, the project when none is typed.
+    archive_name: String,
 }
 
 /// A Markdown file over this size is not imported, as in Import files.
@@ -120,6 +124,7 @@ pub fn plan(archive: &mut Archive, project: &str, notes_dir: &Path, now: NaiveDa
     let mut plan = Plan {
         document_mode: manifest.get("mode").and_then(|m| m.as_str()) == Some("document"),
         project: project_of(project, &archive.name),
+        archive_name: archive.name.clone(),
         ..Plan::default()
     };
     for (path, why) in &archive.skipped {
@@ -156,7 +161,7 @@ pub fn plan(archive: &mut Archive, project: &str, notes_dir: &Path, now: NaiveDa
                 _ => (now, Origin::Now),
             },
         };
-        let note = NotePlan { source: entry.path.clone(), name: String::new(), ts, from, text, keep_name: own.is_some(), tick: !support, base: ts, same: false };
+        let note = NotePlan { source: entry.path.clone(), name: String::new(), ts, from, text, keep_name: own.is_some(), tick: !support, base: ts, own: (ts, from), same: false };
         if support { plan.support.push(note) } else { plan.notes.push(note) }
     }
     plan_resources(archive, &mut plan, notes_dir);
@@ -232,7 +237,8 @@ fn rewrite(text: &str, source: &str, places: &HashMap<String, String>, exists: &
 
 /// Saves the ticked notes and support files, and the resources they need, as the plan says. A file that can't be
 /// saved is reported; the others are still saved. Nothing in the notes folder is overwritten.
-pub fn save(plan: &Plan, archive: &mut Archive, notes_dir: &Path) -> Outcome {
+/// Returns the notes saved, the reports, and the images and attachments written, by kind and name.
+pub fn save(plan: &Plan, archive: &mut Archive, notes_dir: &Path) -> (Outcome, Vec<(crate::attachments::Kind, String)>) {
     let entries: HashSet<String> = archive.entries.iter().map(|e| super::nfc(&e.path)).collect();
     let exists = |p: &str| entries.contains(p);
     let all: Vec<&NotePlan> = plan.notes.iter().chain(&plan.support).collect();
@@ -259,6 +265,7 @@ pub fn save(plan: &Plan, archive: &mut Archive, notes_dir: &Path) -> Outcome {
     let fail = |out: &mut Outcome, what: &str, e: &dyn std::fmt::Display| {
         out.reports.push(Report { line: format!("{what}: {e}"), failed: true });
     };
+    let mut written_files = Vec::new();
     for r in resources.iter().filter(|r| !r.reuse) {
         let path = crate::resources::dir(notes_dir, &r.target());
         let entry = archive.entries.iter().find(|e| e.path == r.source).cloned();
@@ -267,8 +274,9 @@ pub fn save(plan: &Plan, archive: &mut Archive, notes_dir: &Path) -> Outcome {
             std::fs::create_dir_all(path.parent().unwrap_or(notes_dir))?;
             crate::store::create_file(&path, &bytes)
         });
-        if let Err(e) = written {
-            fail(&mut out, &r.source, &e);
+        match written {
+            Ok(()) => written_files.push((r.kind, r.name.clone())),
+            Err(e) => fail(&mut out, &r.source, &e),
         }
     }
     for n in all.iter().filter(|n| n.tick) {
@@ -283,7 +291,7 @@ pub fn save(plan: &Plan, archive: &mut Archive, notes_dir: &Path) -> Outcome {
             (Err(e), _) => fail(&mut out, &n.source, &e),
         }
     }
-    out
+    (out, written_files)
 }
 
 /// Plans every file that is not Markdown nor the manifest: flat, in the resources folder of its kind, under its own
@@ -364,11 +372,12 @@ fn parse_date(value: &str, entry: Option<NaiveDateTime>) -> Option<NaiveDateTime
 }
 
 /// Gives every note and support file a free name: kept names first, then the renamed notes, then the support files
-/// next to the latest note. A name is free if no file and no earlier note of the plan has it.
+/// next to the latest ticked note. A name is free if no file and no earlier note of the plan has it.
+/// Call it again when a tick changes.
 pub fn rename(plan: &mut Plan, project: &str, notes_dir: &Path) {
     use crate::naming::{note_filename, parse_filename, NEW_SEP};
     use std::collections::HashSet;
-    plan.project = project_of(project, &plan.project);
+    plan.project = project_of(project, &plan.archive_name);
     let mut taken: HashSet<String> = HashSet::new();
     let mut free = |ts: NaiveDateTime, sep: char, project: &str, text: Option<&str>| {
         let mut ts = ts;
@@ -390,11 +399,9 @@ pub fn rename(plan: &mut Plan, project: &str, notes_dir: &Path) {
     for n in plan.notes.iter_mut().filter(|n| !n.keep_name) {
         (n.name, n.ts, _) = free(n.base, NEW_SEP, &plan.project, None);
     }
-    let latest = plan.notes.iter().map(|n| n.ts).max();
+    let latest = plan.notes.iter().filter(|n| n.tick).map(|n| n.ts).max();
     for n in &mut plan.support {
-        if let Some(ts) = latest {
-            (n.base, n.from) = (ts, Origin::Notes);
-        }
+        (n.base, n.from) = latest.map_or(n.own, |ts| (ts, Origin::Notes));
         (n.name, n.ts, _) = free(n.base, NEW_SEP, &plan.project, None);
     }
 }
@@ -478,7 +485,7 @@ mod tests {
         let notes = tmp.join("notes");
         let mut p = plan(&mut a, "x", &notes, now());
         edit(&mut p);
-        let out = save(&p, &mut a, &notes);
+        let (out, _) = save(&p, &mut a, &notes);
         (p, out)
     }
 
@@ -569,7 +576,8 @@ mod tests {
         let mut archive = archive::open(&target).unwrap();
         let p = plan(&mut archive, "", &dest, now());
         assert_eq!(p.support.len(), 3, "index, README and AGENTS");
-        let out = save(&p, &mut archive, &dest);
+        let (out, files) = save(&p, &mut archive, &dest);
+        assert_eq!(files.len(), 2);
         assert!(out.reports.iter().all(|r| !r.failed), "{:?}", out.reports);
         assert_eq!(saved_names(&dest), saved_names(&src));
         for rel in ["20261210_090000-infra.md", "20261211_080000_old.md", "resources/images/rack.png", "resources/attachments/vendor manual.pdf"] {
@@ -664,6 +672,9 @@ mod tests {
         assert_eq!(note(&p, "a.md").name, "20260308_112000-team-notes.md");
         rename(&mut p, "Ops", &tmp.path().join("notes"));
         assert_eq!(note(&p, "a.md").name, "20260308_112000-ops.md");
+        // An emptied field goes back to the archive name.
+        rename(&mut p, " ", &tmp.path().join("notes"));
+        assert_eq!(note(&p, "a.md").name, "20260308_112000-team-notes.md");
     }
 
     #[test]
@@ -687,6 +698,11 @@ mod tests {
         // Next to the latest note, each on its own second.
         let names: Vec<&str> = p.support.iter().map(|n| n.name.as_str()).collect();
         assert_eq!(names, ["20261205_090001-infra.md", "20261205_090002-infra.md", "20261205_090003-infra.md"]);
+        // Unticking the latest note moves them next to the one before.
+        let mut p = p;
+        p.notes.iter_mut().find(|n| n.source == "20261205_090000-infra.md").unwrap().tick = false;
+        rename(&mut p, "infra", &tmp.path().join("notes"));
+        assert_eq!(p.support[0].name, "20261201_090001-infra.md");
         // From another producer, index.md is a note.
         let p = plan_of(tmp.path(), "b.mdz", &[("index.md", b"# I\n"), ("README.md", b"# R\n")], "x");
         assert!(p.notes.iter().any(|n| n.source == "index.md"));

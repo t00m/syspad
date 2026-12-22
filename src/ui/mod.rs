@@ -9,6 +9,7 @@ mod find;
 mod format;
 mod help;
 mod import;
+mod mdzip;
 mod metadata;
 mod palette;
 mod theme;
@@ -151,6 +152,10 @@ pub struct SyspadApp {
     repo_manager: Option<repos::Manager>,
     /// Lines of the open `Import` dialog.
     import_reports: Vec<String>,
+    /// The open Import MDZip window.
+    mdzip: Option<mdzip::MdzipWindow>,
+    /// Archives that wait for it.
+    mdz_queue: Vec<PathBuf>,
     /// Open file picker for an import: the project of the notes and its answer.
     import_pick: Option<(String, import::Picked)>,
     /// Project for the file picker that opens on the first frame.
@@ -268,6 +273,8 @@ impl SyspadApp {
             repos: Vec::new(),
             repo_manager: None,
             import_reports: Vec::new(),
+            mdzip: None,
+            mdz_queue: Vec::new(),
             import_pick: None,
             pick_on_start: None,
             pick_files: Box::new(import::pick_files),
@@ -1081,6 +1088,7 @@ impl eframe::App for SyspadApp {
             || self.attachment_delete.is_some()
             || self.drop_ask.is_some()
             || !self.import_reports.is_empty()
+            || self.mdzip.is_some()
             || self.file_types_result.is_some()
             || self.command.is_some()
             || self.sync.window.open
@@ -1140,6 +1148,7 @@ impl eframe::App for SyspadApp {
         templates::show(self, &ctx);
         retime::show(self, &ctx);
         attachments::show(self, &ctx);
+        mdzip::show(self, &ctx);
         import::show(self, &ctx);
         import::show_file_types(self, &ctx);
         command::show(self, &ctx);

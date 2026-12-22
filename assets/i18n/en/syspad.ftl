@@ -464,6 +464,25 @@ mdz-report-skipped = { $path }: { $why }
 mdz-report-document = The archive is one document in parts: each part becomes its own note.
 mdz-report-hidden = { $path } is a hidden file and is not imported
 mdz-report-links-out = Links that point outside the archive stay as they are: { $count }
+mdz-import-title = Import { $name }
+mdz-project = Project
+mdz-tab-notes = Notes ({ $n })
+mdz-tab-support = Support files ({ $n })
+mdz-tab-resources = Resources ({ $n })
+mdz-tab-report = Report ({ $n })
+mdz-view = Show
+mdz-hide = Hide
+mdz-reused = already in the notes folder
+mdz-nothing = Nothing to report.
+mdz-support-hint = These files describe the archive. Tick one to import it as a note, next to the others.
+mdz-import = Import
+mdz-imported = Imported { $notes } and { $files } from { $name }
+mdz-from-file-name = keeps its name
+mdz-from-front-matter = date from the front matter
+mdz-from-manifest = date from the manifest
+mdz-from-entry = date of the file in the archive
+mdz-from-now = date of the import
+mdz-from-notes = next to the latest note
 files-restored = { $n ->
     [one] Restored 1 file
    *[other] Restored { $n } files

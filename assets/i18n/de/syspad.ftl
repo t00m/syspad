@@ -464,6 +464,25 @@ mdz-report-skipped = { $path }: { $why }
 mdz-report-document = Das Archiv ist ein Dokument in Teilen: Jeder Teil wird eine eigene Notiz.
 mdz-report-hidden = { $path } ist eine versteckte Datei und wird nicht importiert
 mdz-report-links-out = Links, die aus dem Archiv hinauszeigen, bleiben, wie sie sind: { $count }
+mdz-import-title = { $name } importieren
+mdz-project = Projekt
+mdz-tab-notes = Notizen ({ $n })
+mdz-tab-support = Begleitdateien ({ $n })
+mdz-tab-resources = Ressourcen ({ $n })
+mdz-tab-report = Bericht ({ $n })
+mdz-view = Anzeigen
+mdz-hide = Ausblenden
+mdz-reused = schon im Notizordner
+mdz-nothing = Nichts zu berichten.
+mdz-support-hint = Diese Dateien beschreiben das Archiv. Hake eine an, um sie als Notiz neben den anderen zu importieren.
+mdz-import = Importieren
+mdz-imported = { $notes } und { $files } aus { $name } importiert
+mdz-from-file-name = behält ihren Namen
+mdz-from-front-matter = Datum aus den Metadaten
+mdz-from-manifest = Datum aus dem Manifest
+mdz-from-entry = Datum der Datei im Archiv
+mdz-from-now = Datum des Imports
+mdz-from-notes = neben der neuesten Notiz
 files-restored = { $n ->
     [one] 1 Datei wiederhergestellt
    *[other] { $n } Dateien wiederhergestellt

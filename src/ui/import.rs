@@ -138,8 +138,13 @@ impl SyspadApp {
         let project = project.clone();
         self.import_pick = None;
         let Some(files) = files else { return };
-        let outcome = import::run(&self.store, now(), &project, &files);
-        self.finish_import(outcome);
+        // An `.mdz` archive opens the Import MDZip window; other files become notes as before.
+        let (archives, files): (Vec<PathBuf>, Vec<PathBuf>) = files.into_iter().partition(|f| super::mdzip::is_mdz(f));
+        self.open_mdz(archives);
+        if !files.is_empty() {
+            let outcome = import::run(&self.store, now(), &project, &files);
+            self.finish_import(outcome);
+        }
     }
 
     /// Commits and lists the notes of an import, and opens them, each in a new tab.

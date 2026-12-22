@@ -125,6 +125,9 @@ impl SyspadApp {
     /// Files dropped on the window: added at once on the Attachments and Images views, asked about elsewhere.
     pub(super) fn take_dropped(&mut self, ctx: &egui::Context) {
         let files: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        // An `.mdz` archive opens the Import MDZip window.
+        let (archives, files): (Vec<PathBuf>, Vec<PathBuf>) = files.into_iter().partition(|f| super::mdzip::is_mdz(f));
+        self.open_mdz(archives);
         if files.is_empty() {
             return;
         }

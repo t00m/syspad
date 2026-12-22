@@ -9243,3 +9243,102 @@ fn spanish_restore_without_notes() {
     h.run();
     h.get_by_label(&format!("No se puede restaurar: no se encontraron notas en {}", empty.display()));
 }
+
+/// An archive of another tool: two notes in a folder, the image one links and a README.
+fn sample_mdz(tmp: &Path) -> std::path::PathBuf {
+    let setup: &[u8] = b"---\nDate: 2026-03-08 14:30\n---\n# Setup\n![m](../images/map.png)\n[n](next.md)\n";
+    let next: &[u8] = b"---\nDate: 2026-03-09 10:00\n---\n# Next step\n";
+    let files: &[(&str, &[u8])] =
+        &[("guide/setup.md", setup), ("guide/next.md", next), ("images/map.png", b"PNG"), ("README.md", b"# About this archive\n\nRead me first.\n")];
+    crate::mdzip::archive::tests::zip_of(tmp, "Team Notes.mdz", files)
+}
+
+fn md_files(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir).map(|r| r.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".md")).collect()).unwrap_or_default();
+    names.sort();
+    names
+}
+
+#[test]
+fn mdzip_import_opens_the_window() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("notes");
+    fs::create_dir(&dir).unwrap();
+    let mdz = sample_mdz(tmp.path());
+    let mut h = harness(&dir);
+    fake_picker(h.state_mut(), Some(vec![mdz.clone()]));
+    menu_import(&mut h);
+    h.get_by_label("Import Team Notes.mdz");
+    assert!(md_files(&dir).is_empty(), "nothing is saved before Import");
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert!(h.query_by_label("Import Team Notes.mdz").is_none());
+    assert!(md_files(&dir).is_empty());
+    // Dropping it on the window opens the same window.
+    drop_files(&mut h, &[mdz]);
+    h.get_by_label("Import Team Notes.mdz");
+    assert!(h.state().drop_ask.is_none(), "not asked as notes or attachments");
+}
+
+#[test]
+fn mdzip_import_refusal_is_reported() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("notes");
+    fs::create_dir(&dir).unwrap();
+    let fake = tmp.path().join("broken.mdz");
+    fs::write(&fake, "# not a zip\n").unwrap();
+    let mut h = harness(&dir);
+    fake_picker(h.state_mut(), Some(vec![fake]));
+    menu_import(&mut h);
+    h.get_by_label_contains("(ERR_ZIP_INVALID)");
+    assert!(md_files(&dir).is_empty());
+}
+
+#[test]
+fn mdzip_import_window() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("notes");
+    fs::create_dir(&dir).unwrap();
+    let mdz = sample_mdz(tmp.path());
+    let mut h = harness(&dir);
+    fake_picker(h.state_mut(), Some(vec![mdz]));
+    menu_import(&mut h);
+    for tab in ["Notes (2)", "Support files (1)", "Resources (1)"] {
+        h.get_by_label(tab);
+    }
+    h.get_by_label_contains("20260308_143000-team-notes.md");
+    assert_eq!(h.query_all_by_label_contains("date from the front matter").count(), 2);
+    // A typed project renames the notes at once.
+    h.get_by_label("Project").click();
+    h.run();
+    h.get_by_label("Project").type_text("Ops");
+    h.run();
+    h.get_by_label_contains("20260308_143000-ops.md");
+    // The second note stays out, and the first one shows in full.
+    h.get_by_label("guide/next.md").click();
+    h.run();
+    h.get_all_by_label("Show").next().unwrap().click();
+    h.run();
+    h.get_by_label_contains("Setup");
+    // The README is read in the window and taken in.
+    h.get_by_label("Support files (1)").click();
+    h.run();
+    assert!(!h.state().mdzip.as_ref().unwrap().plan.support[0].tick, "unticked at first");
+    h.get_by_label("Show").click();
+    h.run();
+    h.get_by_label_contains("Read me first.");
+    h.get_by_label("README.md").click();
+    h.run();
+    h.get_by_label("Resources (1)").click();
+    h.run();
+    h.get_by_label_contains("resources/images/map.png");
+    h.get_by_label("Import").click();
+    h.run();
+    assert!(h.state().mdzip.is_none());
+    assert_eq!(md_files(&dir), ["20260308_143000-ops.md", "20260308_143001-ops.md"]);
+    let setup = read(&dir, "20260308_143000-ops.md");
+    assert!(setup.contains("![m](resources/images/map.png)") && setup.contains("[n](next.md)"), "{setup}");
+    assert!(read(&dir, "20260308_143001-ops.md").starts_with("# About this archive"));
+    assert_eq!(fs::read(dir.join("resources/images/map.png")).unwrap(), b"PNG");
+    assert_eq!(h.state().status.as_deref(), Some("Imported 2 notes and 1 image or attachment from Team Notes.mdz"));
+}
