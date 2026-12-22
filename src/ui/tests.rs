@@ -9098,3 +9098,16 @@ fn too_big_paste_in_spanish() {
     h.run();
     assert_eq!(h.state().status.as_deref(), Some("No se puede pegar la imagen: mayor de 10 MB"));
 }
+
+#[test]
+fn spanish_restore_without_notes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let empty = tmp.path().join("empty");
+    fs::create_dir_all(&empty).unwrap();
+    let mut h = harness(&tmp.path().join("notes"));
+    files_dialog(&mut h, "Restore…", &empty);
+    set_language(&mut h, crate::i18n::Lang::Es);
+    h.get_by_role_and_label(Role::Button, "Restaurar").click();
+    h.run();
+    h.get_by_label(&format!("No se puede restaurar: no se encontraron notas en {}", empty.display()));
+}

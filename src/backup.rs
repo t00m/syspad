@@ -123,9 +123,9 @@ fn private_file(path: &Path) -> io::Result<File> {
 /// Writes to a temporary file first, so a failure never leaves half a file.
 /// An existing file is replaced only if `replace` is set.
 fn write_target(target: &Path, replace: bool, write: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
-    let name = target.file_name().ok_or_else(|| io::Error::other("the path needs a file name"))?;
+    let name = target.file_name().ok_or_else(|| io::Error::other(crate::tr!("files-no-file-name")))?;
     if target.is_dir() || (target.exists() && !replace) {
-        return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{} already exists", target.display())));
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, crate::tr!("files-exists", path = target.display().to_string())));
     }
     let tmp = target.with_file_name(format!(".{}.tmp", name.to_string_lossy()));
     write(&tmp).and_then(|()| fs::rename(&tmp, target)).inspect_err(|_| {
@@ -136,7 +136,7 @@ fn write_target(target: &Path, replace: bool, write: impl FnOnce(&Path) -> io::R
 /// Copies one note to a file, or several notes to a zip file. A missing note fails the whole export.
 pub fn export(notes: &[PathBuf], target: &Path, replace: bool) -> io::Result<()> {
     write_target(target, replace, |tmp| match notes {
-        [] => Err(io::Error::other("there are no notes to export")),
+        [] => Err(io::Error::other(crate::tr!("files-nothing-to-export"))),
         [note] => {
             let bytes = fs::read(note).map_err(|e| context(e, note))?;
             let mut file = private_file(tmp)?;
@@ -170,7 +170,7 @@ pub fn backup(notes_dir: &Path, target: &Path, replace: bool) -> io::Result<usiz
     let files = files(notes_dir)?;
     let count = files.iter().filter(|(n, _)| n != bookmarks::FILE_NAME).count();
     if count == 0 {
-        return Err(io::Error::other("there are no notes to back up"));
+        return Err(io::Error::other(crate::tr!("files-nothing-to-back-up")));
     }
     write_target(target, replace, |tmp| write_zip(tmp, &files))?;
     Ok(count)
@@ -220,7 +220,7 @@ fn read_source(source: &Path) -> io::Result<Vec<(String, Vec<u8>)>> {
 pub fn restore(notes_dir: &Path, source: &Path) -> io::Result<Restored> {
     let files = read_source(source)?;
     if files.iter().all(|(n, _)| n == bookmarks::FILE_NAME) {
-        return Err(io::Error::other(format!("no notes found in {}", source.display())));
+        return Err(io::Error::other(crate::tr!("files-no-notes-in", path = source.display().to_string())));
     }
     let mut done = Restored::default();
     let mut marked = BTreeSet::new();
@@ -280,6 +280,24 @@ fn numbered(name: &str, n: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn errors_follow_the_language() {
+        crate::i18n::set_current(std::rc::Rc::new(crate::i18n::Texts::new(crate::i18n::Lang::Es).unwrap()));
+        let tmp = tempfile::tempdir().unwrap();
+        let (notes, empty) = (tmp.path().join("notes"), tmp.path().join("empty"));
+        fs::create_dir_all(&notes).unwrap();
+        fs::create_dir_all(&empty).unwrap();
+        fs::write(notes.join("20261201_090000-infra.md"), "Disk full").unwrap();
+        let err = |e: io::Error| e.to_string();
+        assert_eq!(err(backup(&notes, Path::new("/"), false).unwrap_err()), "la ruta necesita un nombre de archivo");
+        let taken = tmp.path().join("taken.zip");
+        fs::write(&taken, "x").unwrap();
+        assert_eq!(err(backup(&notes, &taken, false).unwrap_err()), format!("{} ya existe", taken.display()));
+        assert_eq!(err(export(&[], &tmp.path().join("out.zip"), false).unwrap_err()), "no hay notas que exportar");
+        assert_eq!(err(backup(&empty, &tmp.path().join("b.zip"), false).unwrap_err()), "no hay notas que copiar");
+        assert_eq!(err(restore(&notes, &empty).unwrap_err()), format!("no se encontraron notas en {}", empty.display()));
+    }
 
     const A: &str = "20261201_090000-infra.md";
     const B: &str = "20261201_191608_ops.md";

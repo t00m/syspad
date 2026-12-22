@@ -424,6 +424,11 @@ files-exported = { $notes } nach { $path } exportiert
 files-no-note = Es gibt keine Notiz zum Exportieren
 files-exported-html = { $path } exportiert. Drucken Sie es im Webbrowser, um ein PDF zu erhalten
 files-cant-restore = Wiederherstellung nicht möglich: { $error }
+files-no-file-name = der Pfad braucht einen Dateinamen
+files-exists = { $path } gibt es schon
+files-nothing-to-export = es gibt keine Notizen zum Exportieren
+files-nothing-to-back-up = es gibt keine Notizen zum Sichern
+files-no-notes-in = keine Notizen in { $path } gefunden
 files-restored = { $n ->
     [one] 1 Datei wiederhergestellt
    *[other] { $n } Dateien wiederhergestellt

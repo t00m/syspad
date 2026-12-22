@@ -424,6 +424,11 @@ files-exported = Exported { $notes } to { $path }
 files-no-note = There is no note to export
 files-exported-html = Exported { $path }. Print it from the web browser to get a PDF
 files-cant-restore = Can't restore: { $error }
+files-no-file-name = the path needs a file name
+files-exists = { $path } already exists
+files-nothing-to-export = there are no notes to export
+files-nothing-to-back-up = there are no notes to back up
+files-no-notes-in = no notes found in { $path }
 files-restored = { $n ->
     [one] Restored 1 file
    *[other] Restored { $n } files

@@ -424,6 +424,11 @@ files-exported = { $notes } esportate in { $path }
 files-no-note = Non ci sono note da esportare
 files-exported-html = { $path } esportato. Stampalo dal browser per ottenere un PDF
 files-cant-restore = Impossibile ripristinare: { $error }
+files-no-file-name = il percorso deve avere un nome di file
+files-exists = { $path } esiste già
+files-nothing-to-export = non ci sono note da esportare
+files-nothing-to-back-up = non ci sono note da salvare
+files-no-notes-in = nessuna nota trovata in { $path }
 files-restored = { $n ->
     [one] 1 file ripristinato
    *[other] { $n } file ripristinati
