@@ -9061,3 +9061,40 @@ fn spanish_preview_titles_the_backlinks() {
     h.get_by_label("Enlazada desde");
     assert!(h.query_by_label("Linked from").is_none());
 }
+
+#[test]
+fn german_rename_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    attach(tmp.path(), "a.txt", b"a");
+    attach(tmp.path(), "b.txt", b"b");
+    let mut h = harness(tmp.path());
+    attachments_view(&mut h);
+    set_language(&mut h, crate::i18n::Lang::De);
+    h.get_all_by_label("✏").next().unwrap().click();
+    h.run();
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    type_text(&mut h, "b.txt");
+    h.get_by_label("Umbenennen").click();
+    h.run();
+    h.get_by_label("Es gibt schon einen Anhang namens b.txt");
+}
+
+#[test]
+fn too_big_paste_in_spanish() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    set_language(&mut h, crate::i18n::Lang::Es);
+    // Noise does not compress, so its PNG is over 10 MB.
+    let mut seed = 1u32;
+    let pixels = (0..2000 * 1400)
+        .map(|_| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let [r, g, b, _] = seed.to_le_bytes();
+            eframe::egui::Color32::from_rgb(r, g, b)
+        })
+        .collect();
+    let image = eframe::egui::ColorImage::new([2000, 1400], pixels);
+    h.event(eframe::egui::Event::PasteImage(std::sync::Arc::new(image)));
+    h.run();
+    assert_eq!(h.state().status.as_deref(), Some("No se puede pegar la imagen: mayor de 10 MB"));
+}

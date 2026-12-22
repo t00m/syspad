@@ -466,6 +466,18 @@ attach-cant-add = Não é possível adicionar { $name }: { $error }
 attach-added = { $name } adicionado
 attach-pasted = Imagem colada: { $name }
 attach-cant-paste = Não é possível colar a imagem: { $error }
+attach-is-folder = é uma pasta
+attach-too-big = maior que 10 MB
+attach-no-name = o arquivo não tem um nome utilizável
+attach-bad-picture = a imagem tem o tamanho errado
+attach-give-name = { $kind ->
+    [image] Dê um nome à imagem
+   *[attachment] Dê um nome ao anexo
+}
+attach-name-taken = { $kind ->
+    [image] Já existe uma imagem chamada { $name }
+   *[attachment] Já existe um anexo chamado { $name }
+}
 paste-title = Colar imagem
 paste-alt = Texto alternativo:
 paste-alt-help = O que a imagem mostra, para quem não pode vê-la. Se ficar vazio, o nome do arquivo é usado.

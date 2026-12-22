@@ -466,6 +466,18 @@ attach-cant-add = { $name } kann nicht hinzugefügt werden: { $error }
 attach-added = { $name } hinzugefügt
 attach-pasted = Bild eingefügt: { $name }
 attach-cant-paste = Das Bild kann nicht eingefügt werden: { $error }
+attach-is-folder = es ist ein Ordner
+attach-too-big = größer als 10 MB
+attach-no-name = die Datei hat keinen brauchbaren Namen
+attach-bad-picture = das Bild hat die falsche Größe
+attach-give-name = { $kind ->
+    [image] Gib dem Bild einen Namen
+   *[attachment] Gib dem Anhang einen Namen
+}
+attach-name-taken = { $kind ->
+    [image] Es gibt schon ein Bild namens { $name }
+   *[attachment] Es gibt schon einen Anhang namens { $name }
+}
 paste-title = Bild einfügen
 paste-alt = Alternativtext:
 paste-alt-help = Was das Bild zeigt, für alle, die es nicht sehen können. Bleibt das Feld leer, wird der Dateiname verwendet.

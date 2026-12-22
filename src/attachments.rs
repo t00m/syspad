@@ -136,19 +136,19 @@ pub fn numbered_name(name: &str, n: u32) -> String {
 pub fn add(notes_dir: &Path, source: &Path) -> io::Result<(Kind, String)> {
     let meta = fs::metadata(source)?;
     if meta.is_dir() {
-        return Err(io::Error::other("it is a folder"));
+        return Err(io::Error::other(crate::tr!("attach-is-folder")));
     }
     if meta.len() > LIMIT {
-        return Err(io::Error::other("larger than 10 MB"));
+        return Err(io::Error::other(crate::tr!("attach-too-big")));
     }
-    let name = source.file_name().and_then(|n| n.to_str()).and_then(sanitize_file_stem).ok_or_else(|| io::Error::other("the file has no usable name"))?;
+    let name = source.file_name().and_then(|n| n.to_str()).and_then(sanitize_file_stem).ok_or_else(|| io::Error::other(crate::tr!("attach-no-name")))?;
     add_bytes(notes_dir, &name, &fs::read(source)?)
 }
 
 /// Writes bytes as a new file named `name` in the folder its extension gives, or under the first free ` (n)` name.
 pub fn add_bytes(notes_dir: &Path, name: &str, bytes: &[u8]) -> io::Result<(Kind, String)> {
     if bytes.len() as u64 > LIMIT {
-        return Err(io::Error::other("larger than 10 MB"));
+        return Err(io::Error::other(crate::tr!("attach-too-big")));
     }
     let kind = Kind::of(name);
     fs::create_dir_all(folder(notes_dir, kind))?;
@@ -171,7 +171,7 @@ pub fn add_image(notes_dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
 
 /// A picture as PNG bytes, from its size and its pixels as RGBA.
 pub fn png(width: u32, height: u32, rgba: Vec<u8>) -> io::Result<Vec<u8>> {
-    let image = image::RgbaImage::from_raw(width, height, rgba).ok_or_else(|| io::Error::other("the picture has the wrong size"))?;
+    let image = image::RgbaImage::from_raw(width, height, rgba).ok_or_else(|| io::Error::other(crate::tr!("attach-bad-picture")))?;
     let mut out = io::Cursor::new(Vec::new());
     image.write_to(&mut out, image::ImageFormat::Png).map_err(io::Error::other)?;
     Ok(out.into_inner())
@@ -180,14 +180,14 @@ pub fn png(width: u32, height: u32, rgba: Vec<u8>) -> io::Result<Vec<u8>> {
 /// Renames a file in its folder and returns its new name.
 pub fn rename(notes_dir: &Path, kind: Kind, old: &str, new: &str) -> io::Result<String> {
     let noun = kind.noun();
-    let new = sanitize_file_stem(new).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("Give the {noun} a name")))?;
+    let new = sanitize_file_stem(new).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, crate::tr!("attach-give-name", kind = noun)))?;
     let (source, target) = (path(notes_dir, kind, old), path(notes_dir, kind, &new));
     if new == old {
         return Ok(new);
     }
     let case_only = crate::store::same_file(&source, &target);
     if target.exists() && !case_only {
-        return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("There is already an {noun} called {new}")));
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, crate::tr!("attach-name-taken", kind = noun, name = new.clone())));
     }
     fs::rename(&source, &target)?;
     Ok(new)
@@ -211,6 +211,38 @@ mod tests {
 
     fn names(dir: &Path) -> Vec<String> {
         list(dir, Kind::Attachment).unwrap().into_iter().map(|a| a.name).collect()
+    }
+
+    /// Makes `tr!` on this test's thread use Spanish.
+    fn spanish() {
+        crate::i18n::set_current(std::rc::Rc::new(crate::i18n::Texts::new(crate::i18n::Lang::Es).unwrap()));
+    }
+
+    #[test]
+    fn errors_follow_the_language() {
+        spanish();
+        let tmp = tempfile::tempdir().unwrap();
+        let notes = tmp.path();
+        let err = |r: io::Result<(Kind, String)>| r.unwrap_err().to_string();
+        assert_eq!(err(add(notes, tmp.path())), "es una carpeta");
+        assert_eq!(err(add_bytes(notes, "big.bin", &vec![0; LIMIT as usize + 1])), "mayor de 10 MB");
+        let source = put(&tmp.path().join("src"), "??", b"x");
+        assert_eq!(err(add(notes, &source)), "el archivo no tiene un nombre que se pueda usar");
+        assert_eq!(png(2, 2, vec![0; 3]).unwrap_err().to_string(), "la imagen no tiene el tamaño correcto");
+        add_bytes(notes, "a.png", b"a").unwrap();
+        add_bytes(notes, "b.png", b"b").unwrap();
+        assert_eq!(super::rename(notes, Kind::Image, "a.png", "??").unwrap_err().to_string(), "Dale un nombre a la imagen");
+        assert_eq!(super::rename(notes, Kind::Image, "a.png", "b.png").unwrap_err().to_string(), "Ya hay una imagen llamada b.png");
+        add_bytes(notes, "a.txt", b"a").unwrap();
+        assert_eq!(super::rename(notes, Kind::Attachment, "a.txt", "?").unwrap_err().to_string(), "Dale un nombre al adjunto");
+    }
+
+    #[test]
+    fn too_big_in_spanish() {
+        spanish();
+        let tmp = tempfile::tempdir().unwrap();
+        let source = put(tmp.path(), "big.iso", &vec![0; LIMIT as usize + 1]);
+        assert_eq!(add(&tmp.path().join("notes"), &source).unwrap_err().to_string(), "mayor de 10 MB");
     }
 
     #[test]

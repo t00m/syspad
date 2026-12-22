@@ -338,7 +338,7 @@ impl SyspadApp {
         let [w, h] = image.resolution();
         let rgba: Vec<u8> = image.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
         let png = attachments::png(w as u32, h as u32, rgba).and_then(|png| match png.len() as u64 {
-            n if n > attachments::LIMIT => Err(std::io::Error::other("larger than 10 MB")),
+            n if n > attachments::LIMIT => Err(std::io::Error::other(crate::tr!("attach-too-big"))),
             _ => Ok(png),
         });
         match png {
