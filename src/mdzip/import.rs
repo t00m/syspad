@@ -78,8 +78,10 @@ pub struct Plan {
     pub resources: Vec<ResourcePlan>,
     /// One line per thing left out, and why.
     pub report: Vec<String>,
-    /// The manifest says `mode` `document`: the parts of one publication become separate notes.
+    /// The mode is `document`, also when the manifest has none: the parts of one publication become separate notes.
     pub document_mode: bool,
+    /// Why the `entryPoint` of the manifest can't be used, with its code. Shown above the tabs.
+    pub entry_warning: Option<String>,
     /// The project of renamed notes.
     pub project: String,
     /// The archive name, the project when none is typed.
@@ -106,6 +108,21 @@ fn is_support(path: &str, from_syspad: bool) -> bool {
     SUPPORT.iter().any(|s| stem.eq_ignore_ascii_case(s)) || (from_syspad && path == "index.md")
 }
 
+/// Why the declared `entryPoint` can't be used (MDZip 5.5 rule 1). None when it is fine or not declared.
+fn entry_point_problem(manifest: &serde_json::Value, entries: &[super::archive::Entry]) -> Option<super::MdzError> {
+    let declared = manifest.get("entryPoint")?.as_str()?;
+    let path = declared.strip_prefix("./").unwrap_or(declared);
+    if path.ends_with('/') || !is_markdown(path) || super::check_path(path).is_err() {
+        return Some(super::MdzError::new("ERR_ENTRYPOINT_INVALID", crate::tr!("mdz-entry-point-invalid", path = declared.to_string())));
+    }
+    // Names match after NFC, never by case.
+    let wanted = super::nfc(path);
+    if entries.iter().any(|e| super::nfc(&e.path) == wanted) {
+        return None;
+    }
+    Some(super::MdzError::new("ERR_ENTRYPOINT_MISSING", crate::tr!("mdz-entry-point-missing", path = declared.to_string())))
+}
+
 /// The file name without folders.
 fn file_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
@@ -122,7 +139,8 @@ pub fn plan(archive: &mut Archive, project: &str, notes_dir: &Path, now: NaiveDa
     let manifest = archive.manifest.clone().unwrap_or_default();
     let from_syspad = super::archive::producer(&manifest) == Some("syspad");
     let mut plan = Plan {
-        document_mode: manifest.get("mode").and_then(|m| m.as_str()) == Some("document"),
+        // No mode means document (MDZip 5.7.1); an unknown one was refused when the archive opened.
+        document_mode: manifest.get("mode").and_then(|m| m.as_str()).unwrap_or("document") == "document",
         project: project_of(project, &archive.name),
         archive_name: archive.name.clone(),
         ..Plan::default()
@@ -130,6 +148,7 @@ pub fn plan(archive: &mut Archive, project: &str, notes_dir: &Path, now: NaiveDa
     for (path, why) in &archive.skipped {
         plan.report.push(crate::tr!("mdz-report-skipped", path = path.clone(), why = why.clone()));
     }
+    plan.entry_warning = entry_point_problem(&manifest, &archive.entries).map(|e| e.to_string());
     let markdown: Vec<_> = archive.entries.iter().filter(|e| is_markdown(&e.path)).cloned().collect();
     let notes = markdown.iter().filter(|e| !is_support(&e.path, from_syspad)).count();
     let created = (notes == 1).then(|| super::archive::created(&manifest)).flatten().map(|t| t.with_timezone(&chrono::Local).naive_local());
@@ -176,7 +195,8 @@ pub fn plan(archive: &mut Archive, project: &str, notes_dir: &Path, now: NaiveDa
         n.tick = false;
         plan.report.push(crate::tr!("mdz-report-same", name = n.name.clone()));
     }
-    if plan.document_mode {
+    // One file is not a document in parts.
+    if plan.document_mode && plan.notes.len() > 1 {
         plan.report.push(crate::tr!("mdz-report-document"));
     }
     plan
@@ -583,6 +603,47 @@ mod tests {
         for rel in ["20261210_090000-infra.md", "20261211_080000_old.md", "resources/images/rack.png", "resources/attachments/vendor manual.pdf"] {
             assert_eq!(std::fs::read(crate::resources::dir(&dest, rel)).unwrap(), std::fs::read(crate::resources::dir(&src, rel)).unwrap(), "{rel}");
         }
+    }
+
+    #[test]
+    fn entry_point_cases() {
+        let all: serde_json::Value = serde_json::from_slice(&std::fs::read(fixture("entrypoint-cases.json")).unwrap()).unwrap();
+        let mut checked = 0;
+        for (i, case) in all.as_array().unwrap().iter().enumerate() {
+            let name = case["name"].as_str().unwrap();
+            // Cases without a manifest test the choice of a main document, which syspad leaves to the user.
+            let json = case["manifestJson"].as_str().map(str::to_string).or_else(|| case["manifest"].is_object().then(|| case["manifest"].to_string()));
+            let Some(json) = json else { continue };
+            let names: Vec<&str> = case["files"].as_array().unwrap().iter().filter_map(|f| f.as_str()).collect();
+            let files: Vec<(&str, &[u8])> = names.iter().map(|f| (*f, if *f == "manifest.json" { json.as_bytes() } else { b"x".as_slice() })).collect();
+            let tmp = tempfile::tempdir().unwrap();
+            let path = zip_of(tmp.path(), &format!("{i}.mdz"), &files);
+            let got = match archive::open(&path) {
+                Ok(mut a) => plan(&mut a, "", &tmp.path().join("notes"), now()).entry_warning,
+                Err(e) => Some(e.to_string()),
+            };
+            match case["expectedError"].as_str() {
+                Some(code) => assert!(got.as_ref().is_some_and(|g| g.ends_with(&format!("({code})"))), "{name}: {got:?}"),
+                None => assert_eq!(got, None, "{name}"),
+            }
+            checked += 1;
+        }
+        assert_eq!(checked, 15);
+    }
+
+    #[test]
+    fn a_missing_mode_is_a_document() {
+        let tmp = tempfile::tempdir().unwrap();
+        let notice = crate::tr!("mdz-report-document");
+        let two: &[(&str, &[u8])] = &[("index.md", b"# I\n"), ("b.md", b"# B\n")];
+        let p = plan_of(tmp.path(), "none.mdz", two, "");
+        assert!(p.document_mode && p.report.contains(&notice), "{:?}", p.report);
+        // One file is not "in parts".
+        let one = plan_of(tmp.path(), "one.mdz", &two[..1], "");
+        assert!(one.document_mode && !one.report.contains(&notice), "{:?}", one.report);
+        let project: &[(&str, &[u8])] = &[("manifest.json", br#"{"mode": "project"}"#), two[0], two[1]];
+        let p = plan_of(tmp.path(), "project.mdz", project, "");
+        assert!(!p.document_mode && !p.report.contains(&notice), "{:?}", p.report);
     }
 
     #[test]

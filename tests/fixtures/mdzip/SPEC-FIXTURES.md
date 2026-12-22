@@ -21,6 +21,7 @@ this list.
 | `limit-overlapping-entries.mdz` | `e73d9a46d70cbee12af4271ed3262b8d8e674a73e45203156addd6ace3be4e14` |
 | `symlink-entries.mdz` | `060b05651fca88021b59ad976d16b1ab49e8dbcb523fe29e984fb218e8986d67` |
 | `unsupported-compression.mdz` | `108e279500ae6cf42e8c0e855a60787501a6239c43b9966b6f175107d5f17cd3` |
+| `entrypoint-cases.json` | `29437c12efbd934cfbbb3031156a975806f8d82fd6fbde10ae381d72d82dd4cd` |
 | `entry-set-cases.json` | `0e7ae6323686124d5cda2a135593646b3eebe1f629b5edba0618cf01951532a2` |
 | `link-resolution-cases.json` | `25f2357d695cd85fd568845d244eca01d360e58592cba38463856d6d347f71a9` |
 | `manifest-cases.json` | `77b16b09a1bdf665b33e6181d4e1954df966361d1d187ea81b37cdc2e2b1414d` |

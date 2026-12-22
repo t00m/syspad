@@ -115,6 +115,10 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
                 import::rename(&mut w.plan, &w.project, &dir);
             }
         });
+        // Above the tabs, so it shows whichever tab is open.
+        if let Some(warning) = &w.plan.entry_warning {
+            ui.colored_label(ui.visuals().warn_fg_color, warning);
+        }
         ui.horizontal(|ui| {
             let tabs = [
                 (Tab::Notes, crate::tr!("mdz-tab-notes", n = w.plan.notes.len())),

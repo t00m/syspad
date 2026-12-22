@@ -9281,8 +9281,14 @@ fn spanish_restore_without_notes() {
 fn sample_mdz(tmp: &Path) -> std::path::PathBuf {
     let setup: &[u8] = b"---\nDate: 2026-03-08 14:30\n---\n# Setup\n![m](../images/map.png)\n[n](next.md)\n";
     let next: &[u8] = b"---\nDate: 2026-03-09 10:00\n---\n# Next step\n";
-    let files: &[(&str, &[u8])] =
-        &[("guide/setup.md", setup), ("guide/next.md", next), ("images/map.png", b"PNG"), ("README.md", b"# About this archive\n\nRead me first.\n")];
+    // Mode project: without a mode the archive is one document, and the report says so.
+    let files: &[(&str, &[u8])] = &[
+        ("manifest.json", br#"{"mode": "project"}"#),
+        ("guide/setup.md", setup),
+        ("guide/next.md", next),
+        ("images/map.png", b"PNG"),
+        ("README.md", b"# About this archive\n\nRead me first.\n"),
+    ];
     crate::mdzip::archive::tests::zip_of(tmp, "Team Notes.mdz", files)
 }
 
@@ -9311,6 +9317,23 @@ fn mdzip_import_opens_the_window() {
     drop_files(&mut h, &[mdz]);
     h.get_by_label("Import Team Notes.mdz");
     assert!(h.state().drop_ask.is_none(), "not asked as notes or attachments");
+}
+
+#[test]
+fn mdzip_import_warns_about_the_entry_point() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("notes");
+    fs::create_dir(&dir).unwrap();
+    let files: &[(&str, &[u8])] = &[("manifest.json", br#"{"entryPoint": "missing.md"}"#), ("index.md", b"# Hi")];
+    let mdz = crate::mdzip::archive::tests::zip_of(tmp.path(), "bad.mdz", files);
+    let mut h = harness(&dir);
+    fake_picker(h.state_mut(), Some(vec![mdz]));
+    menu_import(&mut h);
+    // Seen on the first tab, before anything is imported.
+    h.get_by_label("Notes (1)");
+    h.get_by_label_contains("missing.md");
+    h.get_by_label_contains("(ERR_ENTRYPOINT_MISSING)");
+    assert!(md_files(&dir).is_empty());
 }
 
 #[test]
