@@ -5126,6 +5126,56 @@ fn focused(h: &Harness<'_, SyspadApp>, role: Role, name: &str) -> bool {
 }
 
 #[test]
+fn escape_closes_a_metadata_list_and_keeps_its_field() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261202_090000-infra.md"), "---\nProduct: Rocky\nServer: web01\n---\n\n# Other\n").unwrap();
+    let mut h = metadata_harness(tmp.path(), "---\nCategory: Note\nStatus: Draft\nProduct:\n---\n\n# Disk full\n");
+    let first = h.state().dictionary.suggest("Product", "R", &[])[0].clone();
+    // The suggestions of a free field: Escape closes them, the cursor stays at the end of the field.
+    field(&h, "Product").click();
+    h.run();
+    type_text(&mut h, "R");
+    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    h.get_by_role_and_label(Role::Button, &first);
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.query_by_role_and_label(Role::Button, &first).is_none(), "the list is closed");
+    assert!(field(&h, "Product").is_focused(), "the field keeps the cursor");
+    type_text(&mut h, "o");
+    assert_eq!(meta_value(&h, "Product"), "Ro");
+    // A fixed-choice dropdown opened with the keys: Escape closes it and it keeps the focus. Status comes after Scope.
+    field(&h, "Scope").click();
+    h.run();
+    press(&mut h, Modifiers::NONE, Key::Tab);
+    assert!(focused(&h, Role::ComboBox, "Status"));
+    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    h.get_by_role_and_label(Role::Button, "Draft");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.query_by_role_and_label(Role::Button, "Draft").is_none(), "the list is closed");
+    assert!(focused(&h, Role::ComboBox, "Status"), "the dropdown keeps the focus");
+    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    h.get_by_role_and_label(Role::Button, "Draft");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    // Opened with the mouse, the same.
+    h.get_by_role_and_label(Role::ComboBox, "Status").click();
+    h.run();
+    h.get_by_role_and_label(Role::Button, "Draft");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.query_by_role_and_label(Role::Button, "Draft").is_none(), "the list is closed");
+    assert!(focused(&h, Role::ComboBox, "Status"), "the dropdown keeps the focus");
+    assert_eq!(meta_value(&h, "Status"), "Draft");
+    // The new property field too.
+    field(&h, "Add property:").click();
+    h.run();
+    type_text(&mut h, "Se");
+    h.get_by_role_and_label(Role::Button, "Server");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.query_by_role_and_label(Role::Button, "Server").is_none(), "the list is closed");
+    assert!(field(&h, "Add property:").is_focused(), "the field keeps the cursor");
+    type_text(&mut h, "c");
+    assert_eq!(field(&h, "Add property:").value().as_deref(), Some("Sec"));
+}
+
+#[test]
 fn metadata_value_suggestion_by_keys() {
     let tmp = tempfile::tempdir().unwrap();
     fs::write(tmp.path().join("20261202_090000-infra.md"), "---\nProduct: Rocky\n---\n\n# Other\n").unwrap();

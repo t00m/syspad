@@ -469,11 +469,19 @@ fn text_field(app: &mut SyspadApp, ui: &mut egui::Ui, key: &str, value: &str, wi
     };
     // The suggestions shown last frame, for the arrow keys, which must be taken before the text box moves its cursor.
     let suggests = !matches!(key, "Summary" | "Date");
+    let mut listed = false;
     if ui.memory(|m| m.has_focus(id)) && !tab_keys(app, ui, key) && suggests {
         let shown = suggestions(app, key, &text).0;
+        listed = !shown.is_empty() && app.meta_panel.hidden.as_deref() != Some(key);
         arrow_keys(app, ui, key, shown.len(), None);
+        // Escape closes the list and the cursor stays; with no list, it leaves the field as before.
+        if listed && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            app.meta_panel.hidden = Some(key.to_string());
+            app.meta_panel.lit = None;
+        }
     }
-    let edit = egui::TextEdit::singleline(&mut text).id(id).hint_text(hint(key)).desired_width(width).event_filter(KEYS);
+    let keys = egui::EventFilter { escape: listed, ..KEYS };
+    let edit = egui::TextEdit::singleline(&mut text).id(id).hint_text(hint(key)).desired_width(width).event_filter(keys);
     let resp = ui.add(edit).labelled_by(label);
     if resp.gained_focus() || resp.changed() {
         app.meta_panel.lit = None;
@@ -553,18 +561,27 @@ fn new_property(app: &mut SyspadApp, ui: &mut egui::Ui, block: &meta::Metadata) 
     let id = egui::Id::unique("metadata-new-property");
     ui.horizontal(|ui| {
         let label = ui.label(crate::tr!("meta-add-property"));
+        let mut listed = false;
         if ui.memory(|m| m.has_focus(id)) && !tab_keys(app, ui, NEW_PROPERTY) {
             let len = options_for(app).len();
+            listed = len > 0 && app.meta_panel.hidden.as_deref() != Some(NEW_PROPERTY);
             arrow_keys(app, ui, NEW_PROPERTY, len, None);
+            if listed && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                app.meta_panel.hidden = Some(NEW_PROPERTY.to_string());
+                app.meta_panel.lit = None;
+            }
         }
         let edit = egui::TextEdit::singleline(&mut app.meta_panel.new_key)
             .id(id)
             .hint_text(crate::tr!("meta-property-hint"))
             .desired_width(140.0)
-            .event_filter(KEYS);
+            .event_filter(egui::EventFilter { escape: listed, ..KEYS });
         let resp = ui.add(edit).labelled_by(label.id);
         if resp.gained_focus() || resp.changed() {
             app.meta_panel.lit = None;
+        }
+        if resp.changed() && app.meta_panel.hidden.as_deref() == Some(NEW_PROPERTY) {
+            app.meta_panel.hidden = None;
         }
         if app.meta_panel.focus.as_deref() == Some(NEW_PROPERTY) {
             app.meta_panel.focus = None;
@@ -573,7 +590,7 @@ fn new_property(app: &mut SyspadApp, ui: &mut egui::Ui, block: &meta::Metadata) 
         let typed = app.meta_panel.new_key.trim().to_string();
         let options = options_for(app);
         let lit = app.meta_panel.lit(NEW_PROPERTY);
-        let open = resp.has_focus() && !options.is_empty();
+        let open = resp.has_focus() && !options.is_empty() && app.meta_panel.hidden.as_deref() != Some(NEW_PROPERTY);
         egui::Popup::from_response(&resp).open(open).width(160.0).show(|ui| {
             for (i, o) in options.iter().enumerate() {
                 let item = ui.add(egui::Button::selectable(Some(i) == lit, o.as_str()).truncate());
