@@ -103,7 +103,6 @@ editor-nothing-to-paste = Nichts zum Einfügen
 editor-goto = Gehe zu Zeile
 editor-goto-hint = Zeile oder Zeile:Spalte
 editor-goto-error = Zeile 1 bis { $last }
-editor-no-headings = Keine Überschriften
 editor-empty-heading = (leer)
 editor-copy-selection = Auswahl kopieren
 editor-copy-note = Notiz kopieren

@@ -5090,6 +5090,76 @@ fn metadata_harness(tmp: &Path, second: &str) -> Harness<'static, SyspadApp> {
     h
 }
 
+#[test]
+fn panels_show_only_with_metadata_or_headings() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_080000-empty.md"), "").unwrap();
+    fs::write(tmp.path().join("20261201_090000-plain.md"), "just text\n").unwrap();
+    fs::write(tmp.path().join("20261201_100000-heads.md"), "# Runbook\n\n## Steps\n").unwrap();
+    fs::write(tmp.path().join("20261201_110000-meta.md"), "---\nAuthor:\nTag:\n---\n\nno headings here\n").unwrap();
+    fs::write(crate::settings::path(tmp.path()), "metadata = true\noutline = true\n").unwrap();
+    let mut h = harness(tmp.path());
+    open_day(&mut h, "2026-12-01");
+    // The metadata pane by its heading; the outline by a heading in it, and by the room it takes from the editor.
+    let open = |h: &mut Harness<'_, SyspadApp>, title: &str| {
+        edit_note(h, title);
+        h.run();
+        let width = h.get_by_role(Role::MultilineTextInput).rect().width();
+        (h.query_by_label("Note's metadata").is_some(), h.query_by_label("Steps").is_some(), width)
+    };
+    // No front matter and no headings: neither pane shows, so the editor takes the whole width.
+    let (meta, outline, full) = open(&mut h, "just text");
+    assert_eq!((meta, outline), (false, false));
+    let (meta, outline, _) = open(&mut h, "Runbook");
+    assert_eq!((meta, outline), (false, true), "headings: the outline");
+    // Front matter with properties shows the metadata pane, even with no values yet; no empty outline beside it.
+    let (meta, _, with_meta) = open(&mut h, "no headings here");
+    assert!(meta, "properties: the metadata");
+    press(&mut h, Modifiers::COMMAND, Key::N);
+    assert!(h.query_by_label("Note's metadata").is_none(), "a new note");
+    assert_eq!(h.get_by_role(Role::MultilineTextInput).rect().width(), full, "a new note: no empty outline");
+    // The settings stay on.
+    assert!(h.state().settings.metadata && h.state().settings.outline);
+    // The outline off changes nothing for the note without headings: it was not there.
+    h.state_mut().settings.outline = false;
+    assert_eq!(open(&mut h, "no headings here"), (true, false, with_meta));
+    // Both off, nothing shows.
+    h.state_mut().settings.metadata = false;
+    assert_eq!(open(&mut h, "no headings here"), (false, false, full));
+    assert_eq!(open(&mut h, "Runbook"), (false, false, full));
+}
+
+#[test]
+fn metadata_button_shows_the_form_for_a_note_without_metadata() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_090000-plain.md"), "just text\n").unwrap();
+    fs::write(tmp.path().join("20261201_100000-heads.md"), "# Runbook\n").unwrap();
+    fs::write(crate::settings::path(tmp.path()), "metadata = true\noutline = false\n").unwrap();
+    let mut h = harness(tmp.path());
+    open_day(&mut h, "2026-12-01");
+    edit_note(&mut h, "just text");
+    assert!(h.query_by_label("Note's metadata").is_none());
+    // The button shows the panel for this note, with the form to add metadata.
+    h.get_by_label("Metadata").click();
+    h.run();
+    h.get_by_label("Note's metadata");
+    h.get_by_role_and_label(Role::Button, "Add metadata");
+    assert!(h.state().settings.metadata, "still on");
+    // Another note: hidden again.
+    edit_note(&mut h, "Runbook");
+    assert!(h.query_by_label("Note's metadata").is_none());
+    // Ctrl+M shows it there, and closes it, which turns the setting off.
+    press(&mut h, Modifiers::COMMAND, Key::M);
+    h.get_by_label("Note's metadata");
+    press(&mut h, Modifiers::COMMAND, Key::M);
+    assert!(h.query_by_label("Note's metadata").is_none());
+    assert!(!h.state().settings.metadata);
+    // Off, the button turns it on and shows it for this note.
+    press(&mut h, Modifiers::COMMAND, Key::M);
+    h.get_by_label("Note's metadata");
+    assert!(h.state().settings.metadata);
+}
+
 fn field<'a>(h: &'a Harness<'_, SyspadApp>, name: &'a str) -> egui_kittest::Node<'a> {
     h.get_by_role_and_label(eframe::egui::accesskit::Role::TextInput, name)
 }
@@ -5378,11 +5448,14 @@ fn ctrl_m_toggles_preview_metadata_pane() {
 #[test]
 fn preview_pane_without_metadata() {
     let tmp = tempfile::tempdir().unwrap();
-    let h = preview_harness(tmp.path(), "# Disk full\n\nClean the logs.\n", true);
+    let mut h = preview_harness(tmp.path(), "# Disk full\n\nClean the logs.\n", true);
+    assert!(h.query_by_label("This note has no metadata.").is_none(), "hidden until asked for");
+    press(&mut h, Modifiers::COMMAND, Key::M);
     h.get_by_label("This note has no metadata.");
     h.get_by_label("Click Edit to add it.");
     let tmp = tempfile::tempdir().unwrap();
-    let h = preview_harness(tmp.path(), "---\nAuthor: Tomás\n\n# Disk full\n", true);
+    let mut h = preview_harness(tmp.path(), "---\nAuthor: Tomás\n\n# Disk full\n", true);
+    press(&mut h, Modifiers::COMMAND, Key::M);
     h.get_by_label("This note has no metadata.");
     assert!(h.query_all_by_role(Role::Label).any(|n| n.value().is_some_and(|v| v.contains("Author: Tomás"))), "the unclosed block is not in the body");
 }
@@ -5416,6 +5489,7 @@ fn metadata_is_edited_in_the_preview_with_the_edit_button() {
 fn metadata_is_added_in_the_preview() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = preview_harness(tmp.path(), "# Disk full\n\nClean the logs.\n", true);
+    press(&mut h, Modifiers::COMMAND, Key::M);
     h.get_by_role_and_label(Role::Button, &format!("{} Edit", egui_phosphor::regular::PENCIL_SIMPLE)).click();
     h.run();
     h.get_by_label("Add metadata").click();
@@ -5464,6 +5538,8 @@ fn add_metadata_uses_the_author_of_other_notes() {
     fs::write(crate::settings::path(tmp.path()), "metadata = true\n").unwrap();
     let mut h = harness(tmp.path());
     type_text(&mut h, "# Restart the web servers\n");
+    // Without front matter the pane shows when asked for.
+    press(&mut h, Modifiers::COMMAND, Key::M);
     h.get_by_label("Kind of note:");
     h.get_by_label("Add metadata").click();
     h.run();

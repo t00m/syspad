@@ -103,7 +103,6 @@ editor-nothing-to-paste = Nada que pegar
 editor-goto = Ir a la línea
 editor-goto-hint = línea o línea:columna
 editor-goto-error = Línea 1 a { $last }
-editor-no-headings = Sin títulos
 editor-empty-heading = (vacío)
 editor-copy-selection = Copiar selección
 editor-copy-note = Copiar nota

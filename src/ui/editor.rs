@@ -427,16 +427,15 @@ fn paint_line_numbers(ui: &egui::Ui, out: &egui::text_edit::TextEditOutput, righ
 
 /// Collapsible panel at the right with the headings of the note. A click goes to the heading.
 fn outline(app: &mut SyspadApp, ui: &mut egui::Ui) {
-    let mut open = app.settings.outline;
+    // Only a note with headings shows it.
+    let headings = crate::markdown::outline(&app.session.text);
+    let shows = app.settings.outline && !headings.is_empty();
+    let mut open = shows;
     let panel = egui::Panel::right("outline").resizable(true).default_size(app.layout.outline.unwrap_or(240.0)).min_size(140.0);
     let shown = panel.show_collapsible(ui, &mut open, |ui| {
         // Fill the panel, or it shrinks to its shortest heading.
         ui.set_min_width(ui.available_width());
-        let headings = crate::markdown::outline(&app.session.text);
         egui::ScrollArea::vertical().id_salt("outline").show(ui, |ui| {
-            if headings.is_empty() {
-                ui.weak(crate::tr!("editor-no-headings"));
-            }
             for (level, text, at) in headings {
                 ui.horizontal(|ui| {
                     ui.add_space(f32::from(level.saturating_sub(1)) * 12.0);
@@ -452,8 +451,8 @@ fn outline(app: &mut SyspadApp, ui: &mut egui::Ui) {
     if let Some(shown) = shown.filter(|_| open) {
         app.layout.outline = Some(shown.response.rect.width());
     }
-    // Dragging the edge can close or open it too.
-    if open != app.settings.outline {
+    // Dragging the edge can close it too.
+    if open != shows {
         app.settings.outline = open;
         app.save_settings();
     }

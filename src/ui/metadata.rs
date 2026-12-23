@@ -32,6 +32,25 @@ pub(super) struct Panel {
     order: Vec<String>,
     /// The field whose suggestions stay hidden after a value was taken, until its text changes.
     hidden: Option<String>,
+    /// The note the pane was asked for although it has no front matter, so Add metadata shows.
+    forced: Option<NoteKey>,
+}
+
+/// Which note is open: its file, or none for a new one, and its timestamp.
+type NoteKey = (Option<std::path::PathBuf>, chrono::NaiveDateTime);
+
+fn note_key(app: &SyspadApp) -> NoteKey {
+    (app.session.meta.as_ref().map(|m| m.path.clone()), app.session.timestamp)
+}
+
+/// Whether the note has front matter with at least one property, filled or not.
+fn has_metadata(text: &str) -> bool {
+    meta::find(text).is_some_and(|m| !m.fields.is_empty())
+}
+
+/// Whether the pane shows: the setting is on, and the note has metadata or the pane was asked for on this note.
+fn visible(app: &SyspadApp) -> bool {
+    app.settings.metadata && (has_metadata(&app.session.text) || app.meta_panel.forced.as_ref() == Some(&note_key(app)))
 }
 
 /// The key that stands for the Add property box in `Panel::focus` and the Tab order.
@@ -89,16 +108,24 @@ fn arrow_keys(app: &mut SyspadApp, ui: &egui::Ui, key: &str, len: usize, start: 
     true
 }
 
-/// Opens or closes the editor, and remembers it.
+/// The Metadata button and Ctrl+M. A shown pane closes, which turns the setting off. A hidden one shows for this note,
+/// with Add metadata when the note has none, and the setting goes on.
 pub(super) fn toggle(app: &mut SyspadApp) {
-    app.settings.metadata = !app.settings.metadata;
+    if visible(app) {
+        app.settings.metadata = false;
+        app.meta_panel.forced = None;
+    } else {
+        app.settings.metadata = true;
+        app.meta_panel.forced = Some(note_key(app));
+    }
     app.save_settings();
 }
 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     // A find match in the front matter shows the pane while it is current, whatever the setting.
     let hit = if app.preview { found_key(app) } else { None };
-    let mut open = app.settings.metadata || hit.is_some();
+    let shows = visible(app) || hit.is_some();
+    let mut open = shows;
     let panel = egui::Panel::right("metadata").resizable(true).default_size(app.layout.metadata.unwrap_or(WIDTH)).min_size(220.0);
     let preview = app.preview;
     if !preview {
@@ -136,7 +163,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         app.start_change();
     }
     // Dragging the edge can close or open it too.
-    if hit.is_none() && open != app.settings.metadata {
+    if hit.is_none() && open != shows {
         app.settings.metadata = open;
         app.save_settings();
     }
