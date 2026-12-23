@@ -12,8 +12,9 @@ use super::SyspadApp;
 
 fn harness(dir: &Path) -> Harness<'static, SyspadApp> {
     let dir = dir.to_path_buf();
-    // Same size as the real window.
-    let mut h = Harness::builder().with_size(eframe::egui::vec2(1000.0, 700.0)).build_eframe(move |_| SyspadApp::new(dir));
+    // Same size as the real window. Images decode on a background thread, which asks for repaints;
+    // on a slow machine that takes more than the default four steps.
+    let mut h = Harness::builder().with_size(eframe::egui::vec2(1000.0, 700.0)).with_max_steps(20).build_eframe(move |_| SyspadApp::new(dir));
     // Most tests are about every note, whatever today's date is.
     h.state_mut().sidebar.period = crate::query::Period::All;
     h.run();
