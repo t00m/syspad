@@ -17,7 +17,7 @@ Each note is a file named `{timestamp}-{project}.md`, for example `20261201_1934
 
 - The timestamp is set when you create the note. It changes only when you use **Change timestamp…** in the note's menu.
 - The project comes from the filename only, never from the text.
-- The **Project** field filters the known projects as you type. A name that matches none creates a new project.
+- The **Project** field filters the known projects as you type. A name that matches none creates a new project. The field is red while the note would be saved under `unknown`, and green once it has a project.
 - Project names are lowercased, spaces become `-`, and characters Windows forbids are removed.
 - Choosing another project renames the file when you save.
 
