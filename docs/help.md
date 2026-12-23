@@ -70,7 +70,7 @@ Each button shows an icon and its name; hover it to see its shortcut. In a narro
 | Find | Find in this note (Ctrl+G) |
 | Run | Run a command and insert its output (Ctrl+R) |
 | Metadata | The Note's metadata editor (Ctrl+M) |
-| Outline | Show or hide the headings of the note at the right |
+| Outline | Show or hide the headings of the note at the right; a note without headings shows none |
 | Aa | Text size, theme and font |
 
 Copy and Paste are in the right-click menu of the editor, on Ctrl+C and Ctrl+V, and in the command palette.
@@ -149,9 +149,9 @@ A note links to another one with its file name: `[Kernel update](20261201_193400
 
 A note can start with metadata: lines such as `Author: Tomás Vírseda` between two `---` lines, at the very top. syspad follows the rules of KB4IT for them, so the notes can be published as a KB4IT site.
 
-**Metadata** in the top bar, or Ctrl+M, opens the **Note's metadata editor** at the right of the note.
+**Metadata** in the top bar, or Ctrl+M, opens the **Note's metadata editor** at the right of the note. While **Metadata** is on, the editor shows for every note that has metadata, even with empty values, and stays out of the way for the others. Click **Metadata** again to close it, which turns it off.
 
-- For a note without metadata, choose the kind of note and click **Add metadata**. The kinds are Procedure, Note, Post, Report, Change, Incident, Task and Meeting. syspad adds the properties KB4IT needs, with the defaults of that kind and the author your other notes have.
+- For a note without metadata, click **Metadata** or press Ctrl+M: the editor shows for that note until you open another one. Choose the kind of note and click **Add metadata**. The kinds are Procedure, Note, Post, Report, Change, Incident, Task and Meeting. syspad adds the properties KB4IT needs, with the defaults of that kind and the author your other notes have.
 - Each property has a field. The ones every note needs are always there. An empty one has an orange name.
 - Category, WorkType, DocType, Status and Priority take a value from a list. A new Category sets the WorkType that goes with it, and the other way round.
 - The other fields suggest values while you type: first the ones your other notes use, then the ones KB4IT lists. Separate several values with commas.
@@ -487,7 +487,7 @@ syspad has a light and a dark theme, both with high-contrast text: near black on
 - **Language** of the window: **System default**, which follows your computer, or English, Español, Deutsch, Français, Português (Brasil) or Italiano. Everything but this help, the command line and **Copy details** of a sync report follows it; KB4IT property names and values stay as they are. Languages marked **(beta)** are not reviewed yet. In other languages the row also says **(Language)**, so you can find your way back. This help stays in English.
 - **Text size** and **Font** of the editor and the preview. The **Aa** button changes them too. Bold text and headings use the bold face of the font. A font with no bold face uses the bold fonts built into syspad.
 - **Theme**: **System**, **Light** or **Dark**. The **Aa** button changes it too.
-- **TOC**: the list of headings at the right of the note, shown by **Outline** in the top bar.
+- **TOC**: the list of headings at the right of the note, shown by **Outline** in the top bar for a note that has headings.
 - **Line numbers**: numbers at the left of the editor. **Aa > Line numbers** changes it too.
 
 **This notes folder** is git sync, kept in `.syspad.conf` in the notes folder:
