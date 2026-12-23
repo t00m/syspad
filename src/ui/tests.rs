@@ -995,6 +995,77 @@ fn a_selection_dragged_above_the_editor_scrolls_up() {
     assert!(sel.starts_with("\nline 2\n") && sel.lines().count() > 200, "{} lines", sel.lines().count());
 }
 
+/// The line the cursor is on, counted from 1, found by typing a mark there and taking it out again.
+fn cursor_line(h: &mut Harness<'_, SyspadApp>) -> usize {
+    type_text(h, "¤");
+    let text = h.state().session.text.clone();
+    press(h, Modifiers::NONE, Key::Backspace);
+    text[..text.find('¤').unwrap()].matches('\n').count() + 1
+}
+
+#[test]
+fn page_down_and_page_up_move_the_cursor_one_screen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let text: String = (1..=300).map(|n| format!("line {n}\n")).collect();
+    type_text(&mut h, &text);
+    // Ctrl, as a real keyboard sends it: egui wants `ctrl` for the start of the text.
+    press(&mut h, Modifiers::CTRL | Modifiers::COMMAND, Key::Home);
+    press(&mut h, Modifiers::NONE, Key::PageDown);
+    let one = cursor_line(&mut h);
+    assert!((15..60).contains(&one), "line {one}");
+    // The view moved too: a click in the middle of the window lands more than a screen down.
+    let editor = h.get_by_role(eframe::egui::accesskit::Role::MultilineTextInput).rect();
+    let at = eframe::egui::pos2(editor.left() + 1.0, h.ctx.content_rect().center().y);
+    click_at(&mut h, at);
+    let clicked = cursor_line(&mut h);
+    assert!(clicked > one, "the view still shows the top: line {clicked}");
+    press(&mut h, Modifiers::CTRL | Modifiers::COMMAND, Key::Home);
+    press(&mut h, Modifiers::NONE, Key::PageDown);
+    press(&mut h, Modifiers::NONE, Key::PageDown);
+    assert_eq!(cursor_line(&mut h), 2 * one - 1, "the same step again");
+    press(&mut h, Modifiers::NONE, Key::PageUp);
+    assert_eq!(cursor_line(&mut h), one);
+    // Past the ends: the first and the last line.
+    for _ in 0..3 {
+        press(&mut h, Modifiers::NONE, Key::PageUp);
+    }
+    assert_eq!(cursor_line(&mut h), 1);
+    for _ in 0..20 {
+        press(&mut h, Modifiers::NONE, Key::PageDown);
+    }
+    assert_eq!(cursor_line(&mut h), 301);
+    assert_eq!(h.state().session.text, text, "nothing typed stays");
+}
+
+#[test]
+fn shift_page_keys_select_by_screens() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let text: String = (1..=300).map(|n| format!("line {n}\n")).collect();
+    type_text(&mut h, &text);
+    // Ctrl, as a real keyboard sends it: egui wants `ctrl` for the start of the text.
+    press(&mut h, Modifiers::CTRL | Modifiers::COMMAND, Key::Home);
+    // A selection begun with Shift+Down goes on with Shift+Page Down, from the same start.
+    press(&mut h, Modifiers::SHIFT, Key::ArrowDown);
+    press(&mut h, Modifiers::SHIFT, Key::PageDown);
+    press(&mut h, Modifiers::SHIFT, Key::PageDown);
+    h.event(Event::Copy);
+    h.step();
+    let two = copied(&h).last().cloned().unwrap_or_default();
+    assert!(two.starts_with("line 1\n") && two.lines().count() > 30, "{} lines", two.lines().count());
+    press(&mut h, Modifiers::SHIFT, Key::PageUp);
+    h.event(Event::Copy);
+    h.step();
+    let one = copied(&h).last().cloned().unwrap_or_default();
+    assert!(one.starts_with("line 1\n") && one.lines().count() < two.lines().count(), "{} lines", one.lines().count());
+    // Page Down without Shift drops the selection.
+    press(&mut h, Modifiers::NONE, Key::PageDown);
+    h.event(Event::Copy);
+    h.step();
+    assert!(copied(&h).last().is_none_or(|c| c.len() == text.len()), "no selection: Copy takes the whole note");
+}
+
 #[test]
 fn copy_without_selection_copies_note() {
     let tmp = tempfile::tempdir().unwrap();

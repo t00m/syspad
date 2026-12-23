@@ -284,6 +284,9 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         }
         let resp = out.response.response.clone();
         drag_scroll(ui, &out, editor_id);
+        if ui.memory(|m| m.has_focus(editor_id)) {
+            page_keys(ui, &out, editor_id);
+        }
         super::find::paint(&mut app.find, &app.session.text, ui, &out);
         if std::mem::take(&mut app.find.scroll)
             && let Some(m) = &app.find.current
@@ -483,6 +486,39 @@ fn drag_scroll(ui: &egui::Ui, out: &egui::text_edit::TextEditOutput, editor_id: 
         state.cursor.set_char_range(Some(egui::text::CCursorRange { primary: at, ..range }));
         state.store(ui.ctx(), editor_id);
     }
+    ui.ctx().request_repaint();
+}
+
+/// Page Up and Page Down, which egui's text box ignores: the cursor and the view move one screen, the cursor keeping
+/// its place on the screen and its column. With Shift the selection grows from where it started; without, it ends.
+/// Ctrl with these keys switches tabs, so it is left alone.
+fn page_keys(ui: &egui::Ui, out: &egui::text_edit::TextEditOutput, editor_id: egui::Id) {
+    use egui::{Key, Modifiers};
+    // Shift first: without it, Page Down also matches Shift+Page Down.
+    let key = ui.ctx().input_mut(|i| {
+        [(Modifiers::SHIFT, Key::PageDown, 1.0, true), (Modifiers::SHIFT, Key::PageUp, -1.0, true), (Modifiers::NONE, Key::PageDown, 1.0, false), (Modifiers::NONE, Key::PageUp, -1.0, false)]
+            .into_iter()
+            .find(|(mods, key, ..)| i.consume_key(*mods, *key))
+            .map(|(_, _, dir, shift)| (dir, shift))
+    });
+    let Some((dir, shift)) = key else { return };
+    let mut state = out.state.clone();
+    let Some(range) = state.cursor.char_range() else { return };
+    let page = ui.clip_rect().height() * dir;
+    let now = out.galley.pos_from_cursor(range.primary);
+    let x = range.h_pos.unwrap_or(now.left());
+    let y = now.center().y + page;
+    let at = if y < 0.0 {
+        egui::text::CCursor::new(0)
+    } else if y > out.galley.rect.bottom() {
+        out.galley.end()
+    } else {
+        out.galley.cursor_from_pos(egui::vec2(x, y))
+    };
+    let secondary = if shift { range.secondary } else { at };
+    state.cursor.set_char_range(Some(egui::text::CCursorRange { primary: at, secondary, h_pos: Some(x) }));
+    state.store(ui.ctx(), editor_id);
+    ui.scroll_with_delta_animation(egui::vec2(0.0, -page), egui::style::ScrollAnimation::none());
     ui.ctx().request_repaint();
 }
 
