@@ -9145,6 +9145,54 @@ fn a_pasted_picture_gets_a_name_and_an_alternative_text() {
     assert_eq!(h.state().session.text, r"![Usage of C:\\ \[db01\]](<resources/images/disk full.png>)");
 }
 
+/// The text of the name field in the Paste picture window.
+fn paste_name(h: &Harness<'_, SyspadApp>) -> String {
+    h.state().paste_dialog.as_ref().unwrap().name.clone()
+}
+
+#[test]
+fn a_second_paste_suggests_the_next_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    paste_picture(&mut h);
+    type_text(&mut h, "db01-patch-1");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    paste_picture(&mut h);
+    assert_eq!(paste_name(&h), "db01-patch-2");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    let mut files = pasted_files(tmp.path());
+    files.sort();
+    assert_eq!(files, ["db01-patch-1.png", "db01-patch-2.png"]);
+    // The suggestion is selected, so typing replaces it.
+    paste_picture(&mut h);
+    assert_eq!(paste_name(&h), "db01-patch-3");
+    type_text(&mut h, "disk");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    paste_picture(&mut h);
+    assert_eq!(paste_name(&h), "disk-01");
+}
+
+#[test]
+fn the_next_name_skips_taken_images() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::create_dir_all(tmp.path().join("resources/images")).unwrap();
+    fs::write(tmp.path().join("resources/images/db01-patch-2.png"), "old").unwrap();
+    let mut h = harness(tmp.path());
+    paste_picture(&mut h);
+    type_text(&mut h, "db01-patch-1");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    paste_picture(&mut h);
+    assert_eq!(paste_name(&h), "db01-patch-3");
+    // A refused name and a canceled paste are not remembered.
+    type_text(&mut h, "db01-patch-2");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.get_by_label("There is already an image called db01-patch-2.png");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.query_by_label("Paste picture").is_none());
+    paste_picture(&mut h);
+    assert_eq!(paste_name(&h), "db01-patch-3");
+}
+
 #[test]
 fn a_taken_or_unusable_name_keeps_the_paste_window_open() {
     let tmp = tempfile::tempdir().unwrap();

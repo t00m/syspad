@@ -24,7 +24,7 @@ pub(super) struct RenameDialog {
 pub(super) struct PasteDialog {
     png: Vec<u8>,
     /// The file name, without `.png`.
-    name: String,
+    pub(super) name: String,
     alt: String,
     error: Option<String>,
     focus: bool,
@@ -346,10 +346,33 @@ impl SyspadApp {
         });
         match png {
             Ok(png) => {
-                let name = format!("screenshot-{}", super::now().format("%Y%m%d_%H%M%S"));
+                let images = attachments::folder(self.store.dir(), Kind::Image);
+                let name = match &self.last_paste {
+                    Some(last) => next_name(last, |n| images.join(format!("{n}.png")).exists()),
+                    None => format!("screenshot-{}", super::now().format("%Y%m%d_%H%M%S")),
+                };
                 self.paste_dialog = Some(PasteDialog { png, name, alt: String::new(), error: None, focus: true });
             }
             Err(e) => self.status = Some(crate::tr!("attach-cant-paste", error = e.to_string())),
+        }
+    }
+}
+
+/// The name after `last`: its trailing number plus one, with the same zero padding, or `-01` when it has no number.
+/// Names for which `taken` holds are skipped.
+fn next_name(last: &str, taken: impl Fn(&str) -> bool) -> String {
+    let stem = last.trim_end_matches(|c: char| c.is_ascii_digit());
+    let digits = &last[stem.len()..];
+    let (stem, width, mut n) = match digits.parse::<u64>() {
+        Ok(n) => (stem.to_string(), digits.len(), n),
+        // No number: the name itself counts as 00.
+        Err(_) => (format!("{last}-"), 2, 0),
+    };
+    loop {
+        n += 1;
+        let name = format!("{stem}{n:0width$}");
+        if !taken(&name) {
+            return name;
         }
     }
 }
@@ -417,6 +440,7 @@ fn show_paste(app: &mut SyspadApp, ctx: &egui::Context) {
         };
         match saved {
             Ok(name) => {
+                app.last_paste = Some(name.trim_end_matches(".png").to_string());
                 let link = attachments::image_with_alt(&name, &d.alt);
                 app.paste_dialog = None;
                 super::editor::insert_block(app, ctx, &link);
@@ -449,6 +473,22 @@ mod tests {
         for bad in ["", "  ", ".png", "???", "con"] {
             assert_eq!(name(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn next_names() {
+        let free = |_: &str| false;
+        let next = |last| super::next_name(last, free);
+        assert_eq!(next("db01-patch-1"), "db01-patch-2");
+        assert_eq!(next("shot-09"), "shot-10");
+        assert_eq!(next("a-007"), "a-008");
+        assert_eq!(next("disk"), "disk-01");
+        assert_eq!(next("v2-final"), "v2-final-01");
+        assert_eq!(next("99"), "100");
+        assert_eq!(next("año"), "año-01");
+        // Taken names are skipped, from the first free number on.
+        let taken = |n: &str| ["disk-01", "disk-02"].contains(&n);
+        assert_eq!(super::next_name("disk", taken), "disk-03");
     }
 
     #[test]
