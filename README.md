@@ -20,7 +20,7 @@ It's one portable program for Linux and Windows.
 - **Preview**: headings, tables, images, task boxes you can tick, KB4IT admonitions, and a Copy button on code blocks. An outline panel lists the headings.
 - **Formatting toolbar**: bold, lists, tables, code blocks, links and admonitions, with shortcuts.
 - **Links between notes**, with a **Linked from** section and links that follow renames.
-- **Tasks view**: open records (changes, incidents, tasks, meetings) and every unticked box of all notes. Records with a **Due** date come first and the status bar reminds you of them.
+- **Tasks view**: open records (changes, incidents, tasks, meetings) and every unticked box of all notes. Records with a **DueDate** come first and the status bar reminds you of them.
 - **Runbooks**: **Start a change** turns a procedure into a Change record with its steps as boxes. Each ticked step keeps the time it was done.
 - **Saved searches**: save a search with its filters and run it again from the Searches view.
 - **Templates**, attachments and images, in the KB4IT folder layout. Ctrl+V pastes a screenshot as an image.
@@ -64,7 +64,15 @@ From the sources, `scripts/install.sh` builds and installs syspad for you, or fo
 
 ## Publish your notes with KB4IT
 
-[KB4IT](https://github.com/t00m/KB4IT/) builds a complete static website from your notes. syspad follows its metadata rules and folder layout, so a notes folder can be published as a KB4IT site with no changes.
+[KB4IT](https://github.com/t00m/KB4IT/) builds a complete static website from your notes. syspad follows its metadata rules, its Markdown and its folder layout, so a notes folder can be the source of a KB4IT site without changing a note. What you need:
+
+- Metadata and a `# Title` in every note. KB4IT leaves a note without them out of the site. **Checks** in the metadata pane shows what is missing.
+- A KB4IT repository whose `source` is the notes folder: create one with `kb4it create techdoc /path/to/site` and set `source` in its `config/repo.json`.
+- In that `repo.json`, the `markdown` block that `kb4it create` writes. An older repository may lack `pymdownx.superfences` and `pymdownx.tilde`, which code inside steps and `~~strikethrough~~` need.
+
+KB4IT copies the `resources` folder to the site, so the templates in `resources/templates` go with it.
+
+syspad lists only notes named `YYYYmmdd_HHMMSS-project.md`. Other documents of the folder, such as the `PROFILE-` pages of KB4IT, are published but do not show in syspad.
 
 ## Build from source
 
