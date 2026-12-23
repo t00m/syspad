@@ -93,8 +93,7 @@ pub fn change_from(text: &str, file_name: &str, now: NaiveDateTime) -> String {
     ];
     fields.extend(KEPT.iter().filter_map(|k| one(k).filter(|v| !v.is_empty()).map(|v| (k.to_string(), v))));
     fields.sort_by(|a, b| a.0.cmp(&b.0));
-    let quote = |v: &str| if v.contains(": ") || v.starts_with(['[', '{', '#', '&', '*', '!', '|', '>', '%', '@']) { format!("\"{}\"", v.replace('"', "'")) } else { v.to_string() };
-    let front: String = fields.iter().map(|(k, v)| format!("{k}: {}\n", quote(v))).collect();
+    let front: String = fields.iter().map(|(k, v)| format!("{k}: {}\n", metadata::quote(v))).collect();
     let link = format!("[{title}]({file_name})");
     let mut steps = steps(text);
     if !steps.contains("- [ ]") {
@@ -155,6 +154,12 @@ mod tests {
         let ctx = crate::metadata::Context { now: now(), products: &[] };
         let rules: Vec<_> = crate::metadata::check(&change, &ctx).into_iter().filter(|i| !i.advice).map(|i| i.text).collect();
         assert!(rules.is_empty(), "{rules:?}");
+    }
+
+    #[test]
+    fn values_that_need_quotes_get_them() {
+        let change = change_from(&PROC.replace("Product: RHEL", "Product: \"a: \\\"b\\\"\""), "a.md", now());
+        assert_eq!(metadata::properties(&change).into_iter().find(|(k, _)| k == "Product").unwrap().1, vec!["a: \"b\""]);
     }
 
     #[test]

@@ -8,8 +8,8 @@ Periodicity:
 Priority: Normal
 Product:
 ReviewDate:
-Scope:
 SID:
+Scope:
 Status: Draft
 Summary:
 Tag:
