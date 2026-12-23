@@ -312,12 +312,13 @@ pub fn parse(markdown: &str) -> Vec<(Block, Range<usize>)> {
 }
 
 /// An admonition found in the source: its bytes, type, title and body with the indent removed.
-struct Found {
-    range: Range<usize>,
-    kind: String,
-    title: Option<String>,
-    depth: usize,
-    body: String,
+pub(crate) struct Found {
+    pub range: Range<usize>,
+    pub kind: String,
+    pub title: Option<String>,
+    /// How many list items it is in.
+    pub depth: usize,
+    pub body: String,
     /// Where each body line starts, in the body and in the source.
     lines: Vec<(usize, usize)>,
 }
@@ -346,8 +347,14 @@ fn is_item(rest: &str) -> bool {
 }
 
 /// Width of the leading spaces and tabs of a line; a tab counts as four.
-fn indent_width(line: &str) -> usize {
+pub(crate) fn indent_width(line: &str) -> usize {
     line.chars().take_while(|c| *c == ' ' || *c == '\t').map(|c| if c == '\t' { 4 } else { 1 }).sum()
+}
+
+/// The column where the text of a list item starts.
+pub(crate) fn text_column(item: &str) -> usize {
+    let rest = item.trim_start_matches([' ', '\t']);
+    indent_width(item) + rest.find(' ').unwrap_or(0) + 1
 }
 
 /// The line without its first `width` columns of indent.
@@ -363,7 +370,7 @@ fn strip_indent(line: &str, width: usize) -> &str {
 }
 
 /// Type and title of a `!!! type "title"` line, as python-markdown reads it. None if it is not one.
-pub(crate) fn admonition_head(line: &str) -> Option<(String, Option<String>)> {
+fn admonition_head(line: &str) -> Option<(String, Option<String>)> {
     let rest = line.strip_prefix("!!!")?;
     let rest = rest.strip_prefix(' ').unwrap_or(rest).trim_end();
     let (words, title) = match rest.find('"') {
@@ -395,7 +402,7 @@ pub(crate) fn admonition_head(line: &str) -> Option<(String, Option<String>)> {
 }
 
 /// The admonitions of a text at the top level, outside fenced code.
-fn admonitions(text: &str) -> Vec<Found> {
+pub(crate) fn admonitions(text: &str) -> Vec<Found> {
     let mut lines = Vec::new();
     let mut at = 0;
     for line in text.split_inclusive('\n') {
@@ -440,8 +447,12 @@ fn admonitions(text: &str) -> Vec<Found> {
             if !is_item(above.trim_start_matches([' ', '\t'])) {
                 break;
             }
-            depth += 1;
             under = w;
+            // Too far left for the text of a nested item, it belongs to the one that holds it.
+            if w > 0 && text_column(above) > width {
+                continue;
+            }
+            depth += 1;
             if w == 0 {
                 break;
             }
@@ -1022,6 +1033,13 @@ mod tests {
         let Block::Item { task: Some(task), .. } = &inner[0].0 else { panic!("{inner:?}") };
         assert_eq!(&md[task.at..task.at + 3], "[x]");
         assert_eq!(&md[body[0].1.clone()], "!!! tip\n        - [x] done");
+    }
+
+    #[test]
+    fn admonition_after_a_nested_list_belongs_to_the_outer_item() {
+        let parsed = parse("1. a\n   - b\n\n    !!! tip\n        c\n\n2. d\n");
+        let depths: Vec<usize> = parsed.iter().filter_map(|(b, _)| if let Block::Admonition { depth, .. } = b { Some(*depth) } else { None }).collect();
+        assert_eq!(depths, vec![1]);
     }
 
     #[test]

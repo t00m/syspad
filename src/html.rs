@@ -4,7 +4,7 @@ use std::path::Path;
 
 use pulldown_cmark::{html, CowStr, Event, Options, Parser, Tag};
 
-use crate::markdown::{admonition_head, front_matter};
+use crate::markdown::{admonitions, front_matter, indent_width, text_column};
 
 /// Pictures larger than this stay links, so the page stays small enough to mail.
 const MAX_IMAGE: u64 = 10 * 1024 * 1024;
@@ -118,68 +118,51 @@ fn markdown_html(text: &str, base: &Path) -> String {
     out
 }
 
-/// Indent of a line, tabs counted as four spaces.
-fn indent(line: &str) -> usize {
-    line.chars().take_while(|c| *c == ' ' || *c == '\t').map(|c| if c == '\t' { 4 } else { 1 }).sum()
-}
-
-/// The line without its first four columns of indent.
-fn dedent(line: &str) -> &str {
-    let mut cols = 0;
-    for (i, c) in line.char_indices() {
-        if cols >= 4 {
-            return &line[i..];
-        }
-        match c {
-            ' ' => cols += 1,
-            '\t' => cols += 4,
-            _ => return &line[i..],
-        }
-    }
-    ""
-}
-
-/// The body of a note as HTML. KB4IT boxes (`!!! kind "title"`) become tinted boxes; text in code fences is left alone.
+/// The body of a note as HTML. KB4IT boxes (`!!! kind "title"`) become tinted boxes, also inside list items.
 fn body_html(text: &str, base: &Path) -> String {
-    let lines: Vec<&str> = text.lines().collect();
-    let (mut out, mut plain, mut fence, mut i) = (String::new(), String::new(), None::<String>, 0);
-    while i < lines.len() {
-        let line = lines[i];
-        let t = line.trim_start();
-        let run: String = t.chars().take_while(|c| *c == '`' || *c == '~').collect();
-        if run.len() >= 3 {
-            fence = match &fence {
-                Some(open) if run.starts_with(open.as_str()) && t[run.len()..].trim().is_empty() => None,
-                None => Some(run),
-                f => f.clone(),
-            };
+    markdown_html(&boxes(text), base)
+}
+
+/// The text with each box as a `<div>` around its Markdown, at the indent of the list item it belongs to.
+fn boxes(text: &str) -> String {
+    let (mut out, mut at) = (String::new(), 0);
+    for a in admonitions(text) {
+        out.push_str(&text[at..a.range.start]);
+        let pad = " ".repeat(if a.depth == 0 { 0 } else { item_column(&text[..a.range.start], indent_width(&text[a.range.clone()])) });
+        let kind: String = a.kind.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+        out.push_str(&format!("\n{pad}<div class=\"admonition {kind}\">\n"));
+        if let Some(title) = a.title {
+            out.push_str(&format!("{pad}<p class=\"admonition-title\">{}</p>\n", escape(&title)));
         }
-        let head = if fence.is_none() && indent(line) == 0 { admonition_head(line) } else { None };
-        let Some((kind, title)) = head else {
-            plain.push_str(line);
-            plain.push('\n');
-            i += 1;
-            continue;
-        };
-        out.push_str(&markdown_html(&std::mem::take(&mut plain), base));
-        // Its body: the indented lines after it, blank lines included, up to the first line that is not indented.
-        let mut inner = String::new();
-        i += 1;
-        while i < lines.len() && (lines[i].trim().is_empty() || indent(lines[i]) >= 4) {
-            inner.push_str(dedent(lines[i]));
-            inner.push('\n');
-            i += 1;
+        out.push('\n');
+        for line in boxes(&a.body).lines() {
+            if !line.is_empty() {
+                out.push_str(&pad);
+                out.push_str(line);
+            }
+            out.push('\n');
         }
-        let kind_class: String = kind.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
-        out.push_str(&format!("<div class=\"admonition {kind_class}\">\n"));
-        if let Some(title) = title {
-            out.push_str(&format!("<p class=\"admonition-title\">{}</p>\n", escape(&title)));
-        }
-        out.push_str(&body_html(&inner, base));
-        out.push_str("</div>\n");
+        out.push_str(&format!("\n{pad}</div>\n"));
+        at = a.range.end;
     }
-    out.push_str(&markdown_html(&plain, base));
+    out.push_str(&text[at..]);
     out
+}
+
+/// The column where the text starts of the list item above that holds a line with this indent.
+fn item_column(above: &str, indent: usize) -> usize {
+    let mut under = indent;
+    for line in above.lines().rev().filter(|l| !l.trim().is_empty()) {
+        let width = indent_width(line);
+        if width >= under {
+            continue;
+        }
+        if width == 0 || text_column(line) <= indent {
+            return text_column(line);
+        }
+        under = width;
+    }
+    0
 }
 
 /// The whole page of a note. `base` is the notes folder, where its images are.
@@ -275,6 +258,16 @@ mod tests {
         assert!(html.contains("<p>After.</p>"));
         assert_eq!(html.matches("class=\"admonition ").count(), 1, "{html}");
         assert!(html.contains("!!! note"));
+    }
+
+    #[test]
+    fn admonitions_in_list_items_stay_in_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let html = body_html("1. Update:\n\n    !!! warning \"Risk & <co>\"\n        Run `a`.\n\n        !!! tip\n            Inner.\n\n2. Reboot.\n", tmp.path());
+        assert_eq!(html.matches("<ol").count(), 1, "{html}");
+        assert!(html.contains("<p class=\"admonition-title\">Risk &amp; &lt;co&gt;</p>"), "{html}");
+        let (inner, end) = (html.find("Inner.").unwrap(), html.find("</li>").unwrap());
+        assert!(html.contains("<code>a</code>") && inner < end && html.matches("</div>").count() == 2, "{html}");
     }
 
     #[test]
