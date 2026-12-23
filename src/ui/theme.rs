@@ -77,6 +77,13 @@ pub(super) fn unsaved(_dark: bool) -> (Color32, Color32) {
     (Color32::from_rgb(0xd3, 0x2f, 0x2f), Color32::from_rgb(0xc6, 0x28, 0x28))
 }
 
+/// Fill and text of the project field: red while the note would be saved as `unknown`, green once a project is typed.
+/// Solid colours with white text, as the unsaved tab, so they read on both panels.
+pub(super) fn project_field(known: bool) -> (Color32, Color32) {
+    let fill = if known { Color32::from_rgb(0x2e, 0x7d, 0x32) } else { Color32::from_rgb(0xd3, 0x2f, 0x2f) };
+    (fill, Color32::WHITE)
+}
+
 /// Bar, background and title colours of an admonition box of this type.
 /// The light colours are those of the KB4IT techdoc theme; other types get its grey base box.
 pub(super) fn admonition(kind: &str, dark: bool) -> (Color32, Color32, Color32) {
@@ -123,6 +130,17 @@ mod tests {
 
     fn hex(rgb: u32) -> Color32 {
         Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+    }
+
+    #[test]
+    fn project_field_colours_read_with_white_text() {
+        let (red, fg) = project_field(false);
+        assert_eq!((red, fg), (hex(0xd32f2f), Color32::WHITE));
+        let (green, fg) = project_field(true);
+        assert_eq!((green, fg), (hex(0x2e7d32), Color32::WHITE));
+        for bg in [red, green] {
+            assert!(contrast(bg, fg) >= 4.5, "{bg:?}: {}", contrast(bg, fg));
+        }
     }
 
     #[test]

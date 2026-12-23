@@ -832,6 +832,11 @@ fn preview_menu(app: &mut SyspadApp, ui: &mut egui::Ui, rect: egui::Rect) {
     }
 }
 
+/// Whether the typed project names one: empty, or `unknown` in any case, saves the note as `unknown`.
+fn project_known(input: &str) -> bool {
+    crate::naming::sanitize_project(input) != crate::naming::UNKNOWN
+}
+
 fn picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let id = egui::Id::unique(PICKER_ID);
     let matches = app.picker.matches(&app.projects);
@@ -849,12 +854,23 @@ fn picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
             app.picker.move_highlight(-1, matches.len());
         }
     }
+    // Red while the note would go to `unknown`, green once it has a project.
+    let (fill, text) = super::theme::project_field(project_known(&app.picker.input));
     let edit = egui::TextEdit::singleline(&mut app.picker.input)
         .id(id)
         .desired_width(PICKER_WIDTH)
-        .hint_text(crate::tr!("editor-project"));
-    // Exact size, so the wrapping top bar can never squeeze it.
-    let resp = ui.add_sized([PICKER_WIDTH, ui.spacing().interact_size.y], edit).on_hover_text(crate::tr!("editor-project-hover"));
+        .background_color(fill)
+        .text_color(text)
+        .hint_text(egui::RichText::new(crate::tr!("editor-project")).italics());
+    // Exact size, so the wrapping top bar can never squeeze it. egui paints the hint in the weak text colour,
+    // which would not read on the red: this field gets white for it, the hint keeps its italics.
+    let resp = ui
+        .scope(|ui| {
+            ui.visuals_mut().weak_text_color = Some(text);
+            ui.add_sized([PICKER_WIDTH, ui.spacing().interact_size.y], edit)
+        })
+        .inner
+        .on_hover_text(crate::tr!("editor-project-hover"));
     if resp.changed() {
         app.picker.highlight = None;
     }
@@ -933,5 +949,18 @@ fn text_menu(app: &mut SyspadApp, ui: &mut egui::Ui) {
             app.set_font_family(family, &ctx);
         }
         ui.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn project_is_known_once_typed() {
+        for unknown in ["", "  ", "unknown", "Unknown", " UNKNOWN ", "///"] {
+            assert!(!super::project_known(unknown), "{unknown:?}");
+        }
+        for known in ["infra", "web 01", "unknown-db"] {
+            assert!(super::project_known(known), "{known:?}");
+        }
     }
 }
