@@ -920,6 +920,81 @@ fn editor_menu_step(h: &mut Harness<'_, SyspadApp>, item: &str) {
     click_step(h, item);
 }
 
+/// Presses in the editor at height `y`, then holds the button with the pointer at `to`, for `frames` frames.
+fn drag_select_to(h: &mut Harness<'_, SyspadApp>, y: f32, to: eframe::egui::Pos2, frames: usize) {
+    use eframe::egui::PointerButton;
+    let start = eframe::egui::pos2(h.get_by_role(eframe::egui::accesskit::Role::MultilineTextInput).rect().left() + 1.0, y);
+    h.hover_at(start);
+    h.event(Event::PointerButton { pos: start, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.step();
+    h.hover_at(to);
+    for _ in 0..frames {
+        h.step();
+    }
+}
+
+#[test]
+fn a_selection_dragged_past_the_editor_scrolls_on() {
+    use eframe::egui::PointerButton;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let text: String = (1..=300).map(|n| format!("line {n}\n")).collect();
+    type_text(&mut h, &text);
+    // Ctrl, as a real keyboard sends it: egui wants `ctrl` for the start of the text.
+    press(&mut h, Modifiers::CTRL | Modifiers::COMMAND, Key::Home);
+    h.run();
+    // Held still below the editor, over the status bar: the view keeps scrolling and the selection grows.
+    let below = eframe::egui::pos2(500.0, h.ctx.content_rect().bottom() - 4.0);
+    let top = h.get_by_role(eframe::egui::accesskit::Role::MultilineTextInput).rect().top();
+    drag_select_to(&mut h, top + 8.0, below, 60);
+    assert!(h.ctx.has_requested_repaint(), "frames go on while the button is held");
+    h.event(Event::PointerButton { pos: below, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.run();
+    h.event(Event::Copy);
+    h.step();
+    let sel = copied(&h).last().cloned().unwrap_or_default();
+    assert!(sel.starts_with("line 1") && sel.contains("line 80\n"), "{} lines", sel.lines().count());
+    // Released: the view stays where it is.
+    let lines = sel.lines().count();
+    for _ in 0..30 {
+        h.step();
+    }
+    h.event(Event::Copy);
+    h.step();
+    assert_eq!(copied(&h).last().map(|c| c.lines().count()), Some(lines));
+}
+
+#[test]
+fn a_selection_dragged_above_the_editor_scrolls_up() {
+    use eframe::egui::PointerButton;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let text: String = (1..=300).map(|n| format!("line {n}\n")).collect();
+    type_text(&mut h, &text);
+    // Ctrl, as a real keyboard sends it: egui wants `ctrl` for the start of the text.
+    press(&mut h, Modifiers::CTRL | Modifiers::COMMAND, Key::Home);
+    // A first drag down to the end of the text.
+    let below = eframe::egui::pos2(500.0, h.ctx.content_rect().bottom() - 4.0);
+    let top = h.get_by_role(eframe::egui::accesskit::Role::MultilineTextInput).rect().top();
+    drag_select_to(&mut h, top + 8.0, below, 200);
+    h.event(Event::PointerButton { pos: below, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.run();
+    h.event(Event::Copy);
+    h.step();
+    assert!(copied(&h).last().is_some_and(|s| s.ends_with("line 300\n")), "the drag stops at the end of the text");
+    // Then up from the middle, over the top bar, back to the first line.
+    let above = eframe::egui::pos2(500.0, h.ctx.content_rect().top() + 2.0);
+    let mid = h.ctx.content_rect().center().y;
+    drag_select_to(&mut h, mid, above, 200);
+    h.event(Event::PointerButton { pos: above, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.run();
+    h.event(Event::Copy);
+    h.step();
+    let sel = copied(&h).last().cloned().unwrap_or_default();
+    // The pointer is right of the short first line, so the selection starts at its end.
+    assert!(sel.starts_with("\nline 2\n") && sel.lines().count() > 200, "{} lines", sel.lines().count());
+}
+
 #[test]
 fn copy_without_selection_copies_note() {
     let tmp = tempfile::tempdir().unwrap();

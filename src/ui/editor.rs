@@ -283,6 +283,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             paint_line_numbers(ui, &out, gutter_right);
         }
         let resp = out.response.response.clone();
+        drag_scroll(ui, &out, editor_id);
         super::find::paint(&mut app.find, &app.session.text, ui, &out);
         if std::mem::take(&mut app.find.scroll)
             && let Some(m) = &app.find.current
@@ -454,6 +455,39 @@ fn outline(app: &mut SyspadApp, ui: &mut egui::Ui) {
         app.save_settings();
     }
 }
+
+/// A selection dragged past the top or bottom of the editor: the view scrolls on, faster the farther the pointer is,
+/// and the selection follows to the edge, until the button is released or the text ends.
+fn drag_scroll(ui: &egui::Ui, out: &egui::text_edit::TextEditOutput, editor_id: egui::Id) {
+    if !ui.ctx().is_being_dragged(editor_id) {
+        return;
+    }
+    let Some(pointer) = ui.input(|i| i.pointer.latest_pos()) else { return };
+    let view = ui.clip_rect();
+    let past = if pointer.y > view.bottom() {
+        pointer.y - view.bottom()
+    } else if pointer.y < view.top() {
+        pointer.y - view.top()
+    } else {
+        return;
+    };
+    // Points per second: a slow start just past the edge, up to about ten screens a second.
+    let speed = (past.abs().min(DRAG_SCROLL_REACH) + 20.0) * 12.0 * past.signum();
+    let dt = ui.input(|i| i.stable_dt).min(0.1);
+    ui.scroll_with_delta_animation(egui::vec2(0.0, -speed * dt), egui::style::ScrollAnimation::none());
+    // The selection reaches the line at the edge, under the pointer's x.
+    let edge = egui::pos2(pointer.x, pointer.y.clamp(view.top() + 1.0, view.bottom() - 1.0));
+    let at = out.galley.cursor_from_pos(edge - out.galley_pos);
+    let mut state = out.state.clone();
+    if let Some(range) = state.cursor.char_range() {
+        state.cursor.set_char_range(Some(egui::text::CCursorRange { primary: at, ..range }));
+        state.store(ui.ctx(), editor_id);
+    }
+    ui.ctx().request_repaint();
+}
+
+/// How far past the edge, in points, the scrolling speeds up.
+const DRAG_SCROLL_REACH: f32 = 200.0;
 
 fn text_box_id(editor: u64) -> egui::Id {
     egui::Id::unique((EDITOR_ID, editor))
