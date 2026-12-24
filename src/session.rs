@@ -26,6 +26,8 @@ pub enum Action {
     /// Shows the tab with this id.
     Switch(u64),
     CloseTab(u64),
+    /// Closes the tabs with these ids, asking first about each one with unsaved text.
+    CloseTabs(Vec<u64>),
     Close,
 }
 

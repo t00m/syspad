@@ -9963,3 +9963,108 @@ fn spanish_mdzip_windows() {
     }
     h.get_by_label("Nada que informar.");
 }
+
+/// Four notes open in tabs, ALPHA to DELTA in that order, DELTA active.
+fn four_tabs(dir: &Path) -> Harness<'static, SyspadApp> {
+    two_notes(dir);
+    fs::write(dir.join("20261203_110000-ccc.md"), "CHARLIE").unwrap();
+    fs::write(dir.join("20261203_120000-ddd.md"), "DELTA").unwrap();
+    let mut h = harness(dir);
+    for t in ["ALPHA", "BRAVO", "CHARLIE", "DELTA"] {
+        open_note(&mut h, t);
+    }
+    assert_eq!(tabs(&h).0.len(), 4);
+    h
+}
+
+/// Picks an entry of the right-click menu of the tab with this title.
+fn tab_menu(h: &mut Harness<'_, SyspadApp>, title: &str, entry: &str) {
+    h.get_by_role_and_label(Role::Button, title).click_secondary();
+    h.run();
+    h.get_by_label(entry).click();
+    h.run();
+}
+
+#[test]
+fn close_tabs_to_the_right() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = four_tabs(tmp.path());
+    h.state_mut().activate(2);
+    h.run();
+    tab_menu(&mut h, "BRAVO", "Close tabs to the right");
+    assert_eq!(tabs(&h), (vec!["ALPHA".into(), "BRAVO".into()], 1));
+}
+
+#[test]
+fn close_tabs_to_the_left() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = four_tabs(tmp.path());
+    tab_menu(&mut h, "CHARLIE", "Close tabs to the left");
+    assert_eq!(tabs(&h), (vec!["CHARLIE".into(), "DELTA".into()], 1));
+}
+
+#[test]
+fn close_tabs_menu_greys_empty_sides() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = four_tabs(tmp.path());
+    h.get_by_role_and_label(Role::Button, "ALPHA").click_secondary();
+    h.run();
+    assert!(h.get_by_label("Close tabs to the left").accesskit_node().is_disabled());
+    assert!(!h.get_by_label("Close tabs to the right").accesskit_node().is_disabled());
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    h.get_by_role_and_label(Role::Button, "DELTA").click_secondary();
+    h.run();
+    assert!(h.get_by_label("Close tabs to the right").accesskit_node().is_disabled());
+    assert!(!h.get_by_label("Close tabs to the left").accesskit_node().is_disabled());
+}
+
+#[test]
+fn close_all_tabs_leaves_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = four_tabs(tmp.path());
+    tab_menu(&mut h, "BRAVO", "Close all tabs");
+    assert_eq!(tabs(&h), (vec!["New note".into()], 0));
+    assert!(h.state().session.meta.is_none());
+}
+
+#[test]
+fn new_note_tab_has_the_close_entries() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = four_tabs(tmp.path());
+    h.state_mut().new_note();
+    h.run();
+    tab_menu(&mut h, "New note", "Close tabs to the left");
+    assert_eq!(tabs(&h), (vec!["New note".into()], 0));
+}
+
+#[test]
+fn close_all_tabs_asks_about_unsaved() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    fs::write(tmp.path().join("20261203_110000-ccc.md"), "CHARLIE").unwrap();
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    edit_note(&mut h, "BRAVO");
+    type_text(&mut h, "x");
+    open_note(&mut h, "CHARLIE");
+    // Unsaved text is asked about before any tab closes, so Cancel keeps them all.
+    tab_menu(&mut h, "ALPHA", "Close all tabs");
+    assert_eq!(h.state().session.text, "BRAVOx");
+    answer(&mut h, "Cancel");
+    assert_eq!(tabs(&h).0, ["ALPHA", "BRAVOx", "CHARLIE"]);
+    // Discard closes the rest.
+    tab_menu(&mut h, "CHARLIE", "Close all tabs");
+    answer(&mut h, "Discard");
+    assert_eq!(tabs(&h), (vec!["New note".into()], 0));
+    assert_eq!(read(tmp.path(), "20261203_100000-bbb.md"), "BRAVO");
+}
+
+#[test]
+fn palette_closes_all_tabs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = four_tabs(tmp.path());
+    palette(&mut h, "close all tabs");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(tabs(&h), (vec!["New note".into()], 0));
+}
+

@@ -886,7 +886,7 @@ impl SyspadApp {
             // This asks for each tab of these notes with unsaved text when it runs.
             Action::MoveTo(..) => true,
             // These ask for each tab with unsaved text when they run.
-            Action::UseFolder(_) | Action::Close => true,
+            Action::UseFolder(_) | Action::Close | Action::CloseTabs(_) => true,
             Action::Duplicate(_) => !copy_open,
             Action::CloseTab(_) => false,
         };
@@ -933,6 +933,11 @@ impl SyspadApp {
             Action::CloseTab(id) => {
                 if let Some(i) = self.tab_index(id) {
                     self.close_tab(i);
+                }
+            }
+            Action::CloseTabs(ids) => {
+                if !self.ask_tabs(&ids, Action::CloseTabs(ids.clone())) {
+                    self.close_tabs(&ids);
                 }
             }
             Action::Close => {

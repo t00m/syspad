@@ -52,6 +52,7 @@ Each note you open gets its own tab above the editor.
 - A note opens only once: clicking its row again goes to its tab.
 - The blue ➕ left of the tabs and Ctrl+N start a new note. First they ask for a template: see [Templates](#templates).
 - Close a tab with its ×, a middle click or Ctrl+W.
+- Right-click a tab for **Close all tabs**, **Close tabs to the left** and **Close tabs to the right**. Each tab with unsaved text is asked about first, and Cancel closes none of them. The command palette has **Close all tabs** too.
 - A right click on the tab of a saved note opens its note menu, with **Show in Notes**.
 - Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous tab.
 - A note you open shows in the preview, unless it has nothing after its metadata. New notes, notes from a template and duplicates open in the editor.
