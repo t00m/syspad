@@ -32,6 +32,14 @@ After each task, write a report in `internal/responses/`:
 - Format: KB4IT Markdown, following the `kb4itdoc` skill.
 - Author: Tomás Vírseda.
 
+## KB4IT
+
+syspad follows the techdoc theme of KB4IT: its properties, templates, Markdown and metadata rules. KB4IT decides.
+
+- `tests/fixtures/kb4it/contract.json` is a copy of what KB4IT publishes. Never edit it.
+- `src/contract.rs` tests syspad against it. A difference is a failing test.
+- `scripts/update-contract.sh` refreshes the copy. Run it when KB4IT changes, then fix what fails.
+
 ## Writing rules
 
 These apply to docs, reports, commit messages and code comments.

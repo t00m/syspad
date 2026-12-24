@@ -9,12 +9,11 @@ DowntimeStart:
 Environment:
 Priority: Normal
 Product:
+SID:
 ScheduledEnd:
 ScheduledStart:
 Scope:
-SID:
 Status: New
-Summary:
 Tag:
 Team:
 Topic:

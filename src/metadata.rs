@@ -1,6 +1,6 @@
 //! Note's metadata: the YAML front matter of a note, and the KB4IT rules it should follow.
 //!
-//! Only `Key: value` lines are understood, as KB4IT writes them. Other lines are kept as they are.
+//! `Key: value` lines, lists and folded text are understood, as KB4IT reads them. Other lines are kept as they are.
 //! The rules come from the kb4itdoc skill of KB4IT; syspad checks the ones a program can check.
 
 use std::collections::BTreeMap;
@@ -10,7 +10,7 @@ use chrono::{NaiveDate, NaiveDateTime};
 
 /// Properties every KB4IT document needs.
 pub const MANDATORY: &[&str] =
-    &["Author", "Category", "Date", "DocType", "Product", "Scope", "Status", "Summary", "Tag", "Topic", "WorkType"];
+    &["Author", "Category", "Date", "DocType", "Product", "Scope", "Status", "Tag", "Topic", "WorkType"];
 pub const CATEGORIES: &[&str] = &["Procedure", "Note", "Post", "Report", "Record", "Minutes"];
 pub const WORK_TYPES: &[&str] = &["Knowledge", "Change", "Incident", "Task", "Meeting"];
 pub const DOC_TYPES: &[&str] = &["Tutorial", "How-to guide", "Reference", "Explanation"];
@@ -21,12 +21,20 @@ pub const STATUSES: &[&str] = &[
 pub const PRIORITIES: &[&str] = &["Critical", "Very high", "High", "Medium", "Normal", "Low"];
 /// Other property names the techdoc theme of KB4IT groups on a document page.
 pub const KNOWN_KEYS: &[&str] = &[
-    "Command", "Company", "Component", "Database", "Due", "Environment", "Filename", "Filesystem", "Handover", "Job", "Kernel",
-    "Milestone", "OS", "Periodicity", "Person", "Priority", "Program", "Project", "Protocol", "Public", "RFC", "Role", "Server",
-    "SID", "Stack", "Table", "Team", "Transaction", "User",
+    "Command", "Company", "Component", "Database", "DetectedDate", "Downtime", "DowntimeEnd", "DowntimeStart", "DueDate", "End",
+    "Environment", "ExpiryDate", "Filename", "Filesystem", "Handover", "Job", "Kernel", "Milestone", "Modified", "OS",
+    "Periodicity", "Person", "Priority", "Program", "Project", "Protocol", "Public", "ResolvedDate", "ReviewDate", "RFC",
+    "Role", "ScheduledEnd", "ScheduledStart", "Server", "SID", "Stack", "Start", "Table", "Team", "Transaction", "User",
 ];
-/// Properties that take one value.
-const SINGLE: &[&str] = &["Category", "Date", "DocType", "Due", "Priority", "Status", "Summary", "WorkType"];
+/// Properties that hold a date, as KB4IT reads them.
+pub const DATE_KEYS: &[&str] = &[
+    "Date", "Start", "ScheduledStart", "DowntimeStart", "DetectedDate", "End", "ScheduledEnd", "DowntimeEnd", "ResolvedDate",
+    "DueDate", "ExpiryDate", "ReviewDate", "Modified",
+];
+/// Free text, not values: read whole, commas included, and never a filter. KB4IT no longer uses it in new notes.
+pub const TEXT_KEYS: &[&str] = &["Summary"];
+/// Properties that take one value, besides the dates.
+const SINGLE: &[&str] = &["Category", "DocType", "Downtime", "Priority", "Status", "Summary", "WorkType"];
 const KNOWLEDGE_FORMS: &[&str] = &["Procedure", "Note", "Post", "Report"];
 const DATABASES: &[&str] = &["DB2", "HANA", "MaxDB", "Oracle", "SQL Server"];
 const OS_FAMILIES: &[&str] = &["Linux", "Windows", "Unix"];
@@ -46,6 +54,19 @@ pub fn vocabulary(key: &str) -> &'static [&'static str] {
         "Periodicity" => &["Biannual", "Daily", "Monthly", "On demand", "Quarterly", "Weekly", "Yearly"],
         "Product" => &["Apache", "Putty", "Git", "Docker"],
         "Protocol" => &["HTTPS", "SSH", "SFTP"],
+        "Downtime" => &["Yes", "No"],
+        "Command" => &[
+            "apachectl", "awk", "brconnect", "brdb6brt", "brspace", "brtools", "cat", "cd", "cdexe", "chmod", "chown",
+            "cleanipc", "configure", "cp", "crontab", "cupsenable", "curl", "db2", "db2admin", "db2start", "db2stop",
+            "dbanalyzer", "dbmcli", "dd", "df", "dipgntab", "disp+work", "dnf", "EMCtrl.sh", "export", "find", "firewall-cmd",
+            "getent", "git", "grep", "guiconsole", "hostname", "hostnamectl", "ipcrm", "ipcs", "jmson", "journalctl", "jsmon",
+            "keytool", "kill", "ksh", "ldap_rfc", "loadercli", "lpstat", "ls", "lsnrctl", "mailx", "make", "mkdir", "mminfo",
+            "mount", "mstsc", "multipass", "nc", "netstat", "niserver", "nohup", "nslookup", "nsr_render_log", "nsrladb",
+            "openssl", "pageant", "pandoc", "print", "prstat", "ps", "puppet", "putty", "pwd", "python", "R3load", "R3trans",
+            "recover", "rfcexec", "rm", "rpm", "rsecssfx", "rsync", "scp", "sdbregview", "sftp", "smdsetup.sh", "sqlplus",
+            "SQLPlus", "ssh", "ssh-keygen", "sshpass", "svcadm", "svcadmin", "svcs", "systemctl", "tail", "tar", "telnet", "tp",
+            "uftp", "unzip", "uptime", "wget", "x_server", "xargs", "xinstinfo", "xming", "xsltproc", "yum", "zonestat",
+        ],
         "Scope" => &[
             "Application Management", "Architecture", "Change management", "Cloud Administration", "Controlling",
             "Database Administration", "Development", "Service Desk", "HR Administration", "Infrastructure",
@@ -69,6 +90,11 @@ pub fn vocabulary(key: &str) -> &'static [&'static str] {
         ],
         _ => &[],
     }
+}
+
+/// Whether a property holds a date. Notes of older versions have `Due`.
+pub fn is_date(key: &str) -> bool {
+    key == "Due" || DATE_KEYS.contains(&key)
 }
 
 /// The values a property may take, when the list is closed.
@@ -165,16 +191,77 @@ impl Field {
         Field { key: key.to_string(), value: value.to_string(), raw: None, extra: Vec::new() }
     }
 
-    /// Values of the property. A YAML list under the key counts too.
+    /// Values of the property. A YAML list counts too, under the key or in brackets.
     pub fn values(&self) -> Vec<String> {
-        if self.value.is_empty() && !self.extra.is_empty() {
-            let items: Option<Vec<String>> =
-                self.extra.iter().map(|l| l.trim().strip_prefix("- ").map(|v| unquote(v.trim()))).collect();
-            if let Some(items) = items {
-                return items.into_iter().filter(|v| !v.is_empty()).collect();
+        let list = self.items().map(|items| items.iter().map(|v| unquote(v)).collect());
+        match list.or_else(|| flow(self.written())) {
+            Some(items) if TEXT_KEYS.contains(&self.key.as_str()) => {
+                let text = items.into_iter().filter(|v| !v.is_empty()).collect::<Vec<_>>().join(", ");
+                split_values(&self.key, &text)
             }
+            Some(items) => distinct(items),
+            None => split_values(&self.key, &self.text()),
         }
-        split_values(&self.key, &self.value)
+    }
+
+    /// The value in one line: text folded over the lines under the key is joined.
+    pub fn text(&self) -> String {
+        let lines = self.under();
+        if lines.is_empty() || self.items().is_some() {
+            return self.value.clone();
+        }
+        let under = lines.iter().map(|l| l.trim()).collect::<Vec<_>>().join(" ");
+        let first = self.written();
+        if first.is_empty() || first.starts_with(['>', '|']) { unquote(&under) } else { unquote(&format!("{first} {under}")) }
+    }
+
+    /// The value as written, quotes included.
+    fn written(&self) -> &str {
+        self.raw.as_deref().and_then(|l| l.split_once(':')).map_or(self.value.as_str(), |(_, v)| v.trim())
+    }
+
+    /// The indented lines under the key, without comments.
+    fn under(&self) -> Vec<&str> {
+        let mut lines: Vec<&str> = self.extra.iter().map(String::as_str).filter(|l| !skipped(l)).collect();
+        if !self.written().is_empty() || !lines.iter().all(|l| list_item(l).is_some()) {
+            lines.retain(|l| l.starts_with([' ', '\t']));
+        }
+        lines
+    }
+
+    /// The items of a YAML list under the key.
+    fn items(&self) -> Option<Vec<&str>> {
+        let lines = self.under();
+        if !self.written().is_empty() || lines.is_empty() {
+            return None;
+        }
+        lines.into_iter().map(list_item).collect()
+    }
+
+    /// Whether KB4IT can't read the property, and so leaves the whole note out.
+    fn unreadable(&self) -> bool {
+        let lines = self.under();
+        if self.raw.as_deref().and_then(|l| l.split_once(':')).is_some_and(|(_, v)| !v.is_empty() && !v.starts_with([' ', '\t'])) {
+            return true;
+        }
+        if lines.iter().any(|l| l.starts_with('\t')) {
+            return true;
+        }
+        if let Some(items) = self.items() {
+            return items.into_iter().any(broken);
+        }
+        let first = self.written();
+        if first.starts_with(['>', '|']) {
+            return broken(first);
+        }
+        let under = lines.iter().map(|l| l.trim()).collect::<Vec<_>>().join(" ");
+        broken(&format!("{first} {under}"))
+    }
+
+    /// The lines under the key that belong to nothing.
+    fn stray(&self) -> Vec<&str> {
+        let under = self.under();
+        self.extra.iter().map(String::as_str).filter(|l| !skipped(l) && !under.contains(l) && !l.starts_with(['"', '\''])).collect()
     }
 
     fn line(&self) -> String {
@@ -182,12 +269,33 @@ impl Field {
     }
 }
 
-/// Comma-separated values. A Summary is one sentence, commas included.
+/// Comma-separated values. Free text is one value, commas included.
 pub fn split_values(key: &str, value: &str) -> Vec<String> {
-    if key == "Summary" {
+    if TEXT_KEYS.contains(&key) {
         return if value.trim().is_empty() { Vec::new() } else { vec![value.trim().to_string()] };
     }
-    value.split(',').map(str::trim).filter(|v| !v.is_empty()).map(str::to_string).collect()
+    distinct(value.split(',').map(|v| v.trim().to_string()).collect())
+}
+
+/// Values without the empty and the repeated ones, as KB4IT keeps them.
+fn distinct(values: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for v in values {
+        if !v.is_empty() && !out.contains(&v) {
+            out.push(v);
+        }
+    }
+    out
+}
+
+/// A blank line or a comment.
+fn skipped(line: &str) -> bool {
+    line.trim().is_empty() || line.trim_start().starts_with('#')
+}
+
+/// The text of a `- item` line.
+fn list_item(line: &str) -> Option<&str> {
+    line.trim().strip_prefix("- ").map(str::trim)
 }
 
 /// The metadata block at the top of a note.
@@ -251,9 +359,14 @@ impl Metadata {
     }
 }
 
-/// Sort key of a property name: alphabetical, ignoring case.
-fn order(key: &str) -> (String, String) {
-    (key.to_lowercase(), key.to_string())
+/// Sort key of a property name: alphabetical with capitals first, as in the skeletons of KB4IT.
+fn order(key: &str) -> &str {
+    key
+}
+
+/// Whether the properties are in order. Older notes ignore case, so `SID` may also come after `Scope`.
+fn sorted(fields: &[Field]) -> bool {
+    fields.is_sorted_by(|a, b| order(&a.key) <= order(&b.key)) || fields.is_sorted_by_key(|f| (f.key.to_lowercase(), f.key.clone()))
 }
 
 /// The metadata of a note: a first line of `---`, then lines up to `---` or `...`.
@@ -310,7 +423,10 @@ fn unquote(v: &str) -> String {
         let mut chars = v[1..v.len() - 1].chars();
         while let Some(c) = chars.next() {
             match (c, c == '\\') {
-                (_, true) => out.push(chars.next().unwrap_or('\\')),
+                (_, true) => out.push(match chars.next().unwrap_or('\\') {
+                    't' | 'n' => ' ',
+                    c => c,
+                }),
                 (c, false) => out.push(c),
             }
         }
@@ -319,17 +435,84 @@ fn unquote(v: &str) -> String {
     if v.len() >= 2 && v.starts_with('\'') && v.ends_with('\'') {
         return v[1..v.len() - 1].replace("''", "'");
     }
-    // A YAML comment ends the value.
-    v.split_once(" #").map_or(v, |(before, _)| before.trim_end()).to_string()
+    let v = uncommented(v);
+    if NULLS.contains(&v) { String::new() } else { v.to_string() }
+}
+
+/// Words YAML reads as no value.
+const NULLS: &[&str] = &["null", "Null", "NULL", "~"];
+
+/// A plain value without the YAML comment after it.
+fn uncommented(v: &str) -> &str {
+    if v.starts_with('#') { "" } else { v.split_once(" #").map_or(v, |(before, _)| before.trim_end()) }
 }
 
 /// Double quotes when YAML needs them, as the kb4itdoc skill says.
 pub fn quote(v: &str) -> String {
-    let needs = v.contains(": ")
-        || v.ends_with(':')
-        || v.contains(" #")
-        || v.starts_with(['[', '{', '#', '&', '*', '!', '|', '>', '%', '@', '"', '\'', '`']);
-    if needs { format!("\"{}\"", v.replace('\\', "\\\\").replace('"', "\\\"")) } else { v.to_string() }
+    let v = v.replace(['\t', '\n', '\r'], " ");
+    let needs = broken(&v) || uncommented(&v) != v || NULLS.contains(&v.as_str()) || v.starts_with(['[', '|', '>', '"', '\'']);
+    if needs { format!("\"{}\"", v.replace('\\', "\\\\").replace('"', "\\\"")) } else { v }
+}
+
+/// Whether nothing but a comment follows.
+fn ends(rest: &str) -> bool {
+    rest.trim().is_empty() || (rest.starts_with([' ', '\t']) && rest.trim_start().starts_with('#'))
+}
+
+/// Length of the quoted text at the start of `v`, both quotes included.
+fn quoted(v: &str) -> Option<usize> {
+    let mark = v.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    let mut chars = v.char_indices().skip(1).peekable();
+    while let Some((i, c)) = chars.next() {
+        if c == '\\' && mark == '"' {
+            chars.next();
+        } else if c == mark {
+            if mark == '\'' && chars.next_if(|(_, c)| *c == mark).is_some() {
+                continue;
+            }
+            return Some(i + 1);
+        }
+    }
+    None
+}
+
+/// The items of a YAML list in brackets, such as `[a, "b, c"]`. None when it is not one, or not a plain one.
+fn flow(v: &str) -> Option<Vec<String>> {
+    let mut rest = v.trim().strip_prefix('[')?;
+    let mut out = Vec::new();
+    loop {
+        rest = rest.trim_start();
+        let n = quoted(rest).or_else(|| rest.find([',', ']']))?;
+        let item = rest[..n].trim();
+        if !rest.starts_with(['"', '\'']) && (item.contains(['[', '{', '}']) || broken(item)) {
+            return None;
+        }
+        out.push(unquote(item));
+        rest = rest[n..].trim_start();
+        match rest.chars().next()? {
+            ',' => rest = &rest[1..],
+            ']' => return ends(&rest[1..]).then_some(out),
+            _ => return None,
+        }
+    }
+}
+
+/// Whether YAML can't read a value as text, or reads something else than what is written.
+fn broken(v: &str) -> bool {
+    let v = v.trim();
+    let mut chars = v.chars();
+    match (chars.next(), chars.next()) {
+        (None | Some('#'), _) => false,
+        (Some('"' | '\''), _) => quoted(v).is_none_or(|n| !ends(&v[n..])),
+        (Some('['), _) => flow(v).is_none(),
+        (Some('>' | '|'), _) => !uncommented(v)[1..].chars().all(|c| matches!(c, '+' | '-' | '1'..='9')),
+        (Some('{' | '&' | '*' | '!' | '%' | '@' | '`' | ']' | '}' | ','), _) => true,
+        (Some('-' | '?' | ':'), None | Some(' ')) => true,
+        _ => {
+            let v = uncommented(v);
+            v.contains(": ") || v.ends_with(':') || v.contains('\t') || matches!(v, "=" | "<<")
+        }
+    }
 }
 
 /// Each property of a note and its values. A key written twice counts once, with its last values.
@@ -398,7 +581,6 @@ pub fn add(text: &mut String, kind: Kind, author: &str, now: NaiveDateTime) {
         Field::new("Product", ""),
         Field::new("Scope", ""),
         Field::new("Status", kind.status()),
-        Field::new("Summary", ""),
         Field::new("Tag", ""),
         Field::new("Topic", ""),
         Field::new("WorkType", kind.work_type()),
@@ -450,6 +632,10 @@ enum Edit {
     Remove(String),
     Rename(String, String),
     KeepLast(String),
+    /// Write the value again, in one line and with the quotes it needs.
+    Rewrite(String),
+    /// End the metadata with `---`.
+    Close,
     Sort,
     /// Turn the first line of the body into a `#` heading.
     Heading,
@@ -495,8 +681,19 @@ pub fn apply(text: &mut String, fix: &Fix) {
                     });
                 });
             }
+            Edit::Rewrite(k) => {
+                edit(text, |m| {
+                    for f in m.fields.iter_mut().filter(|f| f.key == *k) {
+                        let value = if f.items().is_some() { join(&f.values()) } else { f.text() };
+                        *f = Field::new(k, &value);
+                    }
+                });
+            }
+            Edit::Close => {
+                edit(text, |m| m.close = m.close.replacen("...", "---", 1));
+            }
             Edit::Sort => {
-                edit(text, |m| m.fields.sort_by_key(|f| order(&f.key)));
+                edit(text, |m| m.fields.sort_by(|a, b| order(&a.key).cmp(order(&b.key))));
             }
             Edit::Heading | Edit::HeadingText(_) | Edit::OneBlankLine => edit_body(text, e),
         }
@@ -557,7 +754,7 @@ pub fn fix_all(text: &mut String, ctx: &Context) -> usize {
 
 /// The proper spelling of a property name written with another case or as a plural.
 fn canonical(key: &str) -> Option<&'static str> {
-    let names = || MANDATORY.iter().chain(KNOWN_KEYS);
+    let names = || MANDATORY.iter().chain(KNOWN_KEYS).chain(TEXT_KEYS);
     let singular = key.strip_suffix("es").into_iter().chain(key.strip_suffix('s'));
     names().find(|n| n.eq_ignore_ascii_case(key)).or_else(|| {
         let singular: Vec<&str> = singular.collect();
@@ -565,6 +762,27 @@ fn canonical(key: &str) -> Option<&'static str> {
     }).copied()
 }
 
+/// The moment of a date value, in any of the forms KB4IT reads.
+pub fn parse_date(v: &str) -> Option<NaiveDateTime> {
+    const DAYS: &[&str] = &["%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d", "%d/%m/%Y", "%d.%m.%Y", "%d-%m-%Y"];
+    let v = v.trim();
+    let compact = v.len() == 8 && v.bytes().all(|b| b.is_ascii_digit());
+    // chrono reads "26" as a year; KB4IT needs its four digits.
+    let day = |f: &&str| {
+        let first = v.bytes().take_while(u8::is_ascii_digit).count();
+        (first == 4) == f.starts_with("%Y")
+    };
+    if compact {
+        return NaiveDate::parse_from_str(v, "%Y%m%d").ok()?.and_hms_opt(0, 0, 0);
+    }
+    DAYS.iter().filter(|f| day(f)).find_map(|f| {
+        NaiveDate::parse_from_str(v, f).ok().and_then(|d| d.and_hms_opt(0, 0, 0)).or_else(|| {
+            [" %H:%M", " %H:%M:%S"].iter().find_map(|t| NaiveDateTime::parse_from_str(v, &format!("{f}{t}")).ok())
+        })
+    }).or_else(|| ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M:%SZ"].iter().find_map(|f| NaiveDateTime::parse_from_str(v, f).ok()))
+}
+
+/// The way the kb4itdoc skill writes dates.
 fn valid_date(v: &str) -> bool {
     NaiveDate::parse_from_str(v, "%Y-%m-%d").is_ok()
         || NaiveDateTime::parse_from_str(v, "%Y-%m-%d %H:%M").is_ok()
@@ -582,6 +800,23 @@ pub fn check(text: &str, ctx: &Context) -> Vec<Issue> {
     let mut issue = |key: &str, text: String, advice: bool, fix: Option<Fix>| {
         out.push(Issue { key: key.to_string(), text, advice, fix });
     };
+
+    // What KB4IT can't read: it leaves the whole note out of the site.
+    if m.close.starts_with("...") {
+        issue("", crate::tr!("check-close"), false, fix(crate::tr!("fix-close"), vec![Edit::Close]));
+    }
+    let stray = m.head.iter().map(String::as_str).filter(|l| !skipped(l) && !l.starts_with(['"', '\'']));
+    for line in stray.chain(m.fields.iter().flat_map(Field::stray)) {
+        issue("", crate::tr!("check-line", line = line.trim().to_string()), false, None);
+    }
+    for f in &m.fields {
+        if f.unreadable() {
+            let label = crate::tr!("fix-rewrite", key = f.key.clone());
+            issue(&f.key, crate::tr!("check-unreadable", key = f.key.clone()), false, fix(label, vec![Edit::Rewrite(f.key.clone())]));
+        } else if let Some(v) = f.values().into_iter().find(|v| !TEXT_KEYS.contains(&f.key.as_str()) && !PLACEHOLDERS.contains(&v.as_str()) && !v.contains(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-'))) {
+            issue(&f.key, crate::tr!("check-only-signs", key = f.key.clone(), value = v), false, None);
+        }
+    }
 
     // Property names.
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
@@ -644,7 +879,7 @@ pub fn check(text: &str, ctx: &Context) -> Vec<Issue> {
     }
 
     // One value, and a known one for the closed lists.
-    for &key in SINGLE {
+    for &key in SINGLE.iter().chain(DATE_KEYS) {
         if m.values(key).len() > 1 {
             issue(key, crate::tr!("check-one-value", key = key.to_string()), false, None);
         }
@@ -701,33 +936,21 @@ pub fn check(text: &str, ctx: &Context) -> Vec<Issue> {
         }
     }
 
-    if let Some(d) = m.one("Date").filter(|d| !valid_date(d)) {
-        issue("Date", crate::tr!("check-date", value = d.clone()), false, None);
+    for &key in DATE_KEYS {
+        if let Some(d) = m.one(key).filter(|d| !valid_date(d)) {
+            issue(key, crate::tr!("check-date", key = key, value = d), false, None);
+        }
     }
-    if let Some(d) = m.one("Due").filter(|d| !valid_date(d)) {
-        issue("Due", crate::tr!("check-due", value = d.clone()), false, None);
-    }
-
-    // Summary: one line, one sentence, a period at the end.
-    if let Some(f) = m.get("Summary").filter(|f| !f.value.is_empty()) {
-        let v = &f.value;
-        if !f.extra.is_empty() {
-            let line = std::iter::once(v.as_str()).chain(f.extra.iter().map(|l| l.trim())).collect::<Vec<_>>().join(" ");
-            issue("Summary", crate::tr!("check-summary-line"), false, fix(crate::tr!("fix-join"), vec![set_edit("Summary", line)]));
-        } else if !v.ends_with('.') {
-            issue("Summary", crate::tr!("check-summary-period"), false, fix(crate::tr!("fix-period"), vec![set_edit("Summary", format!("{}.", v.trim_end_matches(['!', '?', ';', ','])))]));
-        }
-        let words = v.split_whitespace().count();
-        if !(10..=25).contains(&words) {
-            issue("Summary", crate::tr!("check-summary-words", n = words), true, None);
-        }
-        let title = first_heading(text, &m).unwrap_or_default();
-        if !title.is_empty() && title.eq_ignore_ascii_case(v.trim_end_matches('.')) {
-            issue("Summary", crate::tr!("check-summary-title"), false, None);
-        }
+    // The name syspad gave the due date before it followed KB4IT.
+    if m.get("Due").is_some() {
+        let f = m.values("DueDate").is_empty().then(|| Fix {
+            label: crate::tr!("fix-rename", name = "DueDate"),
+            edits: vec![Edit::Remove("DueDate".into()), Edit::Rename("Due".into(), "DueDate".into())],
+        });
+        issue("Due", crate::tr!("check-write-name", name = "DueDate", key = "Due"), false, f);
     }
 
-    for f in &m.fields {
+    for f in m.fields.iter().filter(|f| !TEXT_KEYS.contains(&f.key.as_str())) {
         if f.value.contains('\u{2014}') {
             let v = f.value.replace(" \u{2014} ", ", ").replace('\u{2014}', ", ");
             issue(&f.key, crate::tr!("check-dash", key = f.key.clone()), false, fix(crate::tr!("fix-comma"), vec![set_edit(&f.key, v)]));
@@ -748,10 +971,11 @@ pub fn check(text: &str, ctx: &Context) -> Vec<Issue> {
     let mut owner: BTreeMap<String, String> = BTreeMap::new();
     let latest: BTreeMap<&str, &Field> = m.fields.iter().map(|f| (f.key.as_str(), f)).collect();
     for (key, f) in &latest {
-        if matches!(*key, "Tag" | "Summary") {
+        // Two dates may well be the same, and so may two yes or no answers.
+        if *key == "Tag" || TEXT_KEYS.contains(key) || is_date(key) {
             continue;
         }
-        for v in f.values() {
+        for v in f.values().into_iter().filter(|v| !matches!(v.as_str(), "Yes" | "No")) {
             match owner.get(&v.to_lowercase()) {
                 Some(first) => issue(key, crate::tr!("check-both", value = v.clone(), first = first.clone(), key = key.to_string()), false, None),
                 None => {
@@ -793,7 +1017,7 @@ pub fn check(text: &str, ctx: &Context) -> Vec<Issue> {
         issue("Filesystem", crate::tr!("check-slash"), false, fix(crate::tr!("fix-slashes"), vec![set_edit("Filesystem", join(&clean))]));
     }
 
-    if m.fields.windows(2).any(|w| order(&w[0].key) > order(&w[1].key)) {
+    if !sorted(&m.fields) {
         issue("", crate::tr!("check-order"), false, fix(crate::tr!("fix-sort"), vec![Edit::Sort]));
     }
 
@@ -838,7 +1062,7 @@ mod tests {
     }
 
     const GOOD: &str = "---\nAuthor: Tomás Vírseda\nCategory: Procedure\nDate: 2026-12-13\nDocType: How-to guide\nPriority: Normal\n\
-Product: RHEL\nScope: Unix Administration\nStatus: Draft\nSummary: \"Kernel update: how to patch a RHEL 9 host and check that it boots again.\"\n\
+Product: RHEL\nScope: Unix Administration\nStatus: Draft\n\
 Tag: patching\nTopic: Upgrade\nWorkType: Knowledge\n---\n\n# Update the kernel\n\nText.\n";
 
     fn texts(text: &str) -> Vec<String> {
@@ -859,9 +1083,9 @@ Tag: patching\nTopic: Upgrade\nWorkType: Knowledge\n---\n\n# Update the kernel\n
     #[test]
     fn reads_values_and_quotes() {
         let m = find(GOOD).unwrap();
-        assert_eq!(m.get("Summary").unwrap().value, "Kernel update: how to patch a RHEL 9 host and check that it boots again.");
         assert_eq!(m.values("Tag"), vec!["patching"]);
-        let m = find("---\nTag: a, b ,, c\nList:\n  - x\n  - 'y'\nNote: it's # comment\nQ: \"a \\\"b\\\"\"\n---\n").unwrap();
+        let m = find("---\nTag: a, b ,, c\nList:\n  - x\n  - 'y'\nNote: it's # comment\nQ: \"a \\\"b\\\"\"\nSummary: \"Backups: a, b\"\n---\n").unwrap();
+        assert_eq!(m.values("Summary"), vec!["Backups: a, b"]);
         assert_eq!(m.values("Tag"), vec!["a", "b", "c"]);
         assert_eq!(m.values("List"), vec!["x", "y"]);
         assert_eq!(m.get("Note").unwrap().value, "it's");
@@ -911,11 +1135,11 @@ Tag: patching\nTopic: Upgrade\nWorkType: Knowledge\n---\n\n# Update the kernel\n
         assert_eq!(
             text,
             "---\nAuthor: Tomás\nCategory: Record\nDate: 2026-12-13 09:30\nDocType: Reference\nPriority: Normal\nProduct:\nScope:\n\
-Status: New\nSummary:\nTag:\nTopic:\nWorkType: Change\n---\n\n# Patch day\n\nSteps.\n"
+Status: New\nTag:\nTopic:\nWorkType: Change\n---\n\n# Patch day\n\nSteps.\n"
         );
         assert_eq!(crate::store::title_in(&text), "# Patch day");
         let left = texts(&text);
-        assert_eq!(left, vec!["Product is empty", "Scope is empty", "Summary is empty", "Tag is empty", "Topic is empty"]);
+        assert_eq!(left, vec!["Product is empty", "Scope is empty", "Tag is empty", "Topic is empty"]);
     }
 
     #[test]
@@ -930,7 +1154,7 @@ Status: New\nSummary:\nTag:\nTopic:\nWorkType: Change\n---\n\n# Patch day\n\nSte
 
     #[test]
     fn fix_all_puts_the_mechanical_rules_right() {
-        let mut text = "---\nversion: 3\ntags: Linux, Backup\ncategory: change\nTitle: Disk full\nsummary: Disk full on web01 \u{2014} logs grew\n\
+        let mut text = "---\nversion: 3\ntags: Linux, Backup\ncategory: change\nTitle: Disk full\nsummary: Disk full: web01 \u{2014} logs grew\n\
 OS: Linux, RHEL\nProduct: HANA\nFilesystem: /var/log/\nStatus: done\nAuthor: T\nScope: Infrastructure\nTopic: Backup\nDate: 2026-12-01\n---\nThe disk filled up.\n"
             .to_string();
         let n = fix_all(&mut text, &ctx());
@@ -938,11 +1162,81 @@ OS: Linux, RHEL\nProduct: HANA\nFilesystem: /var/log/\nStatus: done\nAuthor: T\n
         assert_eq!(
             text,
             "---\nAuthor: T\nCategory: Record\nDatabase: HANA\nDate: 2026-12-01\nDocType: Reference\nFilesystem: /var/log\nOS: Linux\n\
-Priority: Normal\nProduct: RHEL\nScope: Infrastructure\nStatus: Completed\nSummary: Disk full on web01, logs grew.\nTag:\nTopic: Backup\n\
+Priority: Normal\nProduct: RHEL\nScope: Infrastructure\nStatus: Completed\nSummary: \"Disk full: web01 \u{2014} logs grew\"\nTag:\nTopic: Backup\n\
 WorkType: Change\n---\n\n# Disk full\n\nThe disk filled up.\n"
         );
         // Both tags were values of other properties. What a program can't decide is left to the user.
-        assert_eq!(texts(&text), vec!["Tag is empty", "The Summary has 6 words. Aim for 10 to 25"]);
+        assert_eq!(texts(&text), vec!["Tag is empty"]);
+    }
+
+    #[test]
+    fn an_old_summary_is_kept_as_it_is() {
+        for summary in ["Summary: Short, with commas \u{2014} and no period", "Summary: 8080,8443", "Summary: ???", "Summary: Upgrade", "Summary: TBD"] {
+            let mut text = GOOD.replacen("Tag:", &format!("{summary}\nTag:"), 1);
+            let before = text.clone();
+            assert_eq!(texts(&text), Vec::<String>::new(), "{summary}");
+            fix_all(&mut text, &ctx());
+            assert_eq!(text, before);
+            assert_eq!(find(&text).unwrap().values("Summary"), vec![summary.trim_start_matches("Summary: ")]);
+        }
+    }
+
+    #[test]
+    fn what_kb4it_cannot_read_is_a_problem_with_a_fix() {
+        for (written, value) in [
+            ("Topic: a: b", "a: b"), ("Topic:a", "a"), ("Topic: - a", "- a"), ("Topic: ? a", "? a"), ("Topic: %a", "%a"),
+            ("Topic: *a", "*a"), ("Topic: ]a", "]a"), ("Topic: a:", "a:"), ("Topic: a\tb", "a b"),
+            ("Topic: [a", "[a"), ("Topic: a\n\tb", "a b"),
+        ] {
+            let mut text = GOOD.replace("Topic: Upgrade", written);
+            assert!(texts(&text).contains(&"KB4IT can't read Topic as written. It would leave the note out of the site".to_string()), "{written}");
+            fix_all(&mut text, &ctx());
+            assert_eq!(find(&text).unwrap().values("Topic"), vec![value], "{text}");
+            assert_eq!(texts(&text), Vec::<String>::new(), "{text}");
+        }
+        let mut text = GOOD.replacen("WorkType: Knowledge\n---", "WorkType: Knowledge\n...", 1);
+        assert_eq!(texts(&text), vec!["End the metadata with ---, not ..."]);
+        fix_all(&mut text, &ctx());
+        assert_eq!(text, GOOD);
+        let text = GOOD.replace("Topic: Upgrade", "Topic: Upgrade\nloose words");
+        assert_eq!(texts(&text), vec!["KB4IT can't read this line: loose words. It would leave the note out of the site"]);
+        assert_eq!(texts(&GOOD.replace("Tag: patching", "Tag: \"!!\"")), vec!["!! in Tag has no letters or digits. KB4IT would leave the note out of the site"]);
+    }
+
+    #[test]
+    fn written_values_are_read_back() {
+        for v in ["- a", "? a", "]a", ",a", "=", "-", "null", "~", "a: b", "a #b", "#a", "\"a\"", "'a'", "[a]", "> a", "a\\b", "%", "it's", "/var/log", "-a", "<<"] {
+            let mut text = "---\nTopic:\n---\n".to_string();
+            set(&mut text, "Topic", v);
+            let m = find(&text).unwrap();
+            assert_eq!(m.get("Topic").unwrap().value, v, "{text}");
+            assert!(!m.fields[0].unreadable(), "{text}");
+        }
+    }
+
+    #[test]
+    fn dates_may_be_the_same_and_are_checked() {
+        let text = GOOD.replace("DocType: How-to guide", "DocType: How-to guide\nDowntime: No").replace("Status: Draft", "ReviewDate: 2026-12-13\nStatus: Draft");
+        let text = text.replace("Product: RHEL\nScope: Unix Administration\nReviewDate: 2026-12-13", "Product: RHEL\nReviewDate: 2026-12-13\nScope: Unix Administration");
+        assert_eq!(texts(&text), Vec::<String>::new());
+        assert_eq!(texts(&text.replace("ReviewDate: 2026-12-13", "ReviewDate: soon")), vec!["ReviewDate soon is not YYYY-MM-DD, YYYY-MM-DD HH:MM or YYYY-MM-DD HH:MM:SS"]);
+    }
+
+    #[test]
+    fn the_old_due_becomes_due_date() {
+        let mut text = GOOD.replace("DocType: How-to guide", "DocType: How-to guide\nDue: 2026-12-24\nDueDate:");
+        assert_eq!(texts(&text), vec!["Write DueDate, not Due"]);
+        fix_all(&mut text, &ctx());
+        assert!(text.contains("\nDueDate: 2026-12-24\nPriority"), "{text}");
+        let both = GOOD.replace("DocType: How-to guide", "DocType: How-to guide\nDue: 2026-12-24\nDueDate: 2026-12-25");
+        assert!(check(&both, &ctx()).iter().all(|i| i.fix.is_none()), "two dates: the user decides");
+    }
+
+    #[test]
+    fn both_orders_of_capitals_are_fine() {
+        let kb4it = GOOD.replace("Scope: Unix", "SID: PRD\nScope: Unix");
+        let older = GOOD.replace("Scope: Unix Administration\n", "Scope: Unix Administration\nSID: PRD\n");
+        assert_eq!((texts(&kb4it), texts(&older)), (Vec::new(), Vec::new()));
     }
 
     #[test]

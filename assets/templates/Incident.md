@@ -8,10 +8,9 @@ Environment:
 Priority: Normal
 Product:
 ResolvedDate:
-Scope:
 SID:
+Scope:
 Status: New
-Summary:
 Tag:
 Team:
 Topic:

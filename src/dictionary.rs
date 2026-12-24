@@ -104,6 +104,7 @@ impl Dictionary {
         let mut used: Vec<(&String, &Property)> = self.properties.iter().collect();
         used.sort_by(|a, b| b.1.notes.cmp(&a.1.notes).then(a.0.cmp(b.0)));
         let known = metadata::MANDATORY.iter().chain(metadata::KNOWN_KEYS).map(|k| k.to_string());
+        used.retain(|(k, _)| !metadata::TEXT_KEYS.contains(&k.as_str()));
         pick(used.into_iter().map(|(k, _)| k.clone()).chain(known), typed, taken)
     }
 
@@ -179,7 +180,8 @@ mod tests {
         assert_eq!(d.suggest("Product", "", &["rhel".into()])[0], "SAP S/4HANA");
         assert_eq!(d.suggest("Status", "re", &[]), vec!["Released", "Deprecated", "Rejected"]);
         let keys = d.suggest_keys("", &["Tag".into()]);
-        assert_eq!(&keys[..2], ["Product", "Summary"]);
+        assert_eq!(keys[0], "Product");
+        assert!(!keys.contains(&"Summary".to_string()), "KB4IT no longer uses it");
         assert!(keys.contains(&"Author".to_string()) && !keys.contains(&"Tag".to_string()));
     }
 

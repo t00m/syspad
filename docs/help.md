@@ -147,7 +147,7 @@ A note links to another one with its file name: `[Kernel update](20261201_193400
 
 ## Note's metadata
 
-A note can start with metadata: lines such as `Author: Tomás Vírseda` between two `---` lines, at the very top. syspad follows the rules of KB4IT for them, so the notes can be published as a KB4IT site.
+A note can start with metadata: lines such as `Author: Tomás Vírseda` between two `---` lines, at the very top. syspad follows the rules of KB4IT for them, so the notes can be published as a KB4IT site. KB4IT leaves out a note without metadata or without a `# Title`.
 
 **Metadata** in the top bar, or Ctrl+M, opens the **Note's metadata editor** at the right of the note. While **Metadata** is on, the editor shows for every note that has metadata, even with empty values, and stays out of the way for the others. Click **Metadata** again to close it, which turns it off.
 
@@ -159,13 +159,17 @@ A note can start with metadata: lines such as `Author: Tomás Vírseda` between 
 - The fields work with the keyboard too. Tab moves to the next field and Shift+Tab to the previous one, with **Add property** after the last field. In a list of suggestions or of values, Down and Up highlight an entry and Enter takes it. Without a highlighted entry, Enter keeps what you typed. In a list field, Down, Up, Enter or Space opens the list, Enter or Space takes the highlighted value, and Escape closes the list without a change. Escape closes a list of suggestions too. After a value is taken, or a list is closed with Escape, the cursor stays in the field.
 - A change in the editor changes the text of the note. Ctrl+S saves it, and Ctrl+Z in the text takes it back.
 
-**Checks** lists the rules the metadata breaks. The button next to a rule fixes it, and **Fix all** applies every fix. syspad has no AI: it fixes what a program can decide, such as the order of the properties, a misspelled name, a tag that repeats another property or an old `Category: Change`. A missing Product, Scope or Topic is up to you. A **Tip** is advice, not a rule.
+**Checks** lists the rules the metadata breaks. The button next to a rule fixes it, and **Fix all** applies every fix. syspad has no AI: it fixes what a program can decide, such as the order of the properties, a misspelled name, a tag that repeats another property or an old `Category: Change`. It also finds values that KB4IT can't read, such as `Topic: a: b` without quotes: KB4IT would leave the whole note out of the site. A missing Product, Scope or Topic is up to you. A **Tip** is advice, not a rule.
+
+A note has no `Summary` property any more, as in KB4IT: a property holds a word or two, and the first paragraph says what the note is for. Start each note with a sentence that tells its purpose. An older note keeps its Summary and has no warning about it. You can move its text to the first paragraph and remove the property.
+
+The templates of a notes folder are yours, so syspad doesn't change them. If they still have a `Summary:` line, remove it by hand.
 
 syspad keeps the values your notes use in `.syspad-metadata.json` in the notes folder, and updates it each time it reads or saves notes. It is made from the notes, so git sync leaves it out.
 
-In the preview, the metadata is not part of the note. With **Metadata** on, it shows at the right to read and copy. To change it, click **Edit** at the top of the pane: the pane becomes the metadata editor and the note stays in the preview. **Done** shows the values to read again. Nothing is saved until Ctrl+S. A note without metadata gets it the same way. Each value is a link: a click adds it as a filter of the Notes view and shows that view. Click more values to add up filters, such as Product is RHEL and Status is Draft. A value in use as a filter is bold. Summary and Date are plain text. When Find matches a metadata value, it shows there with its row marked.
+In the preview, the metadata is not part of the note. With **Metadata** on, it shows at the right to read and copy. To change it, click **Edit** at the top of the pane: the pane becomes the metadata editor and the note stays in the preview. **Done** shows the values to read again. Nothing is saved until Ctrl+S. A note without metadata gets it the same way. Each value is a link: a click adds it as a filter of the Notes view and shows that view. Click more values to add up filters, such as Product is RHEL and Status is Draft. A value in use as a filter is bold. Dates are plain text, and so is the Summary of an older note. When Find matches a metadata value, it shows there with its row marked.
 
-A record can have a **Due** date, such as `Due: 2026-12-24`. The Tasks view and the status bar then remind you of it.
+A record can have a due date, such as `DueDate: 2026-12-24`. The Tasks view and the status bar then remind you of it. Notes of older versions have `Due`: it still works, and **Checks** renames it to `DueDate`, the name KB4IT knows.
 
 ### Start a change from a procedure
 
@@ -260,7 +264,7 @@ The list follows the notes folder: a note another program adds, renames or remov
 
 **Tasks** (Ctrl+6) gathers the open work of all notes as a tree, with a box on top to filter it. Click a node to expand or collapse it; while the filter has text, every node is open.
 
-- **Due**: open records with a Due date, the soonest first. An overdue date is red, today is orange.
+- **Due**: open records with a DueDate, the soonest first. An overdue date is red, today is orange.
 - **Open records**: notes whose metadata makes them a Change, Incident, Task or Meeting with a Status of New, Open, Draft or Planned, in one node per kind. The highest Priority comes first, then the newest. Each row shows the kind, the status, the priority, the project and the date.
 - **Open boxes**: every `- [ ]` box not ticked yet, in one node per note, newest note first. Boxes in code blocks don't count.
 
