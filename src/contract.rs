@@ -28,6 +28,7 @@ fn properties_are_the_same() {
     assert_eq!(metadata::MANDATORY, strings(&c["properties"]["mandatory"]));
     let unknown = strings(&c["properties"]["other"]).into_iter().filter(|k| !metadata::KNOWN_KEYS.contains(k));
     none(unknown.map(String::from).collect());
+    assert_eq!(metadata::TEXT_KEYS, strings(&c["properties"]["text"]));
 }
 
 #[test]

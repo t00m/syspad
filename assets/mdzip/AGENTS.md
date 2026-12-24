@@ -38,12 +38,12 @@ Before reading or writing this archive, check whether archive-aware tooling is a
 
 A note may start with YAML front matter between two `---` lines, in the KB4IT format (KB4IT is a static site generator that publishes such notes). Property names are capitalized and singular. Common ones:
 
-- `Author`, `Date` (`YYYY-MM-DD`, optionally with `HH:MM` or `HH:MM:SS`), `Summary`.
+- `Author`, `Date` (`YYYY-MM-DD`, optionally with `HH:MM` or `HH:MM:SS`).
 - `Category`: the form of the note, such as Procedure, Note, Post, Report, Record or Minutes.
 - `WorkType`: Knowledge, or Change, Incident, Task or Meeting for records.
 - `DocType`, `Status`, `Priority`, `Product`, `Scope`, `Topic`, `Tag`.
 
-Several values go on one line, separated by commas. The first `# ` heading after the front matter is the note's title.
+Several values go on one line, separated by commas. The first `# ` heading after the front matter is the note's title. The first paragraph says what the note is for. Some older notes say it in a `Summary` property.
 
 ### Links, images and attachments
 

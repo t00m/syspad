@@ -161,9 +161,13 @@ A note can start with metadata: lines such as `Author: Tomás Vírseda` between 
 
 **Checks** lists the rules the metadata breaks. The button next to a rule fixes it, and **Fix all** applies every fix. syspad has no AI: it fixes what a program can decide, such as the order of the properties, a misspelled name, a tag that repeats another property or an old `Category: Change`. It also finds values that KB4IT can't read, such as `Topic: a: b` without quotes: KB4IT would leave the whole note out of the site. A missing Product, Scope or Topic is up to you. A **Tip** is advice, not a rule.
 
+A note has no `Summary` property any more, as in KB4IT: a property holds a word or two, and the first paragraph says what the note is for. Start each note with a sentence that tells its purpose. An older note keeps its Summary and has no warning about it. You can move its text to the first paragraph and remove the property.
+
+The templates of a notes folder are yours, so syspad doesn't change them. If they still have a `Summary:` line, remove it by hand.
+
 syspad keeps the values your notes use in `.syspad-metadata.json` in the notes folder, and updates it each time it reads or saves notes. It is made from the notes, so git sync leaves it out.
 
-In the preview, the metadata is not part of the note. With **Metadata** on, it shows at the right to read and copy. To change it, click **Edit** at the top of the pane: the pane becomes the metadata editor and the note stays in the preview. **Done** shows the values to read again. Nothing is saved until Ctrl+S. A note without metadata gets it the same way. Each value is a link: a click adds it as a filter of the Notes view and shows that view. Click more values to add up filters, such as Product is RHEL and Status is Draft. A value in use as a filter is bold. The Summary and the dates are plain text. When Find matches a metadata value, it shows there with its row marked.
+In the preview, the metadata is not part of the note. With **Metadata** on, it shows at the right to read and copy. To change it, click **Edit** at the top of the pane: the pane becomes the metadata editor and the note stays in the preview. **Done** shows the values to read again. Nothing is saved until Ctrl+S. A note without metadata gets it the same way. Each value is a link: a click adds it as a filter of the Notes view and shows that view. Click more values to add up filters, such as Product is RHEL and Status is Draft. A value in use as a filter is bold. Dates are plain text, and so is the Summary of an older note. When Find matches a metadata value, it shows there with its row marked.
 
 A record can have a due date, such as `DueDate: 2026-12-24`. The Tasks view and the status bar then remind you of it. Notes of older versions have `Due`: it still works, and **Checks** renames it to `DueDate`, the name KB4IT knows.
 

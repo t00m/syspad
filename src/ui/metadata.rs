@@ -379,7 +379,6 @@ fn fields(app: &mut SyspadApp, ui: &mut egui::Ui, block: &meta::Metadata) {
         for key in &keys {
             let field = block.get(key);
             let value = field.map(|f| f.values().join(", ")).unwrap_or_default();
-            let value = if key == "Summary" { field.map(|f| f.text()).unwrap_or_default() } else { value };
             let mandatory = meta::MANDATORY.contains(&key.as_str());
             let label = egui::RichText::new(key.as_str());
             let label = if mandatory && value.is_empty() { label.color(ui.visuals().warn_fg_color) } else { label };
@@ -480,7 +479,7 @@ fn choice(app: &mut SyspadApp, ui: &mut egui::Ui, key: &str, value: &str, list: 
 
 fn hint(key: &str) -> String {
     match key {
-        "Summary" => crate::tr!("meta-hint-summary"),
+        key if meta::TEXT_KEYS.contains(&key) => String::new(),
         key if meta::is_date(key) => "YYYY-MM-DD HH:MM".to_string(),
         "Tag" => crate::tr!("meta-hint-tag"),
         _ => crate::tr!("meta-hint-list"),
@@ -495,7 +494,7 @@ fn text_field(app: &mut SyspadApp, ui: &mut egui::Ui, key: &str, value: &str, wi
         _ => value.to_string(),
     };
     // The suggestions shown last frame, for the arrow keys, which must be taken before the text box moves its cursor.
-    let suggests = key != "Summary" && !meta::is_date(key);
+    let suggests = !meta::TEXT_KEYS.contains(&key) && !meta::is_date(key);
     let mut listed = false;
     if ui.memory(|m| m.has_focus(id)) && !tab_keys(app, ui, key) && suggests {
         let shown = suggestions(app, key, &text).0;

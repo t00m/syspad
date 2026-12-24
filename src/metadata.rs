@@ -10,7 +10,7 @@ use chrono::{NaiveDate, NaiveDateTime};
 
 /// Properties every KB4IT document needs.
 pub const MANDATORY: &[&str] =
-    &["Author", "Category", "Date", "DocType", "Product", "Scope", "Status", "Summary", "Tag", "Topic", "WorkType"];
+    &["Author", "Category", "Date", "DocType", "Product", "Scope", "Status", "Tag", "Topic", "WorkType"];
 pub const CATEGORIES: &[&str] = &["Procedure", "Note", "Post", "Report", "Record", "Minutes"];
 pub const WORK_TYPES: &[&str] = &["Knowledge", "Change", "Incident", "Task", "Meeting"];
 pub const DOC_TYPES: &[&str] = &["Tutorial", "How-to guide", "Reference", "Explanation"];
@@ -31,6 +31,8 @@ pub const DATE_KEYS: &[&str] = &[
     "Date", "Start", "ScheduledStart", "DowntimeStart", "DetectedDate", "End", "ScheduledEnd", "DowntimeEnd", "ResolvedDate",
     "DueDate", "ExpiryDate", "ReviewDate", "Modified",
 ];
+/// Free text, not values: read whole, commas included, and never a filter. KB4IT no longer uses it in new notes.
+pub const TEXT_KEYS: &[&str] = &["Summary"];
 /// Properties that take one value, besides the dates.
 const SINGLE: &[&str] = &["Category", "DocType", "Downtime", "Priority", "Status", "Summary", "WorkType"];
 const KNOWLEDGE_FORMS: &[&str] = &["Procedure", "Note", "Post", "Report"];
@@ -193,6 +195,10 @@ impl Field {
     pub fn values(&self) -> Vec<String> {
         let list = self.items().map(|items| items.iter().map(|v| unquote(v)).collect());
         match list.or_else(|| flow(self.written())) {
+            Some(items) if TEXT_KEYS.contains(&self.key.as_str()) => {
+                let text = items.into_iter().filter(|v| !v.is_empty()).collect::<Vec<_>>().join(", ");
+                split_values(&self.key, &text)
+            }
             Some(items) => distinct(items),
             None => split_values(&self.key, &self.text()),
         }
@@ -263,9 +269,9 @@ impl Field {
     }
 }
 
-/// Comma-separated values. A Summary is one sentence, commas included.
+/// Comma-separated values. Free text is one value, commas included.
 pub fn split_values(key: &str, value: &str) -> Vec<String> {
-    if key == "Summary" {
+    if TEXT_KEYS.contains(&key) {
         return if value.trim().is_empty() { Vec::new() } else { vec![value.trim().to_string()] };
     }
     distinct(value.split(',').map(|v| v.trim().to_string()).collect())
@@ -575,7 +581,6 @@ pub fn add(text: &mut String, kind: Kind, author: &str, now: NaiveDateTime) {
         Field::new("Product", ""),
         Field::new("Scope", ""),
         Field::new("Status", kind.status()),
-        Field::new("Summary", ""),
         Field::new("Tag", ""),
         Field::new("Topic", ""),
         Field::new("WorkType", kind.work_type()),
@@ -749,7 +754,7 @@ pub fn fix_all(text: &mut String, ctx: &Context) -> usize {
 
 /// The proper spelling of a property name written with another case or as a plural.
 fn canonical(key: &str) -> Option<&'static str> {
-    let names = || MANDATORY.iter().chain(KNOWN_KEYS);
+    let names = || MANDATORY.iter().chain(KNOWN_KEYS).chain(TEXT_KEYS);
     let singular = key.strip_suffix("es").into_iter().chain(key.strip_suffix('s'));
     names().find(|n| n.eq_ignore_ascii_case(key)).or_else(|| {
         let singular: Vec<&str> = singular.collect();
@@ -808,7 +813,7 @@ pub fn check(text: &str, ctx: &Context) -> Vec<Issue> {
         if f.unreadable() {
             let label = crate::tr!("fix-rewrite", key = f.key.clone());
             issue(&f.key, crate::tr!("check-unreadable", key = f.key.clone()), false, fix(label, vec![Edit::Rewrite(f.key.clone())]));
-        } else if let Some(v) = f.values().into_iter().find(|v| !PLACEHOLDERS.contains(&v.as_str()) && !v.contains(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-'))) {
+        } else if let Some(v) = f.values().into_iter().find(|v| !TEXT_KEYS.contains(&f.key.as_str()) && !PLACEHOLDERS.contains(&v.as_str()) && !v.contains(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-'))) {
             issue(&f.key, crate::tr!("check-only-signs", key = f.key.clone(), value = v), false, None);
         }
     }
@@ -945,25 +950,7 @@ pub fn check(text: &str, ctx: &Context) -> Vec<Issue> {
         issue("Due", crate::tr!("check-write-name", name = "DueDate", key = "Due"), false, f);
     }
 
-    // Summary: one line, one sentence, a period at the end.
-    if let Some(f) = m.get("Summary").filter(|f| !f.text().is_empty()) {
-        let v = &f.text();
-        if !f.under().is_empty() {
-            issue("Summary", crate::tr!("check-summary-line"), false, fix(crate::tr!("fix-join"), vec![Edit::Rewrite("Summary".into())]));
-        } else if !v.ends_with('.') {
-            issue("Summary", crate::tr!("check-summary-period"), false, fix(crate::tr!("fix-period"), vec![set_edit("Summary", format!("{}.", v.trim_end_matches(['!', '?', ';', ','])))]));
-        }
-        let words = v.split_whitespace().count();
-        if !(10..=25).contains(&words) {
-            issue("Summary", crate::tr!("check-summary-words", n = words), true, None);
-        }
-        let title = first_heading(text, &m).unwrap_or_default();
-        if !title.is_empty() && title.eq_ignore_ascii_case(v.trim_end_matches('.')) {
-            issue("Summary", crate::tr!("check-summary-title"), false, None);
-        }
-    }
-
-    for f in &m.fields {
+    for f in m.fields.iter().filter(|f| !TEXT_KEYS.contains(&f.key.as_str())) {
         if f.value.contains('\u{2014}') {
             let v = f.value.replace(" \u{2014} ", ", ").replace('\u{2014}', ", ");
             issue(&f.key, crate::tr!("check-dash", key = f.key.clone()), false, fix(crate::tr!("fix-comma"), vec![set_edit(&f.key, v)]));
@@ -985,7 +972,7 @@ pub fn check(text: &str, ctx: &Context) -> Vec<Issue> {
     let latest: BTreeMap<&str, &Field> = m.fields.iter().map(|f| (f.key.as_str(), f)).collect();
     for (key, f) in &latest {
         // Two dates may well be the same, and so may two yes or no answers.
-        if matches!(*key, "Tag" | "Summary") || is_date(key) {
+        if *key == "Tag" || TEXT_KEYS.contains(key) || is_date(key) {
             continue;
         }
         for v in f.values().into_iter().filter(|v| !matches!(v.as_str(), "Yes" | "No")) {
@@ -1075,7 +1062,7 @@ mod tests {
     }
 
     const GOOD: &str = "---\nAuthor: Tomás Vírseda\nCategory: Procedure\nDate: 2026-12-13\nDocType: How-to guide\nPriority: Normal\n\
-Product: RHEL\nScope: Unix Administration\nStatus: Draft\nSummary: \"Kernel update: how to patch a RHEL 9 host and check that it boots again.\"\n\
+Product: RHEL\nScope: Unix Administration\nStatus: Draft\n\
 Tag: patching\nTopic: Upgrade\nWorkType: Knowledge\n---\n\n# Update the kernel\n\nText.\n";
 
     fn texts(text: &str) -> Vec<String> {
@@ -1096,9 +1083,9 @@ Tag: patching\nTopic: Upgrade\nWorkType: Knowledge\n---\n\n# Update the kernel\n
     #[test]
     fn reads_values_and_quotes() {
         let m = find(GOOD).unwrap();
-        assert_eq!(m.get("Summary").unwrap().value, "Kernel update: how to patch a RHEL 9 host and check that it boots again.");
         assert_eq!(m.values("Tag"), vec!["patching"]);
-        let m = find("---\nTag: a, b ,, c\nList:\n  - x\n  - 'y'\nNote: it's # comment\nQ: \"a \\\"b\\\"\"\n---\n").unwrap();
+        let m = find("---\nTag: a, b ,, c\nList:\n  - x\n  - 'y'\nNote: it's # comment\nQ: \"a \\\"b\\\"\"\nSummary: \"Backups: a, b\"\n---\n").unwrap();
+        assert_eq!(m.values("Summary"), vec!["Backups: a, b"]);
         assert_eq!(m.values("Tag"), vec!["a", "b", "c"]);
         assert_eq!(m.values("List"), vec!["x", "y"]);
         assert_eq!(m.get("Note").unwrap().value, "it's");
@@ -1148,11 +1135,11 @@ Tag: patching\nTopic: Upgrade\nWorkType: Knowledge\n---\n\n# Update the kernel\n
         assert_eq!(
             text,
             "---\nAuthor: Tomás\nCategory: Record\nDate: 2026-12-13 09:30\nDocType: Reference\nPriority: Normal\nProduct:\nScope:\n\
-Status: New\nSummary:\nTag:\nTopic:\nWorkType: Change\n---\n\n# Patch day\n\nSteps.\n"
+Status: New\nTag:\nTopic:\nWorkType: Change\n---\n\n# Patch day\n\nSteps.\n"
         );
         assert_eq!(crate::store::title_in(&text), "# Patch day");
         let left = texts(&text);
-        assert_eq!(left, vec!["Product is empty", "Scope is empty", "Summary is empty", "Tag is empty", "Topic is empty"]);
+        assert_eq!(left, vec!["Product is empty", "Scope is empty", "Tag is empty", "Topic is empty"]);
     }
 
     #[test]
@@ -1167,7 +1154,7 @@ Status: New\nSummary:\nTag:\nTopic:\nWorkType: Change\n---\n\n# Patch day\n\nSte
 
     #[test]
     fn fix_all_puts_the_mechanical_rules_right() {
-        let mut text = "---\nversion: 3\ntags: Linux, Backup\ncategory: change\nTitle: Disk full\nsummary: Disk full on web01 \u{2014} logs grew\n\
+        let mut text = "---\nversion: 3\ntags: Linux, Backup\ncategory: change\nTitle: Disk full\nsummary: Disk full: web01 \u{2014} logs grew\n\
 OS: Linux, RHEL\nProduct: HANA\nFilesystem: /var/log/\nStatus: done\nAuthor: T\nScope: Infrastructure\nTopic: Backup\nDate: 2026-12-01\n---\nThe disk filled up.\n"
             .to_string();
         let n = fix_all(&mut text, &ctx());
@@ -1175,11 +1162,23 @@ OS: Linux, RHEL\nProduct: HANA\nFilesystem: /var/log/\nStatus: done\nAuthor: T\n
         assert_eq!(
             text,
             "---\nAuthor: T\nCategory: Record\nDatabase: HANA\nDate: 2026-12-01\nDocType: Reference\nFilesystem: /var/log\nOS: Linux\n\
-Priority: Normal\nProduct: RHEL\nScope: Infrastructure\nStatus: Completed\nSummary: Disk full on web01, logs grew.\nTag:\nTopic: Backup\n\
+Priority: Normal\nProduct: RHEL\nScope: Infrastructure\nStatus: Completed\nSummary: \"Disk full: web01 \u{2014} logs grew\"\nTag:\nTopic: Backup\n\
 WorkType: Change\n---\n\n# Disk full\n\nThe disk filled up.\n"
         );
         // Both tags were values of other properties. What a program can't decide is left to the user.
-        assert_eq!(texts(&text), vec!["Tag is empty", "The Summary has 6 words. Aim for 10 to 25"]);
+        assert_eq!(texts(&text), vec!["Tag is empty"]);
+    }
+
+    #[test]
+    fn an_old_summary_is_kept_as_it_is() {
+        for summary in ["Summary: Short, with commas \u{2014} and no period", "Summary: 8080,8443", "Summary: ???", "Summary: Upgrade", "Summary: TBD"] {
+            let mut text = GOOD.replacen("Tag:", &format!("{summary}\nTag:"), 1);
+            let before = text.clone();
+            assert_eq!(texts(&text), Vec::<String>::new(), "{summary}");
+            fix_all(&mut text, &ctx());
+            assert_eq!(text, before);
+            assert_eq!(find(&text).unwrap().values("Summary"), vec![summary.trim_start_matches("Summary: ")]);
+        }
     }
 
     #[test]

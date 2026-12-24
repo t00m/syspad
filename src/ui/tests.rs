@@ -5077,7 +5077,7 @@ fn help_names_what_the_window_shows() {
 // Note's metadata editor.
 
 const META_NOTE: &str = "---\nAuthor: Tomás Vírseda\nCategory: Procedure\nDate: 2026-12-01\nDocType: How-to guide\nPriority: Normal\n\
-Product: RHEL\nScope: Unix Administration\nStatus: Released\nSummary: Update the kernel of a RHEL 9 host and check that it boots on the new one.\n\
+Product: RHEL\nScope: Unix Administration\nStatus: Released\n\
 Tag: patching\nTopic: Upgrade\nWorkType: Knowledge\n---\n\n# Update the kernel\n";
 
 /// A notes folder with one note with metadata, the editor open, and a second note open in it.
@@ -5303,7 +5303,7 @@ fn a_chosen_value_keeps_the_cursor_in_its_field() {
     assert_ne!(meta_value(&h, "Status"), "Draft", "Space did not set the value");
     assert!(focused(&h, Role::ComboBox, "Status"), "the focus left Status");
     press(&mut h, Modifiers::NONE, Key::Tab);
-    assert!(focused(&h, Role::TextInput, "Summary"), "Tab did not go on from Status");
+    assert!(focused(&h, Role::TextInput, "Tag"), "Tab did not go on from Status");
 }
 
 #[test]
@@ -5468,16 +5468,16 @@ fn metadata_is_edited_in_the_preview_with_the_edit_button() {
     h.get_by_role_and_label(Role::Button, &format!("{} Edit", egui_phosphor::regular::PENCIL_SIMPLE)).click();
     h.run();
     // The pane edits, and the note stays in the preview.
-    field(&h, "Summary").click();
+    field(&h, "Topic").click();
     h.run();
-    type_text(&mut h, "Clean the logs of web01.");
+    type_text(&mut h, "Housekeeping");
     assert!(h.state().preview);
-    assert!(h.state().session.text.contains("\nSummary: Clean the logs of web01.\n"), "{}", h.state().session.text);
+    assert!(h.state().session.text.contains("\nTopic: Housekeeping\n"), "{}", h.state().session.text);
     assert!(h.state().session.is_dirty());
     h.get_by_role_and_label(Role::Button, &format!("{} Done", egui_phosphor::regular::CHECK)).click();
     h.run();
     assert!(h.query_by_role_and_label(Role::TextInput, "Author").is_none());
-    h.get_by_label("Clean the logs of web01.");
+    h.get_by_label("Housekeeping");
     // The editor of the edit mode has no such button, and the preview starts to read again.
     press(&mut h, Modifiers::COMMAND, Key::P);
     assert!(h.query_by_role_and_label(Role::Button, &format!("{} Edit", egui_phosphor::regular::PENCIL_SIMPLE)).is_none());
@@ -5575,10 +5575,10 @@ fn fix_all_and_single_fixes_change_the_note() {
 fn a_changed_field_writes_the_note() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = metadata_harness(tmp.path(), "---\nCategory: Note\nWorkType: Knowledge\n---\n\n# Disk full\n");
-    field(&h, "Summary").click();
+    field(&h, "Topic").click();
     h.run();
-    type_text(&mut h, "Backups: why the disk filled up.");
-    assert!(h.state().session.text.contains("\nSummary: \"Backups: why the disk filled up.\"\n"), "{}", h.state().session.text);
+    type_text(&mut h, "Backup: disks");
+    assert!(h.state().session.text.contains("\nTopic: \"Backup: disks\"\n"), "{}", h.state().session.text);
     field(&h, "Add property:").click();
     h.run();
     type_text(&mut h, "SID");

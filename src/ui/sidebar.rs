@@ -710,7 +710,7 @@ fn filter_chips(ui: &mut egui::Ui, s: &mut SidebarState) {
 
 /// Properties the metadata filter leaves out: free text and dates.
 pub(super) fn unfiltered(key: &str) -> bool {
-    key == "Summary" || crate::metadata::is_date(key)
+    crate::metadata::TEXT_KEYS.contains(&key) || crate::metadata::is_date(key)
 }
 
 /// Bookmarked notes, newest first.

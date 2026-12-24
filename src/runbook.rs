@@ -88,7 +88,6 @@ pub fn change_from(text: &str, file_name: &str, now: NaiveDateTime) -> String {
         ("DocType".to_string(), "Reference".to_string()),
         ("Priority".to_string(), one("Priority").unwrap_or_else(|| "Normal".into())),
         ("Status".to_string(), "Open".to_string()),
-        ("Summary".to_string(), format!("Run the procedure {title}.")),
         ("WorkType".to_string(), "Change".to_string()),
     ];
     fields.extend(KEPT.iter().filter_map(|k| one(k).filter(|v| !v.is_empty()).map(|v| (k.to_string(), v))));
@@ -146,7 +145,7 @@ mod tests {
     fn a_change_is_made_from_a_procedure() {
         let change = change_from(PROC, "20261201_090000-infra.md", now());
         assert!(is_record(&change) && !is_procedure(&change) && is_procedure(PROC));
-        assert!(change.starts_with("---\nAuthor: Tomás\nCategory: Record\nDate: 2026-12-20 14:30\nDocType: Reference\nPriority: High\nProduct: RHEL\nScope: Unix Administration\nStatus: Open\nSummary: Run the procedure Update the kernel.\nTag: kernel\nTopic: Upgrade\nWorkType: Change\n---\n\n# Change: Update the kernel\n"), "{change}");
+        assert!(change.starts_with("---\nAuthor: Tomás\nCategory: Record\nDate: 2026-12-20 14:30\nDocType: Reference\nPriority: High\nProduct: RHEL\nScope: Unix Administration\nStatus: Open\nTag: kernel\nTopic: Upgrade\nWorkType: Change\n---\n\n# Change: Update the kernel\n"), "{change}");
         assert!(change.contains("Run of [Update the kernel](20261201_090000-infra.md), started 2026-12-20 14:30."));
         assert!(change.contains("## Steps\n\n- [ ] Update the package:"));
         assert!(change.ends_with("## References\n\n- [Update the kernel](20261201_090000-infra.md)\n"));
