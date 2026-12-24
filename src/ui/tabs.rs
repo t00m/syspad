@@ -92,6 +92,7 @@ impl SyspadApp {
         self.right_press_selection.clear();
         self.find.new_text();
         self.goto = None;
+        self.meta_panel.leave();
         self.focus_editor = true;
         self.show_active_tab = true;
     }

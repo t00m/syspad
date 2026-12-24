@@ -36,6 +36,17 @@ pub(super) struct Panel {
     forced: Option<NoteKey>,
 }
 
+impl Panel {
+    /// Another note shows: its values are read first, and nothing typed in the old one carries over.
+    pub(super) fn leave(&mut self) {
+        self.editing = false;
+        self.draft = None;
+        self.lit = None;
+        self.hidden = None;
+        self.focus = None;
+    }
+}
+
 /// Which note is open: its file, or none for a new one, and its timestamp.
 type NoteKey = (Option<std::path::PathBuf>, chrono::NaiveDateTime);
 

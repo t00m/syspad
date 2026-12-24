@@ -5486,6 +5486,30 @@ fn metadata_is_edited_in_the_preview_with_the_edit_button() {
 }
 
 #[test]
+fn metadata_editing_ends_on_tab_switch() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261130_090000-web.md"), PANE_NOTE.replace("Disk full", "Web restart")).unwrap();
+    let mut h = preview_harness(tmp.path(), PANE_NOTE, true);
+    let web = h.state().notes.iter().find(|n| n.project == "web").unwrap().clone();
+    h.state_mut().open_note(web);
+    h.state_mut().preview = true;
+    h.run();
+    assert_eq!(h.state().tabs.len(), 2);
+    let edit = format!("{} Edit", egui_phosphor::regular::PENCIL_SIMPLE);
+    let done = format!("{} Done", egui_phosphor::regular::CHECK);
+    h.get_by_role_and_label(Role::Button, &edit).click();
+    h.run();
+    h.get_by_role_and_label(Role::Button, &done);
+    press(&mut h, Modifiers::COMMAND, Key::Tab);
+    assert!(h.state().preview);
+    assert!(h.query_by_role_and_label(Role::Button, &done).is_none(), "the other note still edits");
+    h.get_by_role_and_label(Role::Button, &edit);
+    press(&mut h, Modifiers::COMMAND, Key::Tab);
+    assert!(h.query_by_role_and_label(Role::Button, &done).is_none(), "the first note still edits");
+    h.get_by_role_and_label(Role::Button, &edit);
+}
+
+#[test]
 fn metadata_is_added_in_the_preview() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = preview_harness(tmp.path(), "# Disk full\n\nClean the logs.\n", true);
