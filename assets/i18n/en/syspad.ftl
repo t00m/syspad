@@ -384,6 +384,17 @@ retime-bad-form = Use the form YYYY-MM-DD HH:MM:SS
 retime-cant = Can't change the timestamp of { $name }: { $error }
 retime-renamed = Renamed { $old } to { $new }
 retime-no-bookmarks = Changed the timestamp, but couldn't update bookmarks: { $error }
+sidebar-set-project = Set project…
+set-project-title = Set the project of { $n } notes
+set-project-hint = Type a project, or pick one
+set-project-help = The notes keep their text and timestamp. Their files get the new project in their names.
+set-project-set = Set
+set-project-done =
+    { $n ->
+        [one] 1 note now has
+       *[other] { $n } notes now have
+    } the project { $project }
+set-project-cant = Can't give { $name } the new project: { $error }
 links-updated = updated links in { $notes }
 links-skipped = links in { $notes } with unsaved text not updated
 links-failed = can't update links in { $error }

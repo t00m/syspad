@@ -384,6 +384,17 @@ retime-bad-form = Utilisez la forme YYYY-MM-DD HH:MM:SS
 retime-cant = Impossible de changer l'horodatage de { $name } : { $error }
 retime-renamed = { $old } renommée en { $new }
 retime-no-bookmarks = Horodatage changé, mais impossible de mettre à jour les signets : { $error }
+sidebar-set-project = Définir le projet…
+set-project-title = Définir le projet de { $n } notes
+set-project-hint = Saisissez un projet ou choisissez-en un
+set-project-help = Les notes gardent leur texte et leur horodatage. Leurs fichiers prennent le nouveau projet dans leur nom.
+set-project-set = Définir
+set-project-done =
+    { $n ->
+        [one] 1 note a maintenant
+       *[other] { $n } notes ont maintenant
+    } le projet { $project }
+set-project-cant = Impossible de donner le nouveau projet à { $name } : { $error }
 links-updated = liens mis à jour dans { $notes }
 links-skipped = liens de { $notes } au texte non enregistré non mis à jour
 links-failed = impossible de mettre à jour les liens dans { $error }

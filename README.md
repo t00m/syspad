@@ -15,6 +15,7 @@ It's one portable program for Linux and Windows.
 - **Run commands from the editor**: Ctrl+R runs a command and inserts its output. Shell code blocks have a **Run** button in the preview.
 - **Hide secrets**: `--redact` and **Redact secrets** replace passwords, tokens and private keys with `[REDACTED]`.
 - **Browse and search**: a tree by year, month and day, or a plain list by date. Filter by words or a regular expression, project, period and metadata. Find and replace in a note, with regular expressions too. Quick open (Ctrl+O) and a command palette (Ctrl+Shift+P).
+- **Work on many notes at once**: select notes with Ctrl+click and Shift+click, then give them one project, bookmark, export, move or trash them together.
 - **Metadata filters**: in the preview, click a metadata value, such as Product RHEL, to filter the Notes view. Click more values to add up filters.
 - **KB4IT metadata**: a metadata editor that suggests values and checks the KB4IT rules, with fixes. It works in the editor and, with **Edit**, in the preview.
 - **Preview**: headings, tables, images, task boxes you can tick, KB4IT admonitions, and a Copy button on code blocks. An outline panel lists the headings.

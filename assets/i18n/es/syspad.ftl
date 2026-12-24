@@ -384,6 +384,17 @@ retime-bad-form = Usa el formato YYYY-MM-DD HH:MM:SS
 retime-cant = No se puede cambiar la marca de tiempo de { $name }: { $error }
 retime-renamed = { $old } renombrada a { $new }
 retime-no-bookmarks = Marca de tiempo cambiada, pero no se pudieron actualizar los marcadores: { $error }
+sidebar-set-project = Asignar proyecto…
+set-project-title = Asignar el proyecto de { $n } notas
+set-project-hint = Escribe un proyecto o elige uno
+set-project-help = Las notas conservan su texto y su fecha. Sus archivos llevan el nuevo proyecto en el nombre.
+set-project-set = Asignar
+set-project-done =
+    { $n ->
+        [one] 1 nota tiene ahora
+       *[other] { $n } notas tienen ahora
+    } el proyecto { $project }
+set-project-cant = No se puede dar el nuevo proyecto a { $name }: { $error }
 links-updated = enlaces actualizados en { $notes }
 links-skipped = enlaces de { $notes } con texto sin guardar no actualizados
 links-failed = no se pueden actualizar los enlaces en { $error }

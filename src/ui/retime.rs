@@ -92,6 +92,20 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
 impl SyspadApp {
     /// Updates tabs, lists, bookmarks and git after a note got another timestamp.
     fn retimed(&mut self, old: &Path, new: NoteMeta) {
+        let new_path = new.path.clone();
+        let (bookmarks, links) = self.renamed(old, new);
+        self.status = Some(crate::tr!("retime-renamed", old = file_name(old).to_string(), new = file_name(&new_path).to_string()));
+        if let Err(e) = bookmarks {
+            self.status = Some(crate::tr!("retime-no-bookmarks", error = e.to_string()));
+        }
+        if let Some(done) = links {
+            self.status = Some(format!("{}, {done}", self.status.clone().unwrap_or_default()));
+        }
+    }
+
+    /// Updates tabs, lists, bookmarks, git and links after a note's file got another name.
+    /// Returns the result of the bookmark update and what was done to links.
+    pub(super) fn renamed(&mut self, old: &Path, new: NoteMeta) -> (io::Result<()>, Option<String>) {
         self.renamed_in_tabs(old, &new);
         self.sidebar.days.reveal(new.timestamp.date());
         self.sidebar.selection.renamed(old, &new.path);
@@ -104,13 +118,8 @@ impl SyspadApp {
         self.notes.push(new.clone());
         sort_notes(&mut self.notes);
         self.lists_changed();
-        self.status = Some(crate::tr!("retime-renamed", old = file_name(old).to_string(), new = file_name(&new.path).to_string()));
-        if let Err(e) = self.bookmarks.rename(old, &new.path) {
-            self.status = Some(crate::tr!("retime-no-bookmarks", error = e.to_string()));
-        }
+        let bookmarks = self.bookmarks.rename(old, &new.path);
         self.commit_saved(Some(old), &new.path);
-        if let Some(done) = self.relink(old, &new.path) {
-            self.status = Some(format!("{}, {done}", self.status.clone().unwrap_or_default()));
-        }
+        (bookmarks, self.relink(old, &new.path))
     }
 }

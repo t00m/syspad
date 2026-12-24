@@ -46,9 +46,15 @@ impl SyspadApp {
     /// Points every tab that shows the note at `old` to its new file.
     pub(super) fn renamed_in_tabs(&mut self, old: &Path, new: &NoteMeta) {
         for i in 0..self.tabs.len() {
-            let s = if i == self.active { &mut self.session } else { &mut self.tabs[i].parked.session };
+            let active = i == self.active;
+            let (s, picker) = if active { (&mut self.session, &mut self.picker) } else { let p = &mut self.tabs[i].parked; (&mut p.session, &mut p.picker) };
             if holds(s, old) {
                 s.timestamp = new.timestamp;
+                // A new project by a rename is saved already.
+                if s.meta.as_ref().is_some_and(|m| m.project != new.project) {
+                    s.renamed_project(&new.project);
+                    *picker = picker_for(&new.project);
+                }
                 s.meta = Some(new.clone());
             }
         }

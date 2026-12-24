@@ -482,6 +482,9 @@ fn selection_bar(app: &mut SyspadApp, ui: &mut egui::Ui) {
             if ui.button(crate::tr!("note-trash")).clicked() {
                 app.pending_delete = notes.clone();
             }
+            if ui.button(crate::tr!("sidebar-set-project")).clicked() {
+                super::project_dialog::open(app, notes.clone());
+            }
             if let Some(i) = move_menu(ui, &super::transfer::targets(app)) {
                 app.request(Action::MoveTo(notes.clone(), i), &ui.ctx().clone());
             }

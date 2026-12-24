@@ -10068,3 +10068,102 @@ fn palette_closes_all_tabs() {
     assert_eq!(tabs(&h), (vec!["New note".into()], 0));
 }
 
+
+/// Selects Disk full and Rotate logs of `seed` and opens Set project.
+fn set_project_of_two(h: &mut Harness<'_, SyspadApp>) {
+    open_day(h, "2026-12-01");
+    click_row(h, "Disk full", Modifiers::COMMAND);
+    click_row(h, "Rotate logs", Modifiers::COMMAND);
+    assert_eq!(selected(h), [DISK, LOGS]);
+    h.get_by_role_and_label(Role::Button, "Set project…").click();
+    h.run();
+}
+
+#[test]
+fn selection_bar_opens_set_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    set_project_of_two(&mut h);
+    h.get_by_label("Set the project of 2 notes");
+    type_text(&mut h, "inf");
+    // The known projects show as suggestions.
+    h.get_by_role_and_label(Role::Button, "infra");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.query_by_label("Set the project of 2 notes").is_none());
+    assert_eq!(names(tmp.path()), [DISK, LOGS, KERNEL]);
+}
+
+#[test]
+fn set_project_renames_selected_notes() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    set_project_of_two(&mut h);
+    type_text(&mut h, "DB 01");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(h.query_by_label("Set the project of 2 notes").is_none());
+    let (disk, logs) = ("20261201_090000-db-01.md", "20261201_100000-db-01.md");
+    assert!(names(tmp.path()).iter().any(|n| n == disk), "{:?}", names(tmp.path()));
+    assert_eq!(read(tmp.path(), disk), "Disk full on db01");
+    assert_eq!(read(tmp.path(), logs), "Rotate logs");
+    assert_eq!(selected(&h).len(), 2);
+    assert!(h.state().notes.iter().filter(|n| n.project == "db-01").count() == 2);
+    assert_eq!(h.state().status.as_deref(), Some("2 notes now have the project db-01"));
+}
+
+#[test]
+fn set_project_updates_tabs_and_bookmarks() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    h.state_mut().bookmarks.set([tmp.path().join(DISK).as_path()], true).unwrap();
+    open_day(&mut h, "2026-12-01");
+    open_note(&mut h, "Rotate logs");
+    open_note(&mut h, "Disk full");
+    set_project_of_two(&mut h);
+    type_text(&mut h, "web");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    let disk = tmp.path().join("20261201_090000-web.md");
+    let s = &h.state().session;
+    assert_eq!(s.meta.as_ref().unwrap().path, disk);
+    assert_eq!(s.project, "web");
+    assert!(!s.is_dirty());
+    assert_eq!(h.state().picker.input, "web");
+    let other = h.state().tab_session(0);
+    assert_eq!((other.project.as_str(), other.is_dirty()), ("web", false));
+    assert!(h.state().bookmarks.contains(&disk));
+}
+
+#[test]
+fn set_project_asks_about_unsaved_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    open_day(&mut h, "2026-12-01");
+    edit_note(&mut h, "Disk full");
+    type_text(&mut h, "x");
+    set_project_of_two(&mut h);
+    type_text(&mut h, "web");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    answer(&mut h, "Cancel");
+    assert_eq!(names(tmp.path()), [DISK, LOGS, KERNEL]);
+    assert!(h.state().session.text.ends_with('x'));
+}
+
+#[test]
+fn set_project_stops_at_a_taken_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    fs::write(tmp.path().join("20261201_090000-web.md"), "Other").unwrap();
+    let mut h = harness(tmp.path());
+    set_project_of_two(&mut h);
+    type_text(&mut h, "web");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    // The notes go oldest first: Disk full stops it, Rotate logs keeps its name.
+    assert_eq!(read(tmp.path(), "20261201_090000-web.md"), "Other");
+    assert_eq!(read(tmp.path(), DISK), "Disk full on db01");
+    assert_eq!(read(tmp.path(), LOGS), "Rotate logs");
+    let status = h.state().status.clone().unwrap();
+    assert!(status.contains("20261201_090000-web.md already exists"), "{status}");
+}

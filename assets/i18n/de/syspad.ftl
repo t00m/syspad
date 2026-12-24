@@ -384,6 +384,17 @@ retime-bad-form = Verwenden Sie die Form YYYY-MM-DD HH:MM:SS
 retime-cant = Der Zeitstempel von { $name } kann nicht geändert werden: { $error }
 retime-renamed = { $old } in { $new } umbenannt
 retime-no-bookmarks = Zeitstempel geändert, aber die Lesezeichen konnten nicht aktualisiert werden: { $error }
+sidebar-set-project = Projekt festlegen…
+set-project-title = Projekt von { $n } Notizen festlegen
+set-project-hint = Projekt eingeben oder auswählen
+set-project-help = Die Notizen behalten Text und Zeitstempel. Ihre Dateinamen erhalten das neue Projekt.
+set-project-set = Festlegen
+set-project-done =
+    { $n ->
+        [one] 1 Notiz hat jetzt
+       *[other] { $n } Notizen haben jetzt
+    } das Projekt { $project }
+set-project-cant = { $name } kann das neue Projekt nicht erhalten: { $error }
 links-updated = Links in { $notes } aktualisiert
 links-skipped = Links in { $notes } mit ungespeichertem Text nicht aktualisiert
 links-failed = Links in { $error } können nicht aktualisiert werden

@@ -384,6 +384,17 @@ retime-bad-form = Usa il formato YYYY-MM-DD HH:MM:SS
 retime-cant = Impossibile cambiare data e ora di { $name }: { $error }
 retime-renamed = { $old } rinominata in { $new }
 retime-no-bookmarks = Data e ora cambiate, ma impossibile aggiornare i segnalibri: { $error }
+sidebar-set-project = Imposta progetto…
+set-project-title = Imposta il progetto di { $n } note
+set-project-hint = Scrivi un progetto o scegline uno
+set-project-help = Le note mantengono testo e data. I loro file prendono il nuovo progetto nel nome.
+set-project-set = Imposta
+set-project-done =
+    { $n ->
+        [one] 1 nota ha ora
+       *[other] { $n } note hanno ora
+    } il progetto { $project }
+set-project-cant = Impossibile dare il nuovo progetto a { $name }: { $error }
 links-updated = collegamenti aggiornati in { $notes }
 links-skipped = collegamenti in { $notes } con testo non salvato non aggiornati
 links-failed = impossibile aggiornare i collegamenti in { $error }
