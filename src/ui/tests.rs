@@ -10167,3 +10167,54 @@ fn set_project_stops_at_a_taken_name() {
     let status = h.state().status.clone().unwrap();
     assert!(status.contains("20261201_090000-web.md already exists"), "{status}");
 }
+
+#[test]
+fn pasted_name_series_survives_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    paste_picture(&mut h);
+    type_text(&mut h, "db01-patch-1");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    // Written at once, not only when the window closes.
+    assert!(read(tmp.path(), ".syspad.layout").contains("last_picture = db01-patch-1\n"));
+    drop(h);
+    let mut h = harness(tmp.path());
+    paste_picture(&mut h);
+    assert_eq!(paste_name(&h), "db01-patch-2");
+}
+
+#[test]
+fn pasted_name_series_follows_the_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (one, two) = (tmp.path().join("one"), tmp.path().join("two"));
+    for (dir, last) in [(&one, "web-1"), (&two, "db-07")] {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join(".syspad.layout"), format!("last_picture = {last}\n")).unwrap();
+    }
+    let mut h = harness(&one);
+    paste_picture(&mut h);
+    assert_eq!(paste_name(&h), "web-2");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    h.state_mut().use_folder(two.clone());
+    h.run();
+    paste_picture(&mut h);
+    assert_eq!(paste_name(&h), "db-08");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    // The first folder keeps its own series.
+    assert!(read(&one, ".syspad.layout").contains("last_picture = web-1\n"));
+}
+
+#[test]
+fn pasted_name_kept_when_layout_cannot_be_written() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::create_dir_all(tmp.path().join(".syspad.layout")).unwrap();
+    let mut h = harness(tmp.path());
+    paste_picture(&mut h);
+    type_text(&mut h, "db01-patch-1");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(pasted_files(tmp.path()), ["db01-patch-1.png"]);
+    let status = h.state().status.clone().unwrap();
+    assert!(status.contains("Pasted picture") && status.contains("couldn't remember its name"), "{status}");
+    paste_picture(&mut h);
+    assert_eq!(paste_name(&h), "db01-patch-2");
+}

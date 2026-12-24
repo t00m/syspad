@@ -556,6 +556,7 @@ attach-not-found = { $kind ->
 attach-cant-add = No se puede añadir { $name }: { $error }
 attach-added = { $name } añadido
 attach-pasted = Imagen pegada: { $name }
+paste-name-not-kept = pero no se pudo recordar su nombre para la próxima vez: { $error }
 attach-cant-paste = No se puede pegar la imagen: { $error }
 attach-is-folder = es una carpeta
 attach-too-big = mayor de 10 MB

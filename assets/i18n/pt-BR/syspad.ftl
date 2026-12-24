@@ -556,6 +556,7 @@ attach-not-found = { $kind ->
 attach-cant-add = Não é possível adicionar { $name }: { $error }
 attach-added = { $name } adicionado
 attach-pasted = Imagem colada: { $name }
+paste-name-not-kept = mas não foi possível lembrar o nome para a próxima colagem: { $error }
 attach-cant-paste = Não é possível colar a imagem: { $error }
 attach-is-folder = é uma pasta
 attach-too-big = maior que 10 MB

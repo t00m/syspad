@@ -27,6 +27,8 @@ pub struct Layout {
     /// The notes show as a list while browsing, and as a tree in a search. Off is the default layout.
     pub browse_list: bool,
     pub search_tree: bool,
+    /// Name of the last pasted picture, without `.png`, so the next one goes on with its series.
+    pub last_picture: Option<String>,
 }
 
 pub fn path(notes_dir: &Path) -> PathBuf {
@@ -46,6 +48,11 @@ fn size(value: &str) -> Option<[f32; 2]> {
 /// A plain note file name: no folders, so a file can't point outside the notes folder.
 fn plain(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\']) && name.ends_with(".md")
+}
+
+/// A plain picture name: no folders and not hidden.
+fn picture(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\'])
 }
 
 impl Layout {
@@ -70,6 +77,7 @@ impl Layout {
                 "search_regex" => l.search_regex = value == "on",
                 "browse_list" => l.browse_list = value == "on",
                 "search_tree" => l.search_tree = value == "on",
+                "last_picture" if picture(value) => l.last_picture = Some(value.to_string()),
                 _ => {}
             }
         }
@@ -104,6 +112,9 @@ impl Layout {
                 out.push_str(&format!("{key} = on\n"));
             }
         }
+        if let Some(name) = &self.last_picture {
+            out.push_str(&format!("last_picture = {name}\n"));
+        }
         out
     }
 
@@ -133,6 +144,7 @@ mod tests {
             search_regex: false,
             browse_list: true,
             search_tree: true,
+            last_picture: Some("disk-02".into()),
         };
         let tmp = tempfile::tempdir().unwrap();
         l.save(tmp.path()).unwrap();
@@ -143,6 +155,16 @@ mod tests {
     fn bad_values_are_skipped() {
         let l = Layout::parse("window = 10x10\nsidebar = -5\noutline = abc\ntab = ../etc/passwd\ntab = .hidden.md\ntab = a.md\nactive = 9\n");
         assert_eq!(l, Layout { tabs: vec!["a.md".into()], ..Default::default() });
+    }
+
+    #[test]
+    fn keeps_last_picture() {
+        let l = Layout { last_picture: Some("db01-patch-1".into()), ..Default::default() };
+        assert!(l.render().contains("last_picture = db01-patch-1\n"));
+        assert_eq!(Layout::parse(&l.render()), l);
+        for bad in ["../x", "a/b", "a\\b", ".hidden", ""] {
+            assert_eq!(Layout::parse(&format!("last_picture = {bad}\n")).last_picture, None, "{bad}");
+        }
     }
 
     #[test]

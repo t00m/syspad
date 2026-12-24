@@ -556,6 +556,7 @@ attach-not-found = { $kind ->
 attach-cant-add = { $name } kann nicht hinzugefügt werden: { $error }
 attach-added = { $name } hinzugefügt
 attach-pasted = Bild eingefügt: { $name }
+paste-name-not-kept = aber der Name konnte für das nächste Einfügen nicht gespeichert werden: { $error }
 attach-cant-paste = Das Bild kann nicht eingefügt werden: { $error }
 attach-is-folder = es ist ein Ordner
 attach-too-big = größer als 10 MB

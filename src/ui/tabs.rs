@@ -426,6 +426,12 @@ pub(super) fn new_button_fill(v: &egui::Visuals) -> egui::Color32 {
 impl SyspadApp {
     /// Writes the window size, panel widths and the notes open in tabs, for the next run.
     pub(super) fn save_layout(&mut self) {
+        // A layout that can't be written only costs the next run its sizes.
+        let _ = self.write_layout();
+    }
+
+    /// Writes the window as it is now to `.syspad.layout` of the notes folder.
+    pub(super) fn write_layout(&mut self) -> std::io::Result<()> {
         let mut tabs = Vec::new();
         let mut active = 0;
         for i in 0..self.tabs.len() {
@@ -443,8 +449,7 @@ impl SyspadApp {
         self.layout.search_regex = self.sidebar.regex;
         self.layout.browse_list = self.sidebar.browse_list;
         self.layout.search_tree = self.sidebar.search_tree;
-        // A layout that can't be written only costs the next run its sizes.
-        let _ = self.layout.save(self.store.dir());
+        self.layout.save(self.store.dir())
     }
 
     /// Opens the notes that were open in tabs when syspad last closed, if they still exist, and sets the regex toggles and the layout of the notes as they were.

@@ -124,7 +124,6 @@ pub struct SyspadApp {
     attachment_dialog: Option<attachments::RenameDialog>,
     paste_dialog: Option<attachments::PasteDialog>,
     /// The name of the last pasted picture, without `.png`, for the next suggestion.
-    last_paste: Option<String>,
     attachment_delete: Option<(crate::attachments::Kind, String)>,
     /// Opens files with the system's program, and the answers still to come.
     open_file: attachments::Opener,
@@ -260,7 +259,6 @@ impl SyspadApp {
             images: Vec::new(),
             attachment_dialog: None,
             paste_dialog: None,
-            last_paste: None,
             attachment_delete: None,
             open_file: Box::new(crate::opener::open),
             opening: Vec::new(),

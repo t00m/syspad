@@ -556,6 +556,7 @@ attach-not-found = { $kind ->
 attach-cant-add = Can't add { $name }: { $error }
 attach-added = Added { $name }
 attach-pasted = Pasted picture { $name }
+paste-name-not-kept = but couldn't remember its name for the next paste: { $error }
 attach-cant-paste = Can't paste the picture: { $error }
 attach-is-folder = it is a folder
 attach-too-big = larger than 10 MB
