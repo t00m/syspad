@@ -204,7 +204,17 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         let base = app.store.dir().to_path_buf();
         let backlinks = app.backlinks().to_vec();
         let tab = app.tabs[app.active].editor;
-        let (rect, clicked) = super::preview::show(ui, &app.session.text, tab, mark, goto, Some(&base), &backlinks);
+        // The preview is a page of its own colour, with code on a tint that reads on it.
+        let (page, code) = super::theme::preview(ui.visuals().dark_mode);
+        ui.painter().rect_filled(ui.available_rect_before_wrap(), 0.0, page);
+        let (rect, clicked) = ui
+            .scope(|ui| {
+                let v = ui.visuals_mut();
+                v.faint_bg_color = code;
+                v.code.bg_color = code;
+                super::preview::show(ui, &app.session.text, tab, mark, goto, Some(&base), &backlinks)
+            })
+            .inner;
         match clicked {
             Some(super::preview::Click::Toggle(at)) => {
                 let toggled = if crate::runbook::is_record(&app.session.text) {

@@ -347,7 +347,7 @@ impl SyspadApp {
         match png {
             Ok(png) => {
                 let images = attachments::folder(self.store.dir(), Kind::Image);
-                let name = match &self.last_paste {
+                let name = match &self.layout.last_picture {
                     Some(last) => next_name(last, |n| images.join(format!("{n}.png")).exists()),
                     None => format!("screenshot-{}", super::now().format("%Y%m%d_%H%M%S")),
                 };
@@ -440,11 +440,15 @@ fn show_paste(app: &mut SyspadApp, ctx: &egui::Context) {
         };
         match saved {
             Ok(name) => {
-                app.last_paste = Some(name.trim_end_matches(".png").to_string());
+                app.layout.last_picture = Some(name.trim_end_matches(".png").to_string());
                 let link = attachments::image_with_alt(&name, &d.alt);
                 app.paste_dialog = None;
                 super::editor::insert_block(app, ctx, &link);
                 app.status = Some(crate::tr!("attach-pasted", name = name.clone()));
+                // Kept at once, so the series goes on after a restart; the session keeps it anyway.
+                if let Err(e) = app.write_layout() {
+                    app.status = Some(format!("{}, {}", app.status.clone().unwrap_or_default(), crate::tr!("paste-name-not-kept", error = e.to_string())));
+                }
                 app.commit_attachment_added(Kind::Image, &name);
                 app.reload_attachments();
             }

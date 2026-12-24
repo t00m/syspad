@@ -5422,6 +5422,25 @@ fn preview_harness(tmp: &Path, note: &str, metadata: bool) -> Harness<'static, S
 }
 
 #[test]
+fn preview_paints_its_background() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = preview_harness(tmp.path(), "# Disk full\n\nClean the logs.\n\n```\ndf -h\n```\n", false);
+    for dark in [false, true] {
+        h.ctx.set_visuals(super::theme::visuals(dark));
+        h.run();
+        let text = h.get_by_label("Clean the logs.").rect();
+        let bg = super::theme::preview(dark).0;
+        let page = h.output().shapes.iter().find_map(|c| match &c.shape {
+            eframe::egui::Shape::Rect(r) if r.fill == bg && r.rect.contains_rect(text) && r.rect.width() > 500.0 => Some(r.rect),
+            _ => None,
+        });
+        assert!(page.is_some(), "no page fill behind the text, dark {dark}");
+        let code = super::theme::preview(dark).1;
+        assert!(h.output().shapes.iter().any(|c| matches!(&c.shape, eframe::egui::Shape::Rect(r) if r.fill == code)), "no code tint, dark {dark}");
+    }
+}
+
+#[test]
 fn preview_shows_metadata_pane() {
     let tmp = tempfile::tempdir().unwrap();
     let h = preview_harness(tmp.path(), PANE_NOTE, true);
@@ -5483,6 +5502,30 @@ fn metadata_is_edited_in_the_preview_with_the_edit_button() {
     assert!(h.query_by_role_and_label(Role::Button, &format!("{} Edit", egui_phosphor::regular::PENCIL_SIMPLE)).is_none());
     press(&mut h, Modifiers::COMMAND, Key::P);
     assert!(h.query_by_role_and_label(Role::TextInput, "Author").is_none());
+}
+
+#[test]
+fn metadata_editing_ends_on_tab_switch() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261130_090000-web.md"), PANE_NOTE.replace("Disk full", "Web restart")).unwrap();
+    let mut h = preview_harness(tmp.path(), PANE_NOTE, true);
+    let web = h.state().notes.iter().find(|n| n.project == "web").unwrap().clone();
+    h.state_mut().open_note(web);
+    h.state_mut().preview = true;
+    h.run();
+    assert_eq!(h.state().tabs.len(), 2);
+    let edit = format!("{} Edit", egui_phosphor::regular::PENCIL_SIMPLE);
+    let done = format!("{} Done", egui_phosphor::regular::CHECK);
+    h.get_by_role_and_label(Role::Button, &edit).click();
+    h.run();
+    h.get_by_role_and_label(Role::Button, &done);
+    press(&mut h, Modifiers::COMMAND, Key::Tab);
+    assert!(h.state().preview);
+    assert!(h.query_by_role_and_label(Role::Button, &done).is_none(), "the other note still edits");
+    h.get_by_role_and_label(Role::Button, &edit);
+    press(&mut h, Modifiers::COMMAND, Key::Tab);
+    assert!(h.query_by_role_and_label(Role::Button, &done).is_none(), "the first note still edits");
+    h.get_by_role_and_label(Role::Button, &edit);
 }
 
 #[test]
@@ -9919,4 +9962,297 @@ fn spanish_mdzip_windows() {
         assert!(left(&h).is_empty(), "{tab}: {:?}", left(&h));
     }
     h.get_by_label("Nada que informar.");
+}
+
+/// Four notes open in tabs, ALPHA to DELTA in that order, DELTA active.
+fn four_tabs(dir: &Path) -> Harness<'static, SyspadApp> {
+    two_notes(dir);
+    fs::write(dir.join("20261203_110000-ccc.md"), "CHARLIE").unwrap();
+    fs::write(dir.join("20261203_120000-ddd.md"), "DELTA").unwrap();
+    let mut h = harness(dir);
+    for t in ["ALPHA", "BRAVO", "CHARLIE", "DELTA"] {
+        open_note(&mut h, t);
+    }
+    assert_eq!(tabs(&h).0.len(), 4);
+    h
+}
+
+/// Picks an entry of the right-click menu of the tab with this title.
+fn tab_menu(h: &mut Harness<'_, SyspadApp>, title: &str, entry: &str) {
+    h.get_by_role_and_label(Role::Button, title).click_secondary();
+    h.run();
+    h.get_by_label(entry).click();
+    h.run();
+}
+
+#[test]
+fn close_tabs_to_the_right() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = four_tabs(tmp.path());
+    h.state_mut().activate(2);
+    h.run();
+    tab_menu(&mut h, "BRAVO", "Close tabs to the right");
+    assert_eq!(tabs(&h), (vec!["ALPHA".into(), "BRAVO".into()], 1));
+}
+
+#[test]
+fn close_tabs_to_the_left() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = four_tabs(tmp.path());
+    tab_menu(&mut h, "CHARLIE", "Close tabs to the left");
+    assert_eq!(tabs(&h), (vec!["CHARLIE".into(), "DELTA".into()], 1));
+}
+
+#[test]
+fn close_tabs_menu_greys_empty_sides() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = four_tabs(tmp.path());
+    h.get_by_role_and_label(Role::Button, "ALPHA").click_secondary();
+    h.run();
+    assert!(h.get_by_label("Close tabs to the left").accesskit_node().is_disabled());
+    assert!(!h.get_by_label("Close tabs to the right").accesskit_node().is_disabled());
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    h.get_by_role_and_label(Role::Button, "DELTA").click_secondary();
+    h.run();
+    assert!(h.get_by_label("Close tabs to the right").accesskit_node().is_disabled());
+    assert!(!h.get_by_label("Close tabs to the left").accesskit_node().is_disabled());
+}
+
+#[test]
+fn close_all_tabs_leaves_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = four_tabs(tmp.path());
+    tab_menu(&mut h, "BRAVO", "Close all tabs");
+    assert_eq!(tabs(&h), (vec!["New note".into()], 0));
+    assert!(h.state().session.meta.is_none());
+}
+
+#[test]
+fn new_note_tab_has_the_close_entries() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = four_tabs(tmp.path());
+    h.state_mut().new_note();
+    h.run();
+    tab_menu(&mut h, "New note", "Close tabs to the left");
+    assert_eq!(tabs(&h), (vec!["New note".into()], 0));
+}
+
+#[test]
+fn close_all_tabs_asks_about_unsaved() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    fs::write(tmp.path().join("20261203_110000-ccc.md"), "CHARLIE").unwrap();
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    edit_note(&mut h, "BRAVO");
+    type_text(&mut h, "x");
+    open_note(&mut h, "CHARLIE");
+    // Unsaved text is asked about before any tab closes, so Cancel keeps them all.
+    tab_menu(&mut h, "ALPHA", "Close all tabs");
+    assert_eq!(h.state().session.text, "BRAVOx");
+    answer(&mut h, "Cancel");
+    assert_eq!(tabs(&h).0, ["ALPHA", "BRAVOx", "CHARLIE"]);
+    // Discard closes the rest.
+    tab_menu(&mut h, "CHARLIE", "Close all tabs");
+    answer(&mut h, "Discard");
+    assert_eq!(tabs(&h), (vec!["New note".into()], 0));
+    assert_eq!(read(tmp.path(), "20261203_100000-bbb.md"), "BRAVO");
+}
+
+#[test]
+fn palette_closes_all_tabs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = four_tabs(tmp.path());
+    palette(&mut h, "close all tabs");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(tabs(&h), (vec!["New note".into()], 0));
+}
+
+
+/// Selects Disk full and Rotate logs of `seed` and opens Set project.
+fn set_project_of_two(h: &mut Harness<'_, SyspadApp>) {
+    open_day(h, "2026-12-01");
+    click_row(h, "Disk full", Modifiers::COMMAND);
+    click_row(h, "Rotate logs", Modifiers::COMMAND);
+    assert_eq!(selected(h), [DISK, LOGS]);
+    h.get_by_role_and_label(Role::Button, "Set project…").click();
+    h.run();
+}
+
+#[test]
+fn selection_bar_opens_set_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    set_project_of_two(&mut h);
+    h.get_by_label("Set the project of 2 notes");
+    type_text(&mut h, "inf");
+    // The known projects show as suggestions.
+    h.get_by_role_and_label(Role::Button, "infra");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.query_by_label("Set the project of 2 notes").is_none());
+    assert_eq!(names(tmp.path()), [DISK, LOGS, KERNEL]);
+}
+
+#[test]
+fn set_project_renames_selected_notes() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    set_project_of_two(&mut h);
+    type_text(&mut h, "DB 01");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(h.query_by_label("Set the project of 2 notes").is_none());
+    let (disk, logs) = ("20261201_090000-db-01.md", "20261201_100000-db-01.md");
+    assert!(names(tmp.path()).iter().any(|n| n == disk), "{:?}", names(tmp.path()));
+    assert_eq!(read(tmp.path(), disk), "Disk full on db01");
+    assert_eq!(read(tmp.path(), logs), "Rotate logs");
+    assert_eq!(selected(&h).len(), 2);
+    assert!(h.state().notes.iter().filter(|n| n.project == "db-01").count() == 2);
+    assert_eq!(h.state().status.as_deref(), Some("2 notes now have the project db-01"));
+}
+
+#[test]
+fn set_project_updates_tabs_and_bookmarks() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    h.state_mut().bookmarks.set([tmp.path().join(DISK).as_path()], true).unwrap();
+    open_day(&mut h, "2026-12-01");
+    open_note(&mut h, "Rotate logs");
+    open_note(&mut h, "Disk full");
+    set_project_of_two(&mut h);
+    type_text(&mut h, "web");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    let disk = tmp.path().join("20261201_090000-web.md");
+    let s = &h.state().session;
+    assert_eq!(s.meta.as_ref().unwrap().path, disk);
+    assert_eq!(s.project, "web");
+    assert!(!s.is_dirty());
+    assert_eq!(h.state().picker.input, "web");
+    let other = h.state().tab_session(0);
+    assert_eq!((other.project.as_str(), other.is_dirty()), ("web", false));
+    assert!(h.state().bookmarks.contains(&disk));
+}
+
+#[test]
+fn set_project_asks_about_unsaved_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    open_day(&mut h, "2026-12-01");
+    edit_note(&mut h, "Disk full");
+    type_text(&mut h, "x");
+    set_project_of_two(&mut h);
+    type_text(&mut h, "web");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    answer(&mut h, "Cancel");
+    assert_eq!(names(tmp.path()), [DISK, LOGS, KERNEL]);
+    assert!(h.state().session.text.ends_with('x'));
+}
+
+#[test]
+fn set_project_stops_at_a_taken_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    fs::write(tmp.path().join("20261201_090000-web.md"), "Other").unwrap();
+    let mut h = harness(tmp.path());
+    set_project_of_two(&mut h);
+    type_text(&mut h, "web");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    // The notes go oldest first: Disk full stops it, Rotate logs keeps its name.
+    assert_eq!(read(tmp.path(), "20261201_090000-web.md"), "Other");
+    assert_eq!(read(tmp.path(), DISK), "Disk full on db01");
+    assert_eq!(read(tmp.path(), LOGS), "Rotate logs");
+    let status = h.state().status.clone().unwrap();
+    assert!(status.contains("20261201_090000-web.md already exists"), "{status}");
+}
+
+#[test]
+fn pasted_name_series_survives_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    paste_picture(&mut h);
+    type_text(&mut h, "db01-patch-1");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    // Written at once, not only when the window closes.
+    assert!(read(tmp.path(), ".syspad.layout").contains("last_picture = db01-patch-1\n"));
+    drop(h);
+    let mut h = harness(tmp.path());
+    paste_picture(&mut h);
+    assert_eq!(paste_name(&h), "db01-patch-2");
+}
+
+#[test]
+fn pasted_name_series_follows_the_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (one, two) = (tmp.path().join("one"), tmp.path().join("two"));
+    for (dir, last) in [(&one, "web-1"), (&two, "db-07")] {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join(".syspad.layout"), format!("last_picture = {last}\n")).unwrap();
+    }
+    let mut h = harness(&one);
+    paste_picture(&mut h);
+    assert_eq!(paste_name(&h), "web-2");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    h.state_mut().use_folder(two.clone());
+    h.run();
+    paste_picture(&mut h);
+    assert_eq!(paste_name(&h), "db-08");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    // The first folder keeps its own series.
+    assert!(read(&one, ".syspad.layout").contains("last_picture = web-1\n"));
+}
+
+#[test]
+fn pasted_name_kept_when_layout_cannot_be_written() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::create_dir_all(tmp.path().join(".syspad.layout")).unwrap();
+    let mut h = harness(tmp.path());
+    paste_picture(&mut h);
+    type_text(&mut h, "db01-patch-1");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(pasted_files(tmp.path()), ["db01-patch-1.png"]);
+    let status = h.state().status.clone().unwrap();
+    assert!(status.contains("Pasted picture") && status.contains("couldn't remember its name"), "{status}");
+    paste_picture(&mut h);
+    assert_eq!(paste_name(&h), "db01-patch-2");
+}
+
+#[test]
+fn selection_bar_opens_notes() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    open_day(&mut h, "2026-12-01");
+    open_note(&mut h, "Rotate logs");
+    h.state_mut().new_note();
+    h.run();
+    for t in ["Disk full", "Rotate logs", "Kernel update"] {
+        click_row(&mut h, t, Modifiers::COMMAND);
+    }
+    h.get_by_role_and_label(Role::Button, "Open").click();
+    h.run();
+    // One tab each, the empty tab used, the first of the list active.
+    assert_eq!(tabs(&h), (vec!["Rotate logs".into(), "Kernel update".into(), "Disk full on db01".into()], 1));
+    assert_eq!(selected(&h).len(), 3, "the selection stays");
+}
+
+#[cfg(unix)]
+#[test]
+fn open_selected_reports_an_unreadable_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    open_day(&mut h, "2026-12-01");
+    click_row(&mut h, "Disk full", Modifiers::COMMAND);
+    click_row(&mut h, "Rotate logs", Modifiers::COMMAND);
+    // A file syspad can't read, such as one of another user.
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(tmp.path().join(LOGS), fs::Permissions::from_mode(0o000)).unwrap();
+    h.get_by_role_and_label(Role::Button, "Open").click();
+    h.run();
+    assert_eq!(tabs(&h).0, ["Disk full on db01"]);
+    let status = h.state().status.clone().unwrap();
+    assert!(status.contains(LOGS), "{status}");
 }

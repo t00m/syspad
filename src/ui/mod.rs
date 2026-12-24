@@ -22,6 +22,7 @@ mod tabs;
 mod templates;
 mod attachments;
 mod retime;
+mod project_dialog;
 mod transfer;
 mod tasks;
 mod searches;
@@ -123,7 +124,6 @@ pub struct SyspadApp {
     attachment_dialog: Option<attachments::RenameDialog>,
     paste_dialog: Option<attachments::PasteDialog>,
     /// The name of the last pasted picture, without `.png`, for the next suggestion.
-    last_paste: Option<String>,
     attachment_delete: Option<(crate::attachments::Kind, String)>,
     /// Opens files with the system's program, and the answers still to come.
     open_file: attachments::Opener,
@@ -144,6 +144,7 @@ pub struct SyspadApp {
     new_dialog: Option<templates::NewNoteDialog>,
     /// The "Change timestamp" window.
     retime_dialog: Option<retime::RetimeDialog>,
+    project_dialog: Option<project_dialog::ProjectDialog>,
     /// Open dialog for backup, restore or the notes folder.
     files: Option<files::FilesDialog>,
     /// Where the notes folder is remembered. None keeps the choice for this session only.
@@ -258,7 +259,6 @@ impl SyspadApp {
             images: Vec::new(),
             attachment_dialog: None,
             paste_dialog: None,
-            last_paste: None,
             attachment_delete: None,
             open_file: Box::new(crate::opener::open),
             opening: Vec::new(),
@@ -271,6 +271,7 @@ impl SyspadApp {
             template_delete: None,
             new_dialog: None,
             retime_dialog: None,
+            project_dialog: None,
             files: None,
             folders: None,
             repos: Vec::new(),
@@ -883,10 +884,10 @@ impl SyspadApp {
         // These keep the unsaved text in its tab, which stays red.
         let keeps = match &action {
             Action::Open { .. } | Action::New | Action::Template(_) | Action::Switch(_) | Action::Retime(_) => true,
-            // This asks for each tab of these notes with unsaved text when it runs.
-            Action::MoveTo(..) => true,
+            // These ask for each tab of these notes with unsaved text when they run.
+            Action::MoveTo(..) | Action::SetProject(..) => true,
             // These ask for each tab with unsaved text when they run.
-            Action::UseFolder(_) | Action::Close => true,
+            Action::UseFolder(_) | Action::Close | Action::CloseTabs(_) => true,
             Action::Duplicate(_) => !copy_open,
             Action::CloseTab(_) => false,
         };
@@ -920,6 +921,12 @@ impl SyspadApp {
                     transfer::move_notes(self, notes, i);
                 }
             }
+            Action::SetProject(notes, project) => {
+                let paths: Vec<PathBuf> = notes.iter().map(|n| n.path.clone()).collect();
+                if !self.ask_for(&paths, Action::SetProject(notes.clone(), project.clone())) {
+                    project_dialog::apply(self, notes, &project);
+                }
+            }
             Action::UseFolder(dir) => {
                 if !self.ask_next(Action::UseFolder(dir.clone())) {
                     self.use_folder(dir);
@@ -933,6 +940,11 @@ impl SyspadApp {
             Action::CloseTab(id) => {
                 if let Some(i) = self.tab_index(id) {
                     self.close_tab(i);
+                }
+            }
+            Action::CloseTabs(ids) => {
+                if !self.ask_tabs(&ids, Action::CloseTabs(ids.clone())) {
+                    self.close_tabs(&ids);
                 }
             }
             Action::Close => {
@@ -1086,6 +1098,7 @@ impl eframe::App for SyspadApp {
             || self.template_delete.is_some()
             || self.new_dialog.is_some()
             || self.retime_dialog.is_some()
+            || self.project_dialog.is_some()
             || self.attachment_dialog.is_some()
             || self.paste_dialog.is_some()
             || self.attachment_delete.is_some()
@@ -1154,6 +1167,7 @@ impl eframe::App for SyspadApp {
         files::show(self, &ctx);
         templates::show(self, &ctx);
         retime::show(self, &ctx);
+        project_dialog::show(self, &ctx);
         attachments::show(self, &ctx);
         mdzip::show(self, &ctx);
         import::show(self, &ctx);

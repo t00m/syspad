@@ -13,6 +13,7 @@ pub(super) enum Command {
     Save,
     NewNote,
     CloseTab,
+    CloseAllTabs,
     NextTab,
     PreviousTab,
     Preview,
@@ -68,8 +69,8 @@ pub(super) enum Command {
 use Command::*;
 
 impl Command {
-    pub(super) const ALL: [Command; 51] = [
-        Save, NewNote, CloseTab, NextTab, PreviousTab, Preview, FindInNote, ReplaceInNote, SearchNotes, GoToProject, GoToLine, RunShell,
+    pub(super) const ALL: [Command; 52] = [
+        Save, NewNote, CloseTab, CloseAllTabs, NextTab, PreviousTab, Preview, FindInNote, ReplaceInNote, SearchNotes, GoToProject, GoToLine, RunShell,
         Metadata, Outline, Copy, Paste, PasteAsCode, InsertTimestamp, InsertTimeline, RedactSecrets, LinkToNote, SelectAll, Sort, Unique,
         Reverse, Trim, Duplicate, DeleteLines, MoveUp, MoveDown, BackUp, Restore, NotesFolder, ImportFiles, FileTypes,
         SyncWithGit, Settings, Help, About, Rescan, QuickOpen, ViewNotes, ViewBookmarks, ViewTemplates, ViewAttachments, ViewImages, ViewTasks, ViewSearches,
@@ -92,6 +93,7 @@ impl Command {
             ChangeTimestamp => crate::tr!("palette-retime"),
             ExportHtml => crate::tr!("palette-export-html"),
             CloseTab => crate::tr!("palette-close-tab"),
+            CloseAllTabs => crate::tr!("tabs-close-all"),
             NextTab => crate::tr!("palette-next-tab"),
             PreviousTab => crate::tr!("palette-previous-tab"),
             Preview => crate::tr!("palette-preview"),
@@ -215,6 +217,7 @@ impl Command {
                 None => app.status = Some(crate::tr!("save-first")),
             },
             CloseTab => app.request(Action::CloseTab(app.tabs[app.active].id), ctx),
+            CloseAllTabs => app.request(Action::CloseTabs(app.tabs.iter().map(|t| t.id).collect()), ctx),
             NextTab => app.step_tab(1, ctx),
             PreviousTab => app.step_tab(-1, ctx),
             Preview => app.preview = !app.preview,

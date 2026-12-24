@@ -21,11 +21,15 @@ pub enum Action {
     Duplicate(NoteMeta),
     /// Moves these notes to the repository at this index of the list.
     MoveTo(Vec<NoteMeta>, usize),
+    /// Gives these notes this project, as typed.
+    SetProject(Vec<NoteMeta>, String),
     /// Asks for another timestamp of this note.
     Retime(NoteMeta),
     /// Shows the tab with this id.
     Switch(u64),
     CloseTab(u64),
+    /// Closes the tabs with these ids, asking first about each one with unsaved text.
+    CloseTabs(Vec<u64>),
     Close,
 }
 
@@ -169,6 +173,12 @@ impl Session {
         self.saved_text = text;
         self.meta = Some(meta);
         self.pending = None;
+    }
+
+    /// The file got another project by a rename: the note has it, saved.
+    pub fn renamed_project(&mut self, project: &str) {
+        self.project = project.to_string();
+        self.saved_project = project.to_string();
     }
 
     pub fn reset(&mut self, now: NaiveDateTime) {

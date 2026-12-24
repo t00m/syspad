@@ -163,6 +163,22 @@ impl NoteStore {
         Ok(NoteMeta { path, timestamp: ts, ..meta.clone() })
     }
 
+    /// Gives a note another project by renaming its file. Refuses a name that is taken.
+    pub fn set_project(&self, meta: &NoteMeta, project: &str) -> io::Result<NoteMeta> {
+        let path = self.path_for(meta.timestamp, meta.sep, project);
+        if path == meta.path {
+            return Ok(meta.clone());
+        }
+        // A case-only change on Windows names the same file, which is not taken.
+        if path.exists() && !same_file(&path, &meta.path) {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{name} already exists")));
+        }
+        // A rename keeps the bytes and the mode, and moves a symlink as a symlink.
+        fs::rename(&meta.path, &path)?;
+        Ok(NoteMeta { path, project: project.to_string(), ..meta.clone() })
+    }
+
     /// Moves a note, template or attachment into `.trash`, adding ` (2)`, ` (3)` and so on before the extension if the name is taken.
     pub fn trash(&self, file: &Path) -> io::Result<PathBuf> {
         let trash = self.dir.join(".trash");
@@ -648,6 +664,40 @@ mod tests {
         assert_eq!(fs::read_to_string(&new.path).unwrap(), "# Disk\ndf -h");
         assert_eq!(mode(&new.path), 0o640);
         assert!(!note.path.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn set_project_renames_and_keeps_text_and_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        let note = store.save_new(dt(19, 34, 0), "unknown", "# Disk\ndf -h").unwrap();
+        fs::set_permissions(&note.path, fs::Permissions::from_mode(0o640)).unwrap();
+        let new = store.set_project(&note, "db-01").unwrap();
+        assert_eq!(new.path, tmp.path().join("20261201_193400-db-01.md"));
+        assert_eq!((new.timestamp, new.sep, new.project.as_str(), new.title.as_str()), (dt(19, 34, 0), '-', "db-01", "# Disk"));
+        assert_eq!(fs::read_to_string(&new.path).unwrap(), "# Disk\ndf -h");
+        assert_eq!(mode(&new.path), 0o640);
+        assert!(!note.path.exists());
+        fs::write(tmp.path().join("20261201_191608_web.md"), "a").unwrap();
+        let new = store.set_project(&scanned(&store, "20261201_191608_web.md"), "db-01").unwrap();
+        assert_eq!(new.path, tmp.path().join("20261201_191608_db-01.md"), "the separator stays");
+        assert_eq!(store.set_project(&new, "db-01").unwrap(), new, "the same project changes nothing");
+    }
+
+    #[test]
+    fn set_project_refuses_a_taken_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        let taken = store.save_new(dt(19, 34, 0), "infra", "first").unwrap();
+        let note = store.save_new(dt(19, 34, 0), "web", "second").unwrap();
+        assert_eq!(note.timestamp, taken.timestamp);
+        let err = store.set_project(&note, "infra").unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(err.to_string(), "20261201_193400-infra.md already exists");
+        assert_eq!(fs::read_to_string(&taken.path).unwrap(), "first");
+        assert_eq!(fs::read_to_string(&note.path).unwrap(), "second");
     }
 
     #[test]

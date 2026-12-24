@@ -46,9 +46,15 @@ impl SyspadApp {
     /// Points every tab that shows the note at `old` to its new file.
     pub(super) fn renamed_in_tabs(&mut self, old: &Path, new: &NoteMeta) {
         for i in 0..self.tabs.len() {
-            let s = if i == self.active { &mut self.session } else { &mut self.tabs[i].parked.session };
+            let active = i == self.active;
+            let (s, picker) = if active { (&mut self.session, &mut self.picker) } else { let p = &mut self.tabs[i].parked; (&mut p.session, &mut p.picker) };
             if holds(s, old) {
                 s.timestamp = new.timestamp;
+                // A new project by a rename is saved already.
+                if s.meta.as_ref().is_some_and(|m| m.project != new.project) {
+                    s.renamed_project(&new.project);
+                    *picker = picker_for(&new.project);
+                }
                 s.meta = Some(new.clone());
             }
         }
@@ -92,6 +98,7 @@ impl SyspadApp {
         self.right_press_selection.clear();
         self.find.new_text();
         self.goto = None;
+        self.meta_panel.leave();
         self.focus_editor = true;
         self.show_active_tab = true;
     }
@@ -182,6 +189,25 @@ impl SyspadApp {
         }
     }
 
+    /// Opens each note in its tab, in this order, then shows the first one that opened.
+    /// The notes that can't be read are named in the status bar.
+    pub(super) fn open_notes_all(&mut self, notes: &[NoteMeta]) {
+        let mut problems = Vec::new();
+        let mut first = None;
+        for meta in notes {
+            self.status = None;
+            self.open_note(meta.clone());
+            match self.status.take() {
+                Some(e) if self.tab_of(&meta.path).is_none() => problems.push(e),
+                _ => first = first.or_else(|| self.tab_of(&meta.path)),
+            }
+        }
+        if let Some(i) = first {
+            self.activate(i);
+        }
+        self.status = (!problems.is_empty()).then(|| problems.join(". "));
+    }
+
     /// Shows the first tab with text worth saving and holds `action` until the user answers.
     /// False when no tab has such text.
     pub(super) fn ask_next(&mut self, action: Action) -> bool {
@@ -224,6 +250,30 @@ impl SyspadApp {
         }
     }
 
+    /// Like `ask_next`, only for the tabs with these ids.
+    pub(super) fn ask_tabs(&mut self, ids: &[u64], action: Action) -> bool {
+        self.sync_project();
+        let Some(i) = (0..self.tabs.len()).find(|&i| ids.contains(&self.tabs[i].id) && self.tab_session(i).needs_save()) else { return false };
+        if i != self.active {
+            self.activate(i);
+        }
+        self.session.pending = Some(action);
+        true
+    }
+
+    /// Closes the tabs with these ids without saving, from the right so the indexes stay valid.
+    pub(super) fn close_tabs(&mut self, ids: &[u64]) {
+        if self.tabs.iter().all(|t| ids.contains(&t.id)) {
+            self.close_all_tabs();
+            return;
+        }
+        for i in (0..self.tabs.len()).rev() {
+            if ids.contains(&self.tabs[i].id) {
+                self.close_tab(i);
+            }
+        }
+    }
+
     /// Closes all tabs and leaves one empty note.
     pub(super) fn close_all_tabs(&mut self) {
         self.activate(0);
@@ -246,6 +296,23 @@ impl SyspadApp {
         let i = (self.active as isize + dir).rem_euclid(self.tabs.len() as isize) as usize;
         self.request(Action::Switch(self.tabs[i].id), ctx);
     }
+}
+
+/// Close all tabs, or those left or right of tab `i`. Returns the ids of the tabs to close.
+fn close_menu(ui: &mut egui::Ui, ids: &[u64], i: usize) -> Option<Vec<u64>> {
+    let entries = [
+        (crate::tr!("tabs-close-all"), ids.to_vec()),
+        (crate::tr!("tabs-close-left"), ids[..i].to_vec()),
+        (crate::tr!("tabs-close-right"), ids[i + 1..].to_vec()),
+    ];
+    let mut picked = None;
+    for (label, close) in entries {
+        if ui.add_enabled(!close.is_empty(), egui::Button::new(label)).clicked() {
+            picked = Some(close);
+            ui.close();
+        }
+    }
+    picked
 }
 
 fn title(s: &Session) -> String {
@@ -276,6 +343,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let mut action = None;
     let mut menu_action = None;
     let targets = super::transfer::targets(app);
+    let all_ids: Vec<u64> = app.tabs.iter().map(|t| t.id).collect();
     let mut new = false;
     let scroll_to_active = std::mem::take(&mut app.show_active_tab);
     ui.horizontal_top(|ui| {
@@ -325,11 +393,17 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                         };
                         let shown = ui.scope(tab_ui).inner;
                         let resp = shown.response.clone().on_hover_text(hint);
-                        // A saved note has the actions of its row in the Notes view.
-                        if let Some(meta) = &session.meta {
-                            let marked = app.bookmarks.contains(&meta.path);
-                            resp.context_menu(|ui| super::sidebar::note_menu(ui, meta, marked, &targets, false, &mut menu_action));
-                        }
+                        // Closing several tabs, then, for a saved note, the actions of its row in the Notes view.
+                        resp.context_menu(|ui| {
+                            if let Some(ids) = close_menu(ui, &all_ids, i) {
+                                action = Some(Action::CloseTabs(ids));
+                            }
+                            if let Some(meta) = &session.meta {
+                                ui.separator();
+                                let marked = app.bookmarks.contains(&meta.path);
+                                super::sidebar::note_menu(ui, meta, marked, &targets, false, &mut menu_action);
+                            }
+                        });
                         if resp.clicked() {
                             action = Some(Action::Switch(tab.id));
                         }
@@ -371,6 +445,12 @@ pub(super) fn new_button_fill(v: &egui::Visuals) -> egui::Color32 {
 impl SyspadApp {
     /// Writes the window size, panel widths and the notes open in tabs, for the next run.
     pub(super) fn save_layout(&mut self) {
+        // A layout that can't be written only costs the next run its sizes.
+        let _ = self.write_layout();
+    }
+
+    /// Writes the window as it is now to `.syspad.layout` of the notes folder.
+    pub(super) fn write_layout(&mut self) -> std::io::Result<()> {
         let mut tabs = Vec::new();
         let mut active = 0;
         for i in 0..self.tabs.len() {
@@ -388,8 +468,7 @@ impl SyspadApp {
         self.layout.search_regex = self.sidebar.regex;
         self.layout.browse_list = self.sidebar.browse_list;
         self.layout.search_tree = self.sidebar.search_tree;
-        // A layout that can't be written only costs the next run its sizes.
-        let _ = self.layout.save(self.store.dir());
+        self.layout.save(self.store.dir())
     }
 
     /// Opens the notes that were open in tabs when syspad last closed, if they still exist, and sets the regex toggles and the layout of the notes as they were.

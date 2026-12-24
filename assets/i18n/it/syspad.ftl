@@ -117,6 +117,9 @@ tabs-not-saved-yet = Non ancora salvata
 tabs-not-saved = { $name }, non salvata
 tabs-new-hover = Nuova nota (Ctrl+N)
 tabs-close = Chiudi scheda
+tabs-close-all = Chiudi tutte le schede
+tabs-close-left = Chiudi le schede a sinistra
+tabs-close-right = Chiudi le schede a destra
 cant-read = Impossibile leggere { $path }: { $error }
 note-gone = { $path } non esiste più. Ctrl+S lo scrive di nuovo
 cant-open = Impossibile aprire { $path }: { $error }
@@ -381,6 +384,17 @@ retime-bad-form = Usa il formato YYYY-MM-DD HH:MM:SS
 retime-cant = Impossibile cambiare data e ora di { $name }: { $error }
 retime-renamed = { $old } rinominata in { $new }
 retime-no-bookmarks = Data e ora cambiate, ma impossibile aggiornare i segnalibri: { $error }
+sidebar-set-project = Imposta progetto…
+set-project-title = Imposta il progetto di { $n } note
+set-project-hint = Scrivi un progetto o scegline uno
+set-project-help = Le note mantengono testo e data. I loro file prendono il nuovo progetto nel nome.
+set-project-set = Imposta
+set-project-done =
+    { $n ->
+        [one] 1 nota ha ora
+       *[other] { $n } note hanno ora
+    } il progetto { $project }
+set-project-cant = Impossibile dare il nuovo progetto a { $name }: { $error }
 links-updated = collegamenti aggiornati in { $notes }
 links-skipped = collegamenti in { $notes } con testo non salvato non aggiornati
 links-failed = impossibile aggiornare i collegamenti in { $error }
@@ -542,6 +556,7 @@ attach-not-found = { $kind ->
 attach-cant-add = Impossibile aggiungere { $name }: { $error }
 attach-added = { $name } aggiunto
 attach-pasted = Immagine incollata: { $name }
+paste-name-not-kept = ma non è stato possibile ricordarne il nome per il prossimo incolla: { $error }
 attach-cant-paste = Impossibile incollare l'immagine: { $error }
 attach-is-folder = è una cartella
 attach-too-big = più grande di 10 MB

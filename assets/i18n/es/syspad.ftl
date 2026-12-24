@@ -117,6 +117,9 @@ tabs-not-saved-yet = Aún sin guardar
 tabs-not-saved = { $name }, sin guardar
 tabs-new-hover = Nota nueva (Ctrl+N)
 tabs-close = Cerrar pestaña
+tabs-close-all = Cerrar todas las pestañas
+tabs-close-left = Cerrar pestañas a la izquierda
+tabs-close-right = Cerrar pestañas a la derecha
 cant-read = No se puede leer { $path }: { $error }
 note-gone = { $path } ya no existe. Ctrl+S lo vuelve a escribir
 cant-open = No se puede abrir { $path }: { $error }
@@ -381,6 +384,17 @@ retime-bad-form = Usa el formato YYYY-MM-DD HH:MM:SS
 retime-cant = No se puede cambiar la marca de tiempo de { $name }: { $error }
 retime-renamed = { $old } renombrada a { $new }
 retime-no-bookmarks = Marca de tiempo cambiada, pero no se pudieron actualizar los marcadores: { $error }
+sidebar-set-project = Asignar proyecto…
+set-project-title = Asignar el proyecto de { $n } notas
+set-project-hint = Escribe un proyecto o elige uno
+set-project-help = Las notas conservan su texto y su fecha. Sus archivos llevan el nuevo proyecto en el nombre.
+set-project-set = Asignar
+set-project-done =
+    { $n ->
+        [one] 1 nota tiene ahora
+       *[other] { $n } notas tienen ahora
+    } el proyecto { $project }
+set-project-cant = No se puede dar el nuevo proyecto a { $name }: { $error }
 links-updated = enlaces actualizados en { $notes }
 links-skipped = enlaces de { $notes } con texto sin guardar no actualizados
 links-failed = no se pueden actualizar los enlaces en { $error }
@@ -542,6 +556,7 @@ attach-not-found = { $kind ->
 attach-cant-add = No se puede añadir { $name }: { $error }
 attach-added = { $name } añadido
 attach-pasted = Imagen pegada: { $name }
+paste-name-not-kept = pero no se pudo recordar su nombre para la próxima vez: { $error }
 attach-cant-paste = No se puede pegar la imagen: { $error }
 attach-is-folder = es una carpeta
 attach-too-big = mayor de 10 MB

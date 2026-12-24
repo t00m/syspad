@@ -117,6 +117,9 @@ tabs-not-saved-yet = Pas encore enregistrée
 tabs-not-saved = { $name }, non enregistrée
 tabs-new-hover = Nouvelle note (Ctrl+N)
 tabs-close = Fermer l'onglet
+tabs-close-all = Fermer tous les onglets
+tabs-close-left = Fermer les onglets à gauche
+tabs-close-right = Fermer les onglets à droite
 cant-read = Impossible de lire { $path } : { $error }
 note-gone = { $path } n'existe plus. Ctrl+S l'écrit à nouveau
 cant-open = Impossible d'ouvrir { $path } : { $error }
@@ -381,6 +384,17 @@ retime-bad-form = Utilisez la forme YYYY-MM-DD HH:MM:SS
 retime-cant = Impossible de changer l'horodatage de { $name } : { $error }
 retime-renamed = { $old } renommée en { $new }
 retime-no-bookmarks = Horodatage changé, mais impossible de mettre à jour les signets : { $error }
+sidebar-set-project = Définir le projet…
+set-project-title = Définir le projet de { $n } notes
+set-project-hint = Saisissez un projet ou choisissez-en un
+set-project-help = Les notes gardent leur texte et leur horodatage. Leurs fichiers prennent le nouveau projet dans leur nom.
+set-project-set = Définir
+set-project-done =
+    { $n ->
+        [one] 1 note a maintenant
+       *[other] { $n } notes ont maintenant
+    } le projet { $project }
+set-project-cant = Impossible de donner le nouveau projet à { $name } : { $error }
 links-updated = liens mis à jour dans { $notes }
 links-skipped = liens de { $notes } au texte non enregistré non mis à jour
 links-failed = impossible de mettre à jour les liens dans { $error }
@@ -542,6 +556,7 @@ attach-not-found = { $kind ->
 attach-cant-add = Impossible d'ajouter { $name } : { $error }
 attach-added = { $name } ajouté
 attach-pasted = Image collée : { $name }
+paste-name-not-kept = mais son nom n'a pas pu être retenu pour le prochain collage : { $error }
 attach-cant-paste = Impossible de coller l'image : { $error }
 attach-is-folder = c'est un dossier
 attach-too-big = plus de 10 Mo

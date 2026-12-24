@@ -52,6 +52,7 @@ Each note you open gets its own tab above the editor.
 - A note opens only once: clicking its row again goes to its tab.
 - The blue ➕ left of the tabs and Ctrl+N start a new note. First they ask for a template: see [Templates](#templates).
 - Close a tab with its ×, a middle click or Ctrl+W.
+- Right-click a tab for **Close all tabs**, **Close tabs to the left** and **Close tabs to the right**. Each tab with unsaved text is asked about first, and Cancel closes none of them. The command palette has **Close all tabs** too.
 - A right click on the tab of a saved note opens its note menu, with **Show in Notes**.
 - Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous tab.
 - A note you open shows in the preview, unless it has nothing after its metadata. New notes, notes from a template and duplicates open in the editor.
@@ -125,7 +126,7 @@ The bottom bar sums up the note: its kind, then its lines, words and characters,
 
 ## Preview
 
-Ctrl+P switches between the editor and the preview. The note shows in a centred column, with larger headings, a bar left of quotes and a grey background for code.
+Ctrl+P switches between the editor and the preview. The preview is a page of its own: white in the light theme, a grey lighter than the window in the dark theme. The note shows in a centred column, with larger headings, a bar left of quotes and a grey background for code.
 
 - Task lists such as `- [ ] drain web01` show a check box. A click ticks it and writes `[x]` in the note; Ctrl+S saves it. The status bar then shows how many are ticked, such as `3/7 done`.
 - Each code block has a **Copy** button. In a `console` block it copies only the commands, without the prompt and the output.
@@ -167,7 +168,7 @@ The templates of a notes folder are yours, so syspad doesn't change them. If the
 
 syspad keeps the values your notes use in `.syspad-metadata.json` in the notes folder, and updates it each time it reads or saves notes. It is made from the notes, so git sync leaves it out.
 
-In the preview, the metadata is not part of the note. With **Metadata** on, it shows at the right to read and copy. To change it, click **Edit** at the top of the pane: the pane becomes the metadata editor and the note stays in the preview. **Done** shows the values to read again. Nothing is saved until Ctrl+S. A note without metadata gets it the same way. Each value is a link: a click adds it as a filter of the Notes view and shows that view. Click more values to add up filters, such as Product is RHEL and Status is Draft. A value in use as a filter is bold. Dates are plain text, and so is the Summary of an older note. When Find matches a metadata value, it shows there with its row marked.
+In the preview, the metadata is not part of the note. With **Metadata** on, it shows at the right to read and copy. To change it, click **Edit** at the top of the pane: the pane becomes the metadata editor and the note stays in the preview. **Done** shows the values to read again, and so does going to another tab or note. Nothing is saved until Ctrl+S. A note without metadata gets it the same way. Each value is a link: a click adds it as a filter of the Notes view and shows that view. Click more values to add up filters, such as Product is RHEL and Status is Draft. A value in use as a filter is bold. Dates are plain text, and so is the Summary of an older note. When Find matches a metadata value, it shows there with its row marked.
 
 A record can have a due date, such as `DueDate: 2026-12-24`. The Tasks view and the status bar then remind you of it. Notes of older versions have `Due`: it still works, and **Checks** renames it to `DueDate`, the name KB4IT knows.
 
@@ -257,6 +258,10 @@ The same menu opens with a right click on a tab, on a note in **Bookmarks** and 
 - Bookmarked notes have a ★ and are listed in **Bookmarks**, one row per note with its date and time.
 
 Select several notes with Ctrl+click and Shift+click. Only notes you can see are selected; closing a row drops the notes under it from the selection. The buttons below the list then export them as MDZip, bookmark, trash or move them all. Esc clears the selection.
+
+**Open** opens every selected note in a tab, newest first, the way a click on its row does: a note that is open already keeps its tab. The newest of them is then the active tab. A note that can't be read is named in the status bar.
+
+**Set project…** gives the selected notes one project. Type it, or pick one of the known projects below the field with a click or Up, Down and Enter, then press Enter or **Set**. Each file is renamed to the new project; the text and the timestamp stay. Open tabs, bookmarks and links from other notes follow the new names, and git sync commits them. A note with unsaved text is asked about first. If a new name is taken by another note, syspad stops at that note and says so in the status bar; the notes before it keep their new project.
 
 The list follows the notes folder: a note another program adds, renames or removes shows up within two seconds. F5 reads the folder at once.
 
@@ -371,7 +376,7 @@ An attachment is any file you keep with your notes, such as a config file or a P
 - You can also drop files on the window; outside the Attachments and Images views syspad asks whether they are attachments or notes. Drops don't work in a native Wayland session.
 - A file can be at most 10 MB. A taken name gets ` (2)`.
 - In the preview, a click on a link to an attachment or an image opens the file.
-- Ctrl+V of a picture, such as a screenshot, in the editor asks for a file name and an alternative text, then saves it as PNG in `resources/images` and links it at the cursor. The first suggested name is `screenshot-YYYYmmdd_HHMMSS`. After that, syspad suggests the next name in the series of the last picture you pasted: `db01-patch-1` gives `db01-patch-2`, `disk` gives `disk-01`, and names already in use are skipped. syspad forgets the last name when it closes. Press Enter to keep the suggestion, or type to replace it. The alternative text says what the picture shows; without one, the link uses the file name.
+- Ctrl+V of a picture, such as a screenshot, in the editor asks for a file name and an alternative text, then saves it as PNG in `resources/images` and links it at the cursor. The first suggested name is `screenshot-YYYYmmdd_HHMMSS`. After that, syspad suggests the next name in the series of the last picture you pasted: `db01-patch-1` gives `db01-patch-2`, `disk` gives `disk-01`, and names already in use are skipped. syspad keeps the last name for each notes folder, in `.syspad.layout`, so the series goes on after a restart. Press Enter to keep the suggestion, or type to replace it. The alternative text says what the picture shows; without one, the link uses the file name.
 
 A folder from syspad 1.5.0 or older, with `.template` and `.attachments`, moves to the new folders when syspad opens it. Links in notes follow. With sync on, this waits for the first sync and goes into one commit.
 
