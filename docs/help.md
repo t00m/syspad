@@ -259,6 +259,8 @@ The same menu opens with a right click on a tab, on a note in **Bookmarks** and 
 
 Select several notes with Ctrl+click and Shift+click. Only notes you can see are selected; closing a row drops the notes under it from the selection. The buttons below the list then export them as MDZip, bookmark, trash or move them all. Esc clears the selection.
 
+**Open** opens every selected note in a tab, newest first, the way a click on its row does: a note that is open already keeps its tab. The newest of them is then the active tab. A note that can't be read is named in the status bar.
+
 **Set project…** gives the selected notes one project. Type it, or pick one of the known projects below the field with a click or Up, Down and Enter, then press Enter or **Set**. Each file is renamed to the new project; the text and the timestamp stay. Open tabs, bookmarks and links from other notes follow the new names, and git sync commits them. A note with unsaved text is asked about first. If a new name is taken by another note, syspad stops at that note and says so in the status bar; the notes before it keep their new project.
 
 The list follows the notes folder: a note another program adds, renames or removes shows up within two seconds. F5 reads the folder at once.

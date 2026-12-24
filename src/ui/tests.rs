@@ -10218,3 +10218,41 @@ fn pasted_name_kept_when_layout_cannot_be_written() {
     paste_picture(&mut h);
     assert_eq!(paste_name(&h), "db01-patch-2");
 }
+
+#[test]
+fn selection_bar_opens_notes() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    open_day(&mut h, "2026-12-01");
+    open_note(&mut h, "Rotate logs");
+    h.state_mut().new_note();
+    h.run();
+    for t in ["Disk full", "Rotate logs", "Kernel update"] {
+        click_row(&mut h, t, Modifiers::COMMAND);
+    }
+    h.get_by_role_and_label(Role::Button, "Open").click();
+    h.run();
+    // One tab each, the empty tab used, the first of the list active.
+    assert_eq!(tabs(&h), (vec!["Rotate logs".into(), "Kernel update".into(), "Disk full on db01".into()], 1));
+    assert_eq!(selected(&h).len(), 3, "the selection stays");
+}
+
+#[cfg(unix)]
+#[test]
+fn open_selected_reports_an_unreadable_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    let mut h = harness(tmp.path());
+    open_day(&mut h, "2026-12-01");
+    click_row(&mut h, "Disk full", Modifiers::COMMAND);
+    click_row(&mut h, "Rotate logs", Modifiers::COMMAND);
+    // A file syspad can't read, such as one of another user.
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(tmp.path().join(LOGS), fs::Permissions::from_mode(0o000)).unwrap();
+    h.get_by_role_and_label(Role::Button, "Open").click();
+    h.run();
+    assert_eq!(tabs(&h).0, ["Disk full on db01"]);
+    let status = h.state().status.clone().unwrap();
+    assert!(status.contains(LOGS), "{status}");
+}

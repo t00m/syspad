@@ -189,6 +189,25 @@ impl SyspadApp {
         }
     }
 
+    /// Opens each note in its tab, in this order, then shows the first one that opened.
+    /// The notes that can't be read are named in the status bar.
+    pub(super) fn open_notes_all(&mut self, notes: &[NoteMeta]) {
+        let mut problems = Vec::new();
+        let mut first = None;
+        for meta in notes {
+            self.status = None;
+            self.open_note(meta.clone());
+            match self.status.take() {
+                Some(e) if self.tab_of(&meta.path).is_none() => problems.push(e),
+                _ => first = first.or_else(|| self.tab_of(&meta.path)),
+            }
+        }
+        if let Some(i) = first {
+            self.activate(i);
+        }
+        self.status = (!problems.is_empty()).then(|| problems.join(". "));
+    }
+
     /// Shows the first tab with text worth saving and holds `action` until the user answers.
     /// False when no tab has such text.
     pub(super) fn ask_next(&mut self, action: Action) -> bool {

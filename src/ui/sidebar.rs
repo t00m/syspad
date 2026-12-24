@@ -472,6 +472,12 @@ fn selection_bar(app: &mut SyspadApp, ui: &mut egui::Ui) {
             }
         });
         ui.horizontal_wrapped(|ui| {
+            if ui.button(crate::tr!("note-open")).clicked() {
+                // In the order of the list, newest first.
+                let mut list = notes.clone();
+                list.sort_by_key(|n| std::cmp::Reverse(n.timestamp));
+                app.open_notes_all(&list);
+            }
             if ui.button(crate::tr!("note-export-mdzip")).clicked() {
                 app.open_export_mdzip(notes.iter().map(|n| n.path.clone()).collect());
             }
