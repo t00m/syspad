@@ -125,7 +125,7 @@ The bottom bar sums up the note: its kind, then its lines, words and characters,
 
 ## Preview
 
-Ctrl+P switches between the editor and the preview. The note shows in a centred column, with larger headings, a bar left of quotes and a grey background for code.
+Ctrl+P switches between the editor and the preview. The preview is a page of its own: white in the light theme, a grey lighter than the window in the dark theme. The note shows in a centred column, with larger headings, a bar left of quotes and a grey background for code.
 
 - Task lists such as `- [ ] drain web01` show a check box. A click ticks it and writes `[x]` in the note; Ctrl+S saves it. The status bar then shows how many are ticked, such as `3/7 done`.
 - Each code block has a **Copy** button. In a `console` block it copies only the commands, without the prompt and the output.

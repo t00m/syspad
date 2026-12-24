@@ -5422,6 +5422,25 @@ fn preview_harness(tmp: &Path, note: &str, metadata: bool) -> Harness<'static, S
 }
 
 #[test]
+fn preview_paints_its_background() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = preview_harness(tmp.path(), "# Disk full\n\nClean the logs.\n\n```\ndf -h\n```\n", false);
+    for dark in [false, true] {
+        h.ctx.set_visuals(super::theme::visuals(dark));
+        h.run();
+        let text = h.get_by_label("Clean the logs.").rect();
+        let bg = super::theme::preview(dark).0;
+        let page = h.output().shapes.iter().find_map(|c| match &c.shape {
+            eframe::egui::Shape::Rect(r) if r.fill == bg && r.rect.contains_rect(text) && r.rect.width() > 500.0 => Some(r.rect),
+            _ => None,
+        });
+        assert!(page.is_some(), "no page fill behind the text, dark {dark}");
+        let code = super::theme::preview(dark).1;
+        assert!(h.output().shapes.iter().any(|c| matches!(&c.shape, eframe::egui::Shape::Rect(r) if r.fill == code)), "no code tint, dark {dark}");
+    }
+}
+
+#[test]
 fn preview_shows_metadata_pane() {
     let tmp = tempfile::tempdir().unwrap();
     let h = preview_harness(tmp.path(), PANE_NOTE, true);

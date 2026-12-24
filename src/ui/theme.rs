@@ -84,6 +84,14 @@ pub(super) fn project_field(known: bool) -> (Color32, Color32) {
     (fill, Color32::WHITE)
 }
 
+/// Background of the note preview and of code in it: a page that stands out from the window.
+pub(super) fn preview(dark: bool) -> (Color32, Color32) {
+    if dark { (PREVIEW_DARK, Color32::from_rgb(0x3a, 0x3c, 0x41)) } else { (Color32::WHITE, LIGHT.code) }
+}
+
+/// The dark page of the preview, a step lighter than the panel.
+const PREVIEW_DARK: Color32 = Color32::from_rgb(0x2b, 0x2d, 0x31);
+
 /// Bar, background and title colours of an admonition box of this type.
 /// The light colours are those of the KB4IT techdoc theme; other types get its grey base box.
 pub(super) fn admonition(kind: &str, dark: bool) -> (Color32, Color32, Color32) {
@@ -99,8 +107,8 @@ pub(super) fn admonition(kind: &str, dark: bool) -> (Color32, Color32, Color32) 
     if !dark {
         return (bar, rgb(bg), title.map_or(LIGHT.text, rgb));
     }
-    // Dark: a faint tint of the bar over the panel, and a light version of the bar for the title.
-    let bg = mix(DARK.panel, bar, 0.15);
+    // Dark: a faint tint of the bar over the preview page, and a light version of the bar for the title.
+    let bg = mix(PREVIEW_DARK, bar, 0.15);
     let title = if title.is_some() { mix(bar, Color32::WHITE, 0.35) } else { DARK.text };
     (bar, bg, title)
 }
@@ -195,6 +203,26 @@ mod tests {
             assert_ne!(fill, hover, "hover shows no change, dark {dark}");
             let panel = visuals(dark).panel_fill;
             assert!(contrast(fill, panel) >= 3.0, "red on the panel, dark {dark}: {}", contrast(fill, panel));
+        }
+    }
+
+    #[test]
+    fn preview_background_per_theme() {
+        assert_eq!(preview(false), (Color32::WHITE, hex(0xececec)));
+        assert_eq!(preview(true), (hex(0x2b2d31), hex(0x3a3c41)));
+        // Lighter than the panel of the window, so the page stands out.
+        assert_ne!(preview(true).0, visuals(true).panel_fill);
+    }
+
+    #[test]
+    fn preview_text_reads() {
+        for dark in [true, false] {
+            let v = visuals(dark);
+            let (bg, code) = preview(dark);
+            assert!(contrast(v.text_color(), bg) >= 7.0, "text, dark {dark}: {}", contrast(v.text_color(), bg));
+            assert!(contrast(v.text_color(), code) >= 7.0, "code, dark {dark}: {}", contrast(v.text_color(), code));
+            assert!(contrast(v.weak_text_color(), bg) >= 4.5, "faded, dark {dark}: {}", contrast(v.weak_text_color(), bg));
+            assert!(contrast(v.hyperlink_color, bg) >= 4.5, "link, dark {dark}: {}", contrast(v.hyperlink_color, bg));
         }
     }
 
