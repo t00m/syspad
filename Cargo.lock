@@ -3882,6 +3882,7 @@ dependencies = [
  "mermaid-rs-renderer",
  "pulldown-cmark",
  "regex",
+ "resvg",
  "rfd",
  "rust-embed",
  "serde_json",

@@ -45,6 +45,41 @@ fn without_style_tags(source: &str) -> String {
     out
 }
 
+/// The SVG of a diagram as RGBA pixels on white, `scale` pixels per SVG unit,
+/// made smaller if a side would pass `max_side`, the largest texture the graphics chip takes.
+pub fn image(svg: &str, scale: f32, max_side: u32) -> Result<(Vec<u8>, [u32; 2]), String> {
+    use resvg::{tiny_skia, usvg};
+    let mut options = usvg::Options { fontdb: std::sync::Arc::new(fonts()), ..Default::default() };
+    options.font_family = String::from("Ubuntu");
+    let tree = usvg::Tree::from_str(svg, &options).map_err(|e| first_line(&e.to_string()))?;
+    let size = tree.size();
+    let longest = size.width().max(size.height()).max(1.0);
+    let scale = scale.min(max_side.max(1) as f32 / longest);
+    let w = ((size.width() * scale).round() as u32).clamp(1, max_side.max(1));
+    let h = ((size.height() * scale).round() as u32).clamp(1, max_side.max(1));
+    let mut pixmap = tiny_skia::Pixmap::new(w, h).ok_or_else(|| String::from("the diagram is too large"))?;
+    pixmap.fill(tiny_skia::Color::WHITE);
+    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+    Ok((pixmap.take(), [w, h]))
+}
+
+/// The bundled faces: Ubuntu for text, Hack for code. Any family the diagram names falls back to them.
+fn fonts() -> resvg::usvg::fontdb::Database {
+    let mut db = resvg::usvg::fontdb::Database::new();
+    let defaults = eframe::egui::FontDefinitions::default();
+    for name in ["Ubuntu-Light", "Hack"] {
+        if let Some(data) = defaults.font_data.get(name) {
+            db.load_font_data((*data.font).as_ref().to_vec());
+        }
+    }
+    db.load_font_data(crate::fonts::UBUNTU_BOLD.to_vec());
+    db.load_font_data(crate::fonts::HACK_BOLD.to_vec());
+    db.set_serif_family("Ubuntu");
+    db.set_sans_serif_family("Ubuntu");
+    db.set_monospace_family("Hack");
+    db
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,6 +111,44 @@ mod tests {
             let svg = svg(source).unwrap_or_else(|e| panic!("{source}: {e}"));
             assert!(svg.contains("<svg"), "{source}");
         }
+    }
+
+    fn dark_pixels(rgba: &[u8]) -> usize {
+        rgba.chunks(4).filter(|p| u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]) < 240).count()
+    }
+
+    #[test]
+    fn image_is_on_white_with_text() {
+        let (rgba, [w, h]) = image(&svg(FLOWCHART).unwrap(), 1.0, 4096).unwrap();
+        assert_eq!(rgba.len() as u32, w * h * 4);
+        assert!(w > 100 && h > 100, "{w}x{h}");
+        assert_eq!(&rgba[..4], &[255, 255, 255, 255], "corner");
+        let short = image(&svg("flowchart TD\n  A[x]").unwrap(), 1.0, 4096).unwrap().0;
+        let long = image(&svg("flowchart TD\n  A[Wide label with many letters]").unwrap(), 1.0, 4096).unwrap().0;
+        assert!(dark_pixels(&long) > dark_pixels(&short) + 100, "text is drawn: {} vs {}", dark_pixels(&long), dark_pixels(&short));
+    }
+
+    #[test]
+    fn image_follows_the_scale() {
+        let svg = svg(FLOWCHART).unwrap();
+        let [w1, h1] = image(&svg, 1.0, 8192).unwrap().1;
+        let [w2, h2] = image(&svg, 2.0, 8192).unwrap().1;
+        assert!(w2.abs_diff(2 * w1) <= 2 && h2.abs_diff(2 * h1) <= 2, "{w1}x{h1} {w2}x{h2}");
+    }
+
+    #[test]
+    fn image_keeps_within_the_side_limit() {
+        let svg = svg(FLOWCHART).unwrap();
+        let [w, h] = image(&svg, 1.0, 8192).unwrap().1;
+        let [sw, sh] = image(&svg, 2.0, 256).unwrap().1;
+        assert!(sw <= 256 && sh <= 256 && sw.max(sh) >= 250, "{sw}x{sh}");
+        let (ratio, small) = (w as f32 / h as f32, sw as f32 / sh as f32);
+        assert!((ratio - small).abs() < 0.05, "{ratio} {small}");
+    }
+
+    #[test]
+    fn bad_svg_gives_a_reason() {
+        assert!(image("<svg", 1.0, 1024).is_err());
     }
 
     #[test]
