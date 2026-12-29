@@ -135,6 +135,7 @@ Ctrl+P switches between the editor and the preview. The preview is a page of its
 - Tables show as a grid with a grey header row. A wide table scrolls sideways.
 - `~~text~~` shows struck through, and a `!!!` admonition as a box (see [Formatting toolbar](#formatting-toolbar)).
 - Images show in the note: png, jpg, gif, webp, bmp and svg. A wide picture is scaled down to the column. A click opens the file. A picture that can't be found, or one on the web, stays a link.
+- A code block whose language is `mermaid` shows as a diagram: flowcharts, sequence, class and state diagrams, pie charts and the other kinds syspad can draw. It sits on white in both themes and is scaled down to the column. **Copy** copies the diagram's text. While it is being drawn, and when it can't be drawn, the text shows as code; in the second case, a red line above it says why, such as `Cannot draw this diagram: ...`. `<b>`, `<i>`, `<strong>` and `<em>` in labels are left out, and `<br>` breaks a line. The editor shows the text as you wrote it.
 - A link to another note opens it in a tab. See [Links between notes](#links-between-notes).
 
 ## Links between notes
@@ -246,7 +247,7 @@ The ••• button or a right click on a note opens its actions: **Open**, **E
 
 The same menu opens with a right click on a tab, on a note in **Bookmarks** and on a record, a note or a box in **Tasks**. There it starts with **Show in Notes**: it goes to the Notes view, clears the filters that hide the note (period, project, search or the metadata filters it doesn't match), opens its day and scrolls to it. The note opens in a tab, if it is not the active one.
 
-- **Export as HTML…** saves the note as one web page, with its images inside it. After the note come **Linked from**, with the notes that link to it, and **Metadata**, with its properties as a table; printed, the metadata starts on a new page. Your web browser shows it once it is saved; print it there and choose **Save as PDF** to get a PDF. As with **Export…**, the saved text is exported. The command palette runs it for the open note.
+- **Export as HTML…** saves the note as one web page, with its images and Mermaid diagrams inside it. After the note come **Linked from**, with the notes that link to it, and **Metadata**, with its properties as a table; printed, the metadata starts on a new page. Your web browser shows it once it is saved; print it there and choose **Save as PDF** to get a PDF. As with **Export…**, the saved text is exported. The command palette runs it for the open note.
 
 - **Export…** saves a copy of the note as a Markdown file. **Export as MDZip…** is explained in [MDZip](#mdzip).
 
