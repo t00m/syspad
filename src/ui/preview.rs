@@ -276,13 +276,25 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
                 ui.painter().rect_filled(bar, 1.0, ui.visuals().weak_text_color());
             }
             Block::Code { lang, text } => {
+                let diagram = lang.eq_ignore_ascii_case("mermaid").then(|| super::diagrams::shown(ui.ctx(), &text));
+                if let Some(super::diagrams::Shown::Failed(reason)) = &diagram {
+                    ui.colored_label(ui.visuals().error_fg_color, crate::tr!("preview-diagram-error", reason = reason.as_str()));
+                }
+                // A drawn diagram sits on white in both themes, as its colours are made for a light page.
+                let ready = matches!(diagram, Some(super::diagrams::Shown::Ready(..)));
+                let fill = if ready { egui::Color32::WHITE } else { ui.visuals().faint_bg_color };
                 let frame = egui::Frame::new()
-                    .fill(ui.visuals().faint_bg_color)
+                    .fill(fill)
                     .corner_radius(6.0)
                     .inner_margin(8.0)
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        code_view_ui(ui, d.theme, &text, &lang);
+                        match &diagram {
+                            Some(super::diagrams::Shown::Ready(texture, size)) => diagram_ui(ui, texture, *size),
+                            _ => {
+                                code_view_ui(ui, d.theme, &text, &lang);
+                            }
+                        }
                     });
                 // A small button in the top right corner copies the code as it is, ready to paste in a shell.
                 let corner = frame.response.rect.right_top() + egui::vec2(-4.0, 4.0);
@@ -455,6 +467,15 @@ fn image_ui(ui: &mut egui::Ui, file: &Path, span: &Span) {
     {
         ui.ctx().data_mut(|d| d.insert_temp(attachment_click_id(), opened));
     }
+}
+
+/// Draws a diagram picture, never wider than the column and never larger than drawn.
+fn diagram_ui(ui: &mut egui::Ui, texture: &egui::TextureHandle, size: egui::Vec2) {
+    let width = ui.available_width().min(size.x).max(1.0);
+    let fitted = egui::vec2(width, size.y * width / size.x.max(1.0));
+    let (rect, resp) = ui.allocate_exact_size(fitted, egui::Sense::hover());
+    egui::Image::from_texture(texture).paint_at(ui, rect);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, crate::tr!("preview-diagram")));
 }
 
 /// Draws the spans of one block. Text between pictures is one selectable label,
@@ -868,6 +889,162 @@ mod tests {
     fn image_rects(h: &egui_kittest::Harness<'_>) -> Vec<egui::Rect> {
         h.query_all_by_role(egui::accesskit::Role::Image).map(|n| n.rect()).collect()
     }
+
+    const FLOWCHART: &str = "Steps:\n\n```mermaid\nflowchart TD\n  A[Start] --> B{Ready?}\n  B -- Yes --> C[Go]\n```\n\nAfter.\n";
+
+    /// Shows `text` in a preview `width` wide, and runs until its diagrams are drawn.
+    fn shown_drawn(text: &str, width: f32) -> egui_kittest::Harness<'static> {
+        let text = text.to_string();
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(width, 900.0)).build_ui(move |ui| {
+            super::show(ui, &text, 1, None, None, None, &[]);
+        });
+        for _ in 0..100 {
+            h.run();
+            if !image_rects(&h).is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        h
+    }
+
+    fn has_label(h: &egui_kittest::Harness<'_>, start: &str) -> bool {
+        h.query_all_by_role(egui::accesskit::Role::Label)
+            .any(|n| n.accesskit_node().value().or(n.accesskit_node().label()).is_some_and(|s| s.starts_with(start)))
+    }
+
+    /// Shows `text` and runs for a second, so every diagram worker is done.
+    fn shown_settled(text: &str, width: f32, dark: bool) -> egui_kittest::Harness<'static> {
+        let text = text.to_string();
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(width, 900.0)).build_ui(move |ui| {
+            super::show(ui, &text, 1, None, None, None, &[]);
+        });
+        if dark {
+            h.ctx.set_theme(egui::Theme::Dark);
+        }
+        for _ in 0..50 {
+            h.run();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        h
+    }
+
+    #[test]
+    fn other_diagram_types_are_drawn() {
+        let text = "```mermaid\nsequenceDiagram\n  Alice->>Bob: Hello\n```\n\n```mermaid\nclassDiagram\n  Animal <|-- Duck\n```\n\n\
+            ```mermaid\nstateDiagram-v2\n  [*] --> Still\n```\n\n```mermaid\npie title Pets\n  \"Dogs\" : 3\n  \"Cats\" : 1\n```\n";
+        assert_eq!(image_rects(&shown_settled(text, 700.0, false)).len(), 4);
+    }
+
+    #[test]
+    fn wide_diagram_fits_the_column() {
+        let text = "```mermaid\nflowchart LR\n  A[First step] --> B[Second step] --> C[Third step] --> D[Fourth step] --> E[Fifth step] --> F[Sixth step]\n```\n";
+        let h = shown_settled(text, 400.0, false);
+        let image = image_rects(&h)[0];
+        assert!(image.width() <= 400.0 - 16.0 && image.width() >= 300.0, "{image:?}");
+        let wide = shown_settled(text, 3000.0, false);
+        let full = image_rects(&wide)[0];
+        let (ratio, fitted) = (full.width() / full.height(), image.width() / image.height());
+        assert!((ratio - fitted).abs() / ratio < 0.03, "proportions {ratio} {fitted}");
+    }
+
+    #[test]
+    fn small_diagram_keeps_its_size() {
+        let h = shown_settled("```mermaid\nflowchart TD\n  A[One]\n```\n", 1600.0, false);
+        let image = image_rects(&h)[0];
+        assert!(image.width() < 200.0, "{image:?}");
+    }
+
+    #[test]
+    fn diagram_copy_gives_the_source() {
+        let mut h = shown_settled(FLOWCHART, 700.0, false);
+        assert_eq!(image_rects(&h).len(), 1);
+        h.get_by_label("Copy").click();
+        h.step();
+        let copied: Vec<_> = h
+            .output()
+            .platform_output
+            .commands
+            .iter()
+            .filter_map(|c| match c {
+                egui::OutputCommand::CopyText(t) => Some(t.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(copied, ["flowchart TD\n  A[Start] --> B{Ready?}\n  B -- Yes --> C[Go]"]);
+    }
+
+    #[test]
+    fn diagram_stays_light_in_dark_theme() {
+        for dark in [false, true] {
+            let h = shown_settled(FLOWCHART, 700.0, dark);
+            let image = image_rects(&h)[0];
+            let card = boxes_around(&h, image).into_iter().find(|b| b.1 == egui::Color32::WHITE);
+            assert!(card.is_some(), "no white card, dark {dark}");
+        }
+    }
+
+    #[test]
+    fn broken_diagram_shows_its_source_and_why() {
+        let h = shown_settled("```mermaid\nflowchart TD\n  A -->\n```\n\nAfter.\n", 700.0, false);
+        assert!(image_rects(&h).is_empty());
+        let (why, code) = (label_rect(&h, "Cannot draw this diagram: "), label_rect(&h, "flowchart TD"));
+        assert!(why.bottom() <= code.top(), "{why:?} {code:?}");
+        label_rect(&h, "After.");
+    }
+
+    #[test]
+    fn unknown_diagram_type_falls_back() {
+        let h = shown_settled("```mermaid\nnoSuchDiagram\n  A --> B\n```\n\nAfter.\n", 700.0, false);
+        label_rect(&h, "Cannot draw this diagram: ");
+        label_rect(&h, "noSuchDiagram");
+        label_rect(&h, "After.");
+    }
+
+    #[test]
+    fn spanish_broken_diagram() {
+        crate::i18n::set_current(std::rc::Rc::new(crate::i18n::Texts::new(crate::i18n::Lang::Es).unwrap()));
+        let h = shown_settled("```mermaid\nflowchart TD\n  B -->\n```\n", 700.0, false);
+        label_rect(&h, "No se puede dibujar este diagrama: ");
+    }
+
+    #[test]
+    fn mermaid_block_shows_a_diagram() {
+        let h = shown_drawn(FLOWCHART, 700.0);
+        assert_eq!(image_rects(&h).len(), 1, "no diagram");
+        assert!(!has_label(&h, "flowchart TD"), "the source still shows");
+        let (before, after, image) = (label_rect(&h, "Steps:"), label_rect(&h, "After."), image_rects(&h)[0]);
+        assert!(before.bottom() <= image.top() && image.bottom() <= after.top(), "{before:?} {image:?} {after:?}");
+    }
+
+    #[test]
+    fn mermaid_language_ignores_case_and_extra_words() {
+        let h = shown_drawn("```Mermaid title\nflowchart LR\n  A --> B\n```\n", 700.0);
+        assert_eq!(image_rects(&h).len(), 1, "no diagram");
+    }
+
+    #[test]
+    fn diagram_shows_code_until_drawn() {
+        let text = "```mermaid\nflowchart TD\n  Q[Only here] --> R[Once]\n```\n";
+        super::super::diagrams::pause("flowchart TD\n  Q[Only here] --> R[Once]", true);
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(700.0, 900.0)).build_ui(move |ui| {
+            super::show(ui, text, 1, None, None, None, &[]);
+        });
+        h.run();
+        assert!(has_label(&h, "flowchart TD"), "no source while drawing");
+        assert!(image_rects(&h).is_empty());
+        super::super::diagrams::pause("flowchart TD\n  Q[Only here] --> R[Once]", false);
+        for _ in 0..100 {
+            h.run();
+            if !image_rects(&h).is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(image_rects(&h).len(), 1, "the diagram did not replace the source");
+        assert!(!has_label(&h, "flowchart TD"));
+    }
+
 
     #[test]
     fn images_show_in_the_column() {

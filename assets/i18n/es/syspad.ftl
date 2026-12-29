@@ -1027,3 +1027,7 @@ meta-start-change = Iniciar un cambio
 meta-start-change-hover = Inicia un registro de cambio que ejecuta este procedimiento
 palette-start-change = Iniciar un cambio desde este procedimiento
 meta-change-started = Registro de cambio iniciado. Guárdalo para conservarlo.
+
+# Mermaid diagrams in the preview
+preview-diagram = Diagrama
+preview-diagram-error = No se puede dibujar este diagrama: { $reason }
