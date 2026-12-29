@@ -18,7 +18,7 @@ It's one portable program for Linux and Windows.
 - **Work on many notes at once**: select notes with Ctrl+click and Shift+click, then open them all, give them one project, bookmark, export, move or trash them together.
 - **Metadata filters**: in the preview, click a metadata value, such as Product RHEL, to filter the Notes view. Click more values to add up filters.
 - **KB4IT metadata**: a metadata editor that suggests values and checks the KB4IT rules, with fixes. It works in the editor and, with **Edit**, in the preview.
-- **Preview**: headings, tables, images, task boxes you can tick, KB4IT admonitions, and a Copy button on code blocks. An outline panel lists the headings.
+- **Preview**: headings, tables, images, [Mermaid](https://mermaid.js.org) diagrams, task boxes you can tick, KB4IT admonitions, and a Copy button on code blocks. An outline panel lists the headings.
 - **Formatting toolbar**: bold, lists, tables, code blocks, links and admonitions, with shortcuts.
 - **Links between notes**, with a **Linked from** section and links that follow renames.
 - **Tasks view**: open records (changes, incidents, tasks, meetings) and every unticked box of all notes. Records with a **DueDate** come first and the status bar reminds you of them.

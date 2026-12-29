@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use pulldown_cmark::{html, CowStr, Event, Options, Parser, Tag};
+use pulldown_cmark::{html, CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd};
 
 use crate::markdown::{admonitions, front_matter, indent_width, text_column};
 
@@ -26,6 +26,7 @@ th, td { border: 1px solid #ccc; padding: 6px 10px; text-align: left; vertical-a
 th { background: #eee; }
 tr:nth-child(even) td { background: #fafafa; }
 img { max-width: 100%; height: auto; }
+.diagram img { background: #fff; }
 ul.contains-task-list, li:has(> input[type=checkbox]) { list-style: none; }
 li > input[type=checkbox] { margin: 0 .4em 0 -1.3em; }
 .metadata { margin-top: 3em; }
@@ -103,19 +104,51 @@ fn data_uri(base: &Path, url: &str) -> Option<String> {
     Some(format!("data:{mime};base64,{}", base64(&bytes)))
 }
 
-/// Markdown to HTML, with local images put inside the page.
+/// Markdown to HTML, with local images put inside the page and Mermaid diagrams drawn as pictures.
 fn markdown_html(text: &str, base: &Path) -> String {
     let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
-    let events = Parser::new_ext(text, options).map(|e| match e {
-        Event::Start(Tag::Image { link_type, dest_url, title, id }) => {
-            let dest_url = data_uri(base, &dest_url).map_or(dest_url, CowStr::from);
-            Event::Start(Tag::Image { link_type, dest_url, title, id })
+    let mut events = Vec::new();
+    // The events of a Mermaid block, held until its end shows whether it can be drawn.
+    let mut diagram: Option<Vec<Event>> = None;
+    for e in Parser::new_ext(text, options) {
+        match e {
+            Event::Start(Tag::Image { link_type, dest_url, title, id }) => {
+                let dest_url = data_uri(base, &dest_url).map_or(dest_url, CowStr::from);
+                events.push(Event::Start(Tag::Image { link_type, dest_url, title, id }));
+            }
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(ref lang)))
+                if lang.split_whitespace().next().is_some_and(|l| l.eq_ignore_ascii_case("mermaid")) =>
+            {
+                diagram = Some(vec![e]);
+            }
+            Event::End(TagEnd::CodeBlock) if diagram.is_some() => {
+                let mut held = diagram.take().unwrap_or_default();
+                let source: String = held.iter().filter_map(|e| if let Event::Text(t) = e { Some(t.as_ref()) } else { None }).collect();
+                match crate::mermaid::svg(&source) {
+                    Ok(svg) => events.push(Event::Html(CowStr::from(format!(
+                        "<p class=\"diagram\"><img alt=\"Diagram\" src=\"data:image/svg+xml;base64,{}\"></p>\n",
+                        base64(web_svg(&svg).as_bytes())
+                    )))),
+                    Err(_) => {
+                        held.push(e);
+                        events.append(&mut held);
+                    }
+                }
+            }
+            e => match diagram.as_mut() {
+                Some(held) => held.push(e),
+                None => events.push(e),
+            },
         }
-        e => e,
-    });
+    }
     let mut out = String::new();
-    html::push_html(&mut out, events);
+    html::push_html(&mut out, events.into_iter());
     out
+}
+
+/// A diagram for the web browser: the family syspad maps to Ubuntu becomes fonts a browser has.
+fn web_svg(svg: &str) -> String {
+    svg.replace(crate::mermaid::FONT, "Ubuntu, Cantarell, 'Noto Sans', sans-serif")
 }
 
 /// The body of a note as HTML. KB4IT boxes (`!!! kind "title"`) become tinted boxes, also inside list items.
@@ -279,5 +312,27 @@ mod tests {
         assert!(html.contains("src=\"data:image/png;base64,UE5H\""), "{html}");
         assert!(html.contains("src=\"resources/images/missing.png\""));
         assert!(html.contains("src=\"https://x.org/c.png\""));
+    }
+
+    #[test]
+    fn mermaid_becomes_an_image() {
+        let html = body_html("Before.\n\n```mermaid\nflowchart TD\n  A[Start] --> B[End]\n```\n\nAfter.\n", Path::new("."));
+        assert!(html.contains("<p class=\"diagram\"><img alt=\"Diagram\" src=\"data:image/svg+xml;base64,"), "{html}");
+        assert!(!html.contains("<pre") && !html.contains("<script") && !html.contains("flowchart TD"), "{html}");
+        assert!(html.contains("Before.") && html.contains("After."), "{html}");
+    }
+
+    #[test]
+    fn diagram_names_fonts_a_browser_has() {
+        let svg = crate::mermaid::svg("flowchart TD\n  A[Start]").unwrap();
+        let web = web_svg(&svg);
+        assert!(!web.contains(crate::mermaid::FONT) && web.contains("sans-serif"), "{web}");
+    }
+
+    #[test]
+    fn broken_mermaid_stays_code() {
+        let html = body_html("```mermaid\nflowchart TD\n  A -->\n```\n", Path::new("."));
+        assert!(html.contains("<pre><code class=\"language-mermaid\">flowchart TD"), "{html}");
+        assert!(!html.contains("diagram"), "{html}");
     }
 }

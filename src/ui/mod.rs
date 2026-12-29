@@ -14,6 +14,7 @@ mod metadata;
 mod palette;
 mod theme;
 mod preview;
+mod diagrams;
 mod repos;
 mod settings;
 mod sidebar;

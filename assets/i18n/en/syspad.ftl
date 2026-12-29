@@ -1027,3 +1027,7 @@ meta-start-change = Start a change
 meta-start-change-hover = Start a Change record that runs this procedure
 palette-start-change = Start a change from this procedure
 meta-change-started = Change record started. Save it to keep it.
+
+# Mermaid diagrams in the preview
+preview-diagram = Diagram
+preview-diagram-error = Cannot draw this diagram: { $reason }

@@ -12,6 +12,7 @@ pub mod markdown;
 pub mod links;
 pub mod tasks;
 pub mod html;
+pub mod mermaid;
 pub mod search;
 pub mod cli;
 pub mod folder;
