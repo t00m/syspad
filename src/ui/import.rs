@@ -89,7 +89,11 @@ impl SyspadApp {
     /// Takes the work of later starts on the same notes folder.
     pub fn listen(mut self, mut server: Server, ctx: &egui::Context) -> Self {
         let ctx = ctx.clone();
-        server.on_message(move || ctx.request_repaint());
+        server.on_message(move || {
+            ctx.request_repaint();
+            #[cfg(target_os = "linux")]
+            crate::raise::show();
+        });
         self.messages = server.messages();
         self.instance = Some(server);
         self

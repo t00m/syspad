@@ -24,6 +24,7 @@ pub mod opener;
 pub mod backup;
 pub mod import;
 pub mod instance;
+pub mod raise;
 pub mod redact;
 pub mod repos;
 pub mod edit;
