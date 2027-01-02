@@ -71,6 +71,7 @@ Each button shows an icon and its name; hover it to see its shortcut. In a narro
 | Preview | Preview the Markdown (Ctrl+P); pressed while on |
 | Find | Find in this note (Ctrl+G) |
 | Run | Run a command and insert its output (Ctrl+R) |
+| Ask AI | Ask an AI about this note, or let it write a draft; shown when an AI is chosen or an agent is installed |
 | Metadata | The Note's metadata editor (Ctrl+M) |
 | Outline | Show or hide the headings of the note at the right; a note with fewer than two headings shows none |
 | Aa | Text size, theme and font |
@@ -533,6 +534,9 @@ syspad [--notes DIR] --open NOTE                           open the window on a 
 syspad [--notes DIR] --edit FILE...                        edit files where they are
 syspad [--notes DIR] --list [--json]                       list the notes, newest first
 syspad [--notes DIR] --tasks [--json]                      list open records and open boxes
+syspad [--notes DIR] [-p PROJECT] --search TEXT [--json]   list the notes that hold every word
+syspad [--notes DIR] [--redact] --show NOTE [--json]       print the text of a note
+syspad [--notes DIR] --mcp [--local]                       let an agent read the notes, see **AI and agents**
 ```
 
 Examples:
@@ -544,7 +548,7 @@ syspad -p web01 --template Incident -t "nginx is down" --run "systemctl status n
 ```
 
 - `--template NAME` also works with `-` and `--run`: the note starts from that template, and the captured text goes where the template has `{{input}}`. Without that mark it goes in a section of its own before **References**.
-- `--list` prints the file name, project and title of each note, with a tab between them. `--tasks` prints the due date, type, status, file name and title. `--json` gives the same to other programs, with more fields.
+- `--list` prints the file name, project and title of each note, with a tab between them. `--tasks` prints the due date, type, status, file name and title. `--search` prints the file name, project, title and the line that matches. `--json` gives the same to other programs, with more fields.
 
 ### Edit files where they are
 
@@ -558,11 +562,123 @@ syspad -p web01 --template Incident -t "nginx is down" --run "systemctl status n
 
 If a window is already open on the same notes folder, a new start hands its work to that window instead of opening a second one.
 
+## AI and agents
+
+An AI reads nothing until you open a project to it. **☰ > AI and agents…** is where you choose, for each project:
+
+- **Closed**: no AI gets its notes from syspad. This is how every project starts.
+- **AI on this computer**: only an AI that runs here, such as a local model.
+- **Online AI too**: also an AI on a remote service, such as Claude or Gemini. What it reads goes to that service.
+
+**Projects without a choice** sets the rest, new projects included. Set it to **Online AI too** to open everything but the projects you close.
+
+Known passwords, tokens and keys are always hidden. An agent that reads the notes itself sees the names of hosts and customers, so keep a project closed when its notes must not leave. The choices are in `.syspad.access` in the notes folder. They stay on this computer: sync leaves them out.
+
+### Your AI
+
+**Your AI** in the same window is the one syspad asks. It starts at **No AI**. Choose one of these:
+
+- **Claude Code** or **Codex**: the program you have installed, with its own sign-in. For a question from syspad it gets no tools, so it can't read files or run commands.
+- **Another program**: a command that reads the question from its input and prints the answer.
+- **Claude**, **Gemini**, or **OpenAI or compatible**: the service itself, with an API key. The service charges for its use. **List models** shows the models of your key.
+- **Model on this computer**: Ollama, llama.cpp or another server that speaks like OpenAI, at its address. It counts as an AI on this computer only if the address is `localhost`, and not for the `cloud` models of Ollama, which run online.
+
+**Save key** puts an API key in the password store of your system: the keyring on Linux, which needs `secret-tool`, or the Credential Manager of Windows. It never goes to a file. Without a password store, syspad keeps the key until it closes. Services are reached with `curl`.
+
+### Send notes to an AI
+
+**Send to AI…** is in the menu of a note, in the command palette, and below the list when several notes are selected. Notes of projects that are closed to the AI are left out.
+
+1. Write what the AI should do.
+2. Read the text below it. It is exactly what is sent, and its coloured parts are hidden. To hide more, select it and press **Hide selection**. Your notes don't change.
+3. Choose where it goes: the answer can show next to the note, or the text opens in your agent, where you go on.
+4. Press **Send**.
+
+With **Replace names before sending**, names get a stand-in such as `HOST-1`, `ADDRESS-1`, `MAIL-1` or `NAME-1`. An answer in syspad has the real names again. An agent that opens in its own window keeps the stand-ins.
+
+- syspad finds addresses, hosts with a domain, hosts such as `db01`, and the values of `Server`, `Host`, `Customer`, `Company` and `Author` in any note.
+- **Your own words** adds others, such as customers, one per line. They are in `.syspad.names` in the notes folder and are not synced.
+- It can't know every name. Read the text before you send it.
+
+Claude can pass a question that it declines to another Claude model, which then answers.
+
+### Ask about a note
+
+**Ask AI** in the top bar opens the same window for the open note, with the text as it is now, saved or not. **What** is the task:
+
+| Task | What you get |
+|---|---|
+| Ask about the note | An answer to your question |
+| Explain the selection | What the selected text means. Only the selection is sent. It is also in the right-click menu of the editor |
+| Review the change | What is missing: a rollback, a check for each step, and which commands are risky |
+| Suggest metadata | Values for Topic, Scope, Product and Tag |
+| Write an incident from text | A draft from logs, a chat or an e-mail that you paste, with its timeline |
+| Write a change from text | The same, as a change |
+| Write a procedure from the incident | A draft of the steps that solved it, with a link to the incident |
+| Write a handover report | What happened in the last days and what is still open, with links to the notes |
+
+The list shows the tasks that fit the note: a review needs a change or a procedure, and a procedure needs an incident. Each task is also in the command palette, where its name starts with **AI:**. syspad adds rules for the answer to your request; you see them in the text before you send it.
+
+- An answer shows at the right of the note. **Insert in the note** puts it at the cursor, or at the end when the cursor is in the metadata or the preview is on. **Ask again** brings back your question.
+- Code in an answer has no Run button. Read a command before you copy it.
+- Suggested metadata shows with a tick for each property, next to the value the note has. Values no note uses yet are marked. **Apply** writes the ticked ones, and you save the note.
+- A draft opens in **Proposals**. What its metadata still lacks is listed there. **Accept** saves it, **Discard** drops it. A fact that the text does not give is marked **Missing**.
+- A handover takes the notes of the last 7 days, or as many as you choose, and the older records that are still open. It can be about one project.
+- **Save request…** keeps your own words under a name, and **My requests** brings them back. They are in `.requests.json` in the notes folder and are synced with git.
+
+### Connect an agent
+
+An agent such as Claude Code can use your notes as a source. Ask it "how did we fix the full archive area last time?" and it answers with the names of the notes.
+
+1. Open at least one project in **☰ > AI and agents…**.
+2. Under **Connect an agent**, press **Copy for Claude Code**, **Copy for Codex**, or the one for another agent, which gives JSON for its MCP settings.
+3. Run the command once in a terminal, and start the agent again.
+
+The agent can search, read a note, follow its links, find similar notes and list open work. It can't change a note, only propose a change. It also gets ready questions, such as a handover of the last days; Claude Code lists them when you type `/`.
+
+- Tick **The agent's AI runs on this computer** before you copy when the agent uses a local model.
+- **What AI has read** lists each time an agent used the notes or you sent some, and which ones. The text of the notes is not kept there.
+- **Write AGENTS.md** puts a guide in the notes folder, for agents that read its files themselves. It never replaces a file of your own.
+- An agent that may read files or run commands on your computer can also read the notes without syspad. Your choices here don't stop that.
+
+### Proposals
+
+The drafts of **Ask AI** wait here. A connected agent can also propose a new note, or changes to a note of a project open to it. Ask it, for example, "propose a note about what we just did". Nothing is written until you accept it.
+
+1. **1 proposal** shows in the status bar. Click it, or choose **Proposals** in the command palette.
+2. Read the reason and the differences: lines with `-` go, lines with `+` come.
+3. Press **Accept** to save the note and open it, or **Discard** to drop the proposal.
+
+- syspad checks the metadata with the KB4IT rules first. A proposal with wrong metadata goes back to the agent with the reason, and you don't see it.
+- A proposal can't touch a hidden secret, and one that holds a password, token or key goes back too.
+- If the note changed since and the proposal no longer fits, discard it and ask again. Text that is not saved is never written over: save the note first.
+- Proposals are in `.syspad-proposals` in the notes folder. They stay on this computer: sync leaves them out.
+
+### Search by meaning
+
+Finds notes by what they say: "no space left" finds "Disk full". It uses a language model on this computer. Your notes and searches don't leave it, and it has nothing to do with the projects you open to an AI.
+
+1. Press **Download** under **Search by meaning** in **☰ > AI and agents…**. The model is 124 MB and comes once from huggingface.co, which needs `curl`.
+2. syspad reads the notes in the background, about a minute for every 70 notes. Later it reads only what changed.
+3. Press the brain next to the search box in the Notes view, and type a few words or a question.
+
+- The closest notes come first, at most 20, each with the line that fits best. The project, period and metadata filters still count.
+- It finds notes in another language too, but less well: the right one is often not the first.
+- There is always a closest note, even if none fits. To find an exact word, a host or an error code, press the brain again and search by words.
+- The model takes about 200 MB of memory while it works. After two minutes without use most of it is free again.
+- **Remove the model** deletes it and what it noted about your notes. Both are in the `model` folder next to the default notes folder, and are never synced.
+- The model is multilingual-e5-small by intfloat, under the MIT licence.
+
+### Without any AI
+
+- **Similar incidents**: the preview of an incident that is still open lists past incidents that share its rare words or its systems.
+- **Needs care**, at the end of the Tasks view: drafts older than 30 days, records open for more than 60 days, and notes that say nearly the same.
+
 ## Omarchy
 
 On [Omarchy](https://omarchy.org) syspad follows the theme (see **Theme**), and a second start brings its window to the front from any workspace.
 
-- **Send to agent…** in the menu of a note opens your coding agent with a copy of the note and your request. Passwords, tokens and private keys that syspad knows are hidden in the copy. Read the note first: the agent may send its text to an online service.
+- **Send to AI…** can open your coding agent with the text, without any choice in **Your AI**. See **AI and agents**.
 - The package has a bar widget with the due records, a menu to find notes, and ways to save the clipboard, a crash or an update as a note. Nothing of it runs until you set it up: see `/usr/share/syspad/omarchy/README.md`.
 
 ## Command palette and quick open

@@ -1039,17 +1039,6 @@ preview-diagram-error = No se puede dibujar este diagrama: { $reason }
 
 run-terminal = Ejecutar en terminal
 run-terminal-hover = Ejecutar en la ventana de terminal, para órdenes que piden una contraseña o necesitan una pantalla. La salida se queda allí.
-note-agent = Enviar al agente…
-agent-title = Enviar al agente
-agent-about = Tu agente de programación se abre con una copia de { $name }. El agente puede enviar su texto a un servicio en línea.
-agent-hidden = { $n ->
-    [0] No se han encontrado secretos. Lee la nota antes de enviarla.
-    [one] 1 secreto está oculto en la copia. Lee la nota antes de enviarla.
-   *[other] { $n } secretos están ocultos en la copia. Lee la nota antes de enviarla.
-}
-agent-hint = ¿Qué debe hacer el agente? Por ejemplo: encontrar la causa de este error
-agent-send = Enviar
-agent-sent = { $name } enviada al agente
 templates-not-found = No hay ninguna plantilla llamada { $name }
 outside-file = Archivo externo
 outside-not-a-file = no es un archivo normal
@@ -1084,3 +1073,220 @@ editor-fold-hover = Mostrar u ocultar el bloque de metadatos en el editor
 empty-folder = Esta carpeta aún no tiene notas.
 empty-new = Escribir una nota
 empty-other = Elegir otra carpeta…
+
+menu-ai = IA y agentes…
+menu-ai-hover = Qué proyectos puede leer una IA y cómo conectar un agente
+ai-title = IA y agentes
+ai-about = Una IA no lee nada hasta que le abras aquí un proyecto. Los secretos conocidos siempre se ocultan. Estas opciones se quedan en este equipo y no se sincronizan.
+ai-projects = Proyectos
+ai-default = Proyectos sin elección
+ai-default-hover = También vale para los proyectos nuevos
+ai-closed = Cerrado
+ai-local = IA en este equipo
+ai-remote = También IA en línea
+ai-as-above = Como arriba ({ $level })
+ai-notes = { $n ->
+    [one] { $n } nota
+   *[other] { $n } notas
+}
+ai-connect = Conectar un agente
+ai-connect-about = Un agente puede buscar y leer las notas de los proyectos abiertos. No puede cambiarlas. Copia el comando y ejecútalo una vez en un terminal.
+ai-connect-local = La IA del agente funciona en este equipo
+ai-connect-local-hover = Entonces lee también los proyectos abiertos solo a una IA en este equipo
+ai-connect-other = otro agente (JSON)
+ai-copy-for = Copiar para { $name }
+ai-copied-command = Copiado. Ejecuta el comando en un terminal y reinicia el agente.
+ai-copied-json = Copiado. Pégalo en los ajustes MCP del agente.
+ai-guide = Escribir AGENTS.md
+ai-guide-hover = Un archivo en la carpeta de notas que explica a los agentes cómo son las notas
+ai-guide-done = AGENTS.md está en la carpeta de notas
+ai-guide-yours = La carpeta de notas tiene un AGENTS.md tuyo. No se ha cambiado.
+ai-cant-save = No se puede guardar: { $error }
+ai-limits = Un agente que pueda leer archivos o ejecutar comandos en este equipo también puede leer las notas sin Syspad. Estas opciones no lo impiden.
+ai-log-empty = Nada todavía.
+preview-similar = Incidentes parecidos
+tasks-care = Necesitan atención
+tasks-care-drafts = Borradores antiguos
+tasks-care-draft = { $n ->
+    [one] Borrador desde hace { $n } día
+   *[other] Borrador desde hace { $n } días
+}
+tasks-care-records = Abiertos hace mucho
+tasks-care-record = { $n ->
+    [one] Abierto desde hace { $n } día
+   *[other] Abierto desde hace { $n } días
+}
+tasks-care-copies = Casi copias
+tasks-care-copy = Casi igual que: { $title }
+
+note-agent = Enviar a la IA…
+agent-title = Enviar a la IA
+agent-to = Para:
+agent-yours = tu agente de programación
+agent-open = Abrir { $name }
+agent-open-hover = El agente se abre en su propia ventana con este texto y sigues allí
+agent-here-hover = La respuesta se muestra junto a la nota
+agent-stays = Esta IA funciona en este equipo. El texto se queda aquí.
+agent-leaves = Este texto sale de tu equipo y va a un servicio en línea.
+agent-closed = No se incluyen, porque estos proyectos están cerrados para esta IA: { $projects }
+agent-hint = ¿Qué debe hacer la IA? Por ejemplo: busca la causa de este error
+agent-exact = Este es el texto exacto que se envía. Las partes en color están ocultas. Selecciona más texto para ocultarlo.
+agent-hide = Ocultar selección
+agent-hide-hover = Oculta el texto seleccionado en todo lo que se envía. Tus notas no cambian.
+agent-unhide = Mostrar de nuevo
+agent-count = Oculto: { $secrets } secretos, { $names } nombres. { $size } caracteres.
+agent-too-long = El texto es demasiado largo. Envía menos notas.
+agent-names-failed = No se pueden reemplazar los nombres, así que no se puede enviar nada: { $error }
+agent-send = Enviar
+agent-sent = { $n ->
+    [one] { $n } nota enviada al agente
+   *[other] { $n } notas enviadas al agente
+}
+agent-no-terminal = No se encontró un terminal donde abrir el agente
+agent-asking = Esperando la respuesta, { $secs } s
+agent-stop = Detener
+agent-answer = Respuesta, con los nombres reales. Una IA puede equivocarse: compruébala antes de usarla.
+agent-cut = La respuesta era demasiado larga y termina antes de tiempo.
+agent-copy = Copiar
+agent-again = Preguntar de nuevo
+ai-log = Lo que ha leído la IA
+ai-yours = Tu IA
+ai-yours-about = La IA a la que pregunta syspad cuando pulsas Enviar a la IA. No se envía nada antes de que veas el texto.
+ai-ask = Preguntar a
+ai-service-off = Ninguna IA
+ai-service-command = Otro programa
+ai-service-key = { $name }, con una clave de API
+ai-service-openai = OpenAI o compatible, con una clave de API
+ai-service-local = Modelo en este equipo (Ollama, llama.cpp)
+ai-command = Comando
+ai-command-hint = Lee la pregunta de su entrada y escribe la respuesta
+ai-address = Dirección
+ai-key = Clave de API
+ai-key-hint = Pega una clave para guardarla
+ai-key-hint-local = Solo si tu servidor la pide
+ai-key-keep = Guardar clave
+ai-key-keep-hover = La clave va al almacén de contraseñas del sistema, nunca a un archivo
+ai-key-forget = Quitar clave
+ai-key-stored = La clave está en el almacén de contraseñas.
+ai-key-session = Aquí no hay almacén de contraseñas. La clave se conserva hasta que se cierre syspad.
+ai-key-forgotten = Se quitó la clave.
+ai-key-failed = El almacén de contraseñas no quitó la clave.
+ai-model = Modelo
+ai-model-hint = Nombre del modelo
+ai-model-hint-program = Vacío para el habitual
+ai-models = Listar modelos
+ai-models-hover = Pregunta al servicio qué modelos tiene. No se envía ninguna nota.
+ai-models-pick = Elige un modelo
+ai-models-found = { $n ->
+    [one] { $n } modelo encontrado
+   *[other] { $n } modelos encontrados
+}
+ai-needs = Recibe notas de proyectos con el nivel: { $level }
+ai-names = Reemplazar nombres antes de enviar
+ai-names-hover = Equipos, direcciones y tus propias palabras pasan a ser HOST-1 o NAME-1, y vuelven en la respuesta
+ai-words = Tus propias palabras, como clientes, una por línea
+ai-words-hint = Acme
+ai-problem-off = Elige una IA en IA y agentes.
+ai-problem-command = Escribe el comando que se ejecutará.
+ai-problem-model = Elige un modelo.
+ai-problem-address = La dirección no es válida. Tiene la forma https://host/v1.
+ai-problem-http = Esta dirección necesita https, o el texto podría leerse en el camino.
+ai-problem-program = El programa { $name } no está instalado.
+ai-problem-no-key = No hay clave de API. Guarda una en IA y agentes.
+ai-problem-key = El servicio no aceptó la clave: { $error }
+ai-problem-service = El servicio respondió con el error { $status }: { $error }
+ai-problem-refused = La IA no quiso responder a esto.
+ai-problem-empty = La IA no dio respuesta.
+ai-problem-time = La IA tardó demasiado.
+ai-problem-stopped = Detenido
+ai-problem-failed = No funcionó: { $error }
+proposals-title = Propuestas
+proposals-count-hover = Una IA quiere escribir algo. Míralo aquí
+proposals-count = { $n ->
+    [one] { $n } propuesta
+   *[other] { $n } propuestas
+}
+proposals-none = No hay propuestas pendientes.
+proposal-previous = Anterior
+proposal-next = Siguiente
+proposal-of = { $at } de { $count }
+proposal-new = Nota nueva en { $project }
+proposal-edit = Cambio en { $note }
+proposal-from = De { $agent }, { $when }
+proposal-gap = { $n ->
+    [one] { $n } línea sin cambios
+   *[other] { $n } líneas sin cambios
+}
+proposal-more = { $n ->
+    [one] { $n } línea más no se muestra
+   *[other] { $n } líneas más no se muestran
+}
+proposal-check = Una IA puede equivocarse: revísalo antes de aceptarlo.
+proposal-accept = Aceptar
+proposal-discard = Descartar
+proposal-moved = La nota ha cambiado y esta propuesta ya no encaja. Descártala y pregunta otra vez a la IA.
+proposal-secret = Este cambio tocaría un secreto, así que no se puede hacer.
+proposal-nothing = La nota ya dice esto.
+proposal-unsaved = La nota tiene texto sin guardar. Guárdala primero.
+proposal-changed = La nota acaba de cambiar. Mira otra vez las diferencias.
+proposal-failed = No ha funcionado: { $error }
+ask-what = Qué
+ask-task-ask = Preguntar sobre la nota
+ask-task-explain = Explicar la selección
+ask-task-review = Revisar el cambio
+ask-task-metadata = Sugerir metadatos
+ask-task-incident = Escribir un incidente a partir de un texto
+ask-task-change = Escribir un cambio a partir de un texto
+ask-task-procedure = Escribir un procedimiento a partir del incidente
+ask-task-handover = Escribir un informe de traspaso
+ask-first-explain = Explica este texto.
+ask-first-review = Revisa este cambio antes de hacerlo.
+ask-first-metadata = Sugiere metadatos para esta nota.
+ask-first-incident = Escribe un incidente a partir de este texto.
+ask-first-change = Escribe un cambio a partir de este texto.
+ask-first-procedure = Escribe un procedimiento a partir de este incidente.
+ask-first-handover = Escribe un informe de traspaso a partir de estas notas.
+ask-paste = Texto que se usa
+ask-paste-hint = Pega aquí registros, un chat o un correo
+ask-project = Proyecto de la nota
+ask-days = Días atrás
+ask-only = Proyecto
+ask-all = Todos los proyectos
+ask-nothing = No hay texto que enviar.
+ask-needs-ai = Esto necesita una IA que responda en syspad. Elige una en IA y agentes.
+ask-saved = Mis peticiones
+ask-save = Guardar petición…
+ask-save-hover = Guarda esta petición con un nombre. Se sincroniza con las notas
+ask-remove = Quitar petición
+ask-save-cancel = No guardar
+ask-bar = Preguntar a la IA
+ask-bar-hover = Pregunta sobre esta nota, o deja que una IA escriba un borrador
+answer-close = Cerrar
+answer-insert = Insertar en la nota
+answer-insert-hover = En el cursor, o al final. La nota la guardas tú
+answer-now = La nota tiene: { $value }
+answer-new = Sin usar hasta ahora: { $values }
+answer-apply = Aplicar
+answer-apply-hover = Pone los valores marcados en los metadatos. La nota la guardas tú
+answer-applied = Los metadatos han cambiado. Revísalos y guarda la nota.
+answer-other-note = Esto es sobre otra nota. Abre esa nota para aplicarlo.
+answer-no-metadata = La nota aún no tiene metadatos. Añádelos primero y luego aplica.
+answer-no-suggestions = La IA no ha sugerido nada que encaje. Esta es su respuesta:
+proposal-problems = Queda por corregir:
+palette-ask = IA: { $name }
+ask-choose = (elegir)
+meaning-damaged = El archivo descargado está dañado. Inténtalo de nuevo.
+meaning-title = Buscar por significado
+meaning-about = Encuentra notas por lo que dicen, no solo por sus palabras: «sin espacio libre» encuentra «Disco lleno» y, a veces, notas en otro idioma. Funciona en este equipo y ningún texto sale de él.
+meaning-needs = Necesita un modelo de lenguaje de huggingface.co: una descarga de { $size } MB.
+meaning-download = Descargar
+meaning-arrived = { $now } de { $all } MB
+meaning-use = Usar la búsqueda por significado
+meaning-reading = Leyendo las notas: { $part } %
+meaning-remove = Quitar el modelo
+meaning-remove-hover = Borra el modelo y lo que anotó sobre tus notas. Las notas se quedan
+meaning-failed = La búsqueda por significado no funciona: { $error }
+meaning-closest = Primero las de significado más cercano
+meaning-closest-hover = Las notas más cercanas a tu búsqueda, 20 como mucho. Siempre hay una más cercana, aunque ninguna encaje
+meaning-on = Buscar por significado
+meaning-off = Buscar por palabras

@@ -3,6 +3,7 @@
 use eframe::egui;
 
 use super::SyspadApp;
+use crate::asks::Task;
 
 const PICKER_ID: &str = "project-picker";
 const EDITOR_ID: &str = "note-editor";
@@ -210,6 +211,13 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             if run.on_hover_text(crate::tr!("editor-run-hover")).clicked() {
                 app.open_command();
             }
+            if app.has_agent() {
+                let ask = count(bar_button(ui, ph::SPARKLE, &crate::tr!("ask-bar"), None, compact));
+                if ask.on_hover_text(crate::tr!("ask-bar-hover")).clicked() {
+                    let task = if app.session.text.trim().is_empty() { Task::Incident } else { Task::Ask };
+                    app.ask_ai(task, &ui.ctx().clone());
+                }
+            }
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
             let start = ui.cursor().right();
@@ -247,6 +255,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     super::find::show(app, ui);
     super::metadata::show(app, ui);
     outline(app, ui);
+    super::answer::show(app, ui);
     // Font size and family apply to this area only.
     if ui.ctx().cumulative_pass_nr() > app.fonts_pass && app.style_ready {
         crate::fonts::editor_style(ui.style_mut(), app.settings.font_size);
@@ -256,7 +265,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         let mark = app.find.current.as_ref().map(|c| (byte_at(&app.session.text, c.start), scroll));
         let goto = app.goto.take();
         let base = app.session.outside().and_then(std::path::Path::parent).unwrap_or(app.store.dir()).to_path_buf();
-        let backlinks = app.backlinks().to_vec();
+        let lists = [(crate::tr!("preview-similar"), app.similar().to_vec()), (crate::tr!("preview-linked-from"), app.backlinks().to_vec())];
         let tab = app.tabs[app.active].editor;
         let ticket = super::metadata::applies(app).then(|| super::preview::Ticket::of(&app.session.text)).flatten();
         // The preview is a page of its own colour, with code on a tint that reads on it.
@@ -267,7 +276,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 let v = ui.visuals_mut();
                 v.faint_bg_color = code;
                 v.code.bg_color = code;
-                super::preview::show(ui, &app.session.text, tab, mark, goto, Some(&base), &backlinks, ticket.as_ref())
+                super::preview::show(ui, &app.session.text, tab, mark, goto, Some(&base), &lists, ticket.as_ref())
             })
             .inner;
         match clicked {
@@ -399,6 +408,10 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             }
             if ui.button(crate::tr!("editor-run-command")).clicked() {
                 app.open_command();
+                ui.close();
+            }
+            if app.has_agent() && !editor_selection(app, &ctx).trim().is_empty() && ui.button(crate::tr!("ask-task-explain")).clicked() {
+                app.ask_ai(Task::Explain, &ctx);
                 ui.close();
             }
             if ui.button(crate::tr!("editor-link")).on_hover_text(crate::tr!("editor-link-hover")).clicked() {

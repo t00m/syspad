@@ -31,6 +31,8 @@ pub(super) struct SidebarState {
     pub query: String,
     /// The search is a regular expression.
     pub regex: bool,
+    /// The search looks for notes with a similar meaning.
+    pub meaning: bool,
     /// The notes show as a tree while browsing, or in a search. Off is the default layout, a list by day.
     pub browse_tree: bool,
     pub search_tree: bool,
@@ -80,6 +82,7 @@ impl Default for SidebarState {
             open_repos: false,
             query: String::new(),
             regex: false,
+            meaning: false,
             browse_tree: false,
             search_tree: false,
             project: None,
@@ -284,7 +287,7 @@ pub(super) struct OpenNotes {
     pub active: Option<PathBuf>,
     /// Repositories a note can move to, as index and name.
     pub targets: Vec<(usize, String)>,
-    /// The desktop has a coding agent to send notes to.
+    /// There is an AI to send notes to.
     pub agent: bool,
     /// Rows can be dragged into other programs.
     pub drag: bool,
@@ -373,7 +376,9 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
 /// Does what a note menu or a row click asked for, from any view or a tab.
 pub(super) fn run_row_action(app: &mut SyspadApp, action: RowAction, ctx: &egui::Context) {
     // Only the Notes view has a search; its results open at the match.
-    let query = if app.sidebar.tab == Tab::Notes { app.sidebar.query.clone() } else { String::new() };
+    // Notes found by meaning rarely have its words.
+    let words = !(app.sidebar.meaning && app.meaning.is_on());
+    let query = if app.sidebar.tab == Tab::Notes && words { app.sidebar.query.clone() } else { String::new() };
     match action {
         RowAction::Open(meta) => {
             app.sidebar.selection = Selection { paths: BTreeSet::new(), anchor: Some(meta.path.clone()) };
@@ -392,7 +397,7 @@ pub(super) fn run_row_action(app: &mut SyspadApp, action: RowAction, ctx: &egui:
         RowAction::Export(meta) => app.open_export(vec![meta.path]),
         RowAction::ExportMdzip(meta) => app.open_export_mdzip(vec![meta.path]),
         RowAction::ExportHtml(meta) => app.open_export_html(meta.path),
-        RowAction::Agent(meta) => app.open_agent(&meta),
+        RowAction::Agent(meta) => app.open_agent(&[meta]),
         RowAction::ShowInNotes(meta) => show_in_notes(app, meta, ctx),
         RowAction::CopyPath(meta) => app.copy_to_clipboard(ctx, super::carry::full(&meta.path)),
         RowAction::CopyName(meta) => app.copy_to_clipboard(ctx, super::note_name(&meta.path)),
@@ -462,6 +467,10 @@ fn menu(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 app.show_settings = true;
                 ui.close();
             }
+            if ui.button(crate::tr!("menu-ai")).on_hover_text(crate::tr!("menu-ai-hover")).clicked() {
+                super::ai::open(app);
+                ui.close();
+            }
             ui.separator();
             if ui.button(help).on_hover_text(help_hover).clicked() {
                 app.help.open = true;
@@ -504,6 +513,9 @@ fn selection_bar(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 let paths: Vec<String> = notes.iter().map(|n| super::carry::full(&n.path)).collect();
                 app.copy_to_clipboard(&ui.ctx().clone(), paths.join("\n"));
             }
+            if app.has_agent() && ui.button(crate::tr!("note-agent")).clicked() {
+                app.open_agent(&notes);
+            }
             let marked = notes.iter().all(|n| app.bookmarks.contains(&n.path));
             if ui.button(bookmark_label(marked)).clicked() {
                 app.bookmark_all(&notes);
@@ -539,6 +551,18 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
             let tip = if s.regex { crate::tr!("find-regex-off") } else { crate::tr!("find-regex-on") };
             if ui.selectable_label(s.regex, ".*").on_hover_text(tip).clicked() {
                 s.regex = !s.regex;
+                s.meaning &= !s.regex;
+            }
+            if app.meaning.is_on() {
+                let name = crate::tr!("meaning-title");
+                let glyph = icon_text(ui, egui_phosphor::regular::BRAIN, "");
+                let toggle = ui.add(egui::Button::selectable(s.meaning, glyph));
+                toggle.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, s.meaning, &name));
+                let tip = if s.meaning { crate::tr!("meaning-off") } else { crate::tr!("meaning-on") };
+                if toggle.on_hover_text(tip).clicked() {
+                    s.meaning = !s.meaning;
+                    s.regex &= !s.meaning;
+                }
             }
             let edit = egui::TextEdit::singleline(&mut s.query).hint_text(crate::tr!("sidebar-search")).desired_width(ui.available_width());
             ui.add(edit)
@@ -584,12 +608,22 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     if app.dictionary.notes > 0 {
         metadata_filter(ui, &app.dictionary, s);
     }
-    super::searches::save_row(ui, s);
+    let by_meaning = s.meaning && app.meaning.is_on() && !s.query.trim().is_empty();
+    if !by_meaning {
+        super::searches::save_row(ui, s);
+    }
     ui.separator();
     // Recent never limits a search or a metadata filter. Without them, the notes it hides are counted, from the same search.
     let recent = matches!(s.period, Period::Recent(_));
     let tree = s.as_tree();
     let asked = if recent { Period::All } else { s.period };
+    if by_meaning {
+        let all = s.cache.rows(&app.index, app.index_gen, ("", false), s.project.as_deref(), asked, &s.meta_filters);
+        let found = app.meaning.closest(&s.query, all);
+        let rows: Vec<_> = found.iter().map(|(m, line)| (m, line.as_str())).collect();
+        app.meaning.heading(ui);
+        return note_list(ui, &rows, &app.bookmarks, s.facts.as_ref().map(|f| &f.1), &mut s.selection, &open, Shape::Ranked, &mut s.scroll_to);
+    }
     let found = s.cache.rows(&app.index, app.index_gen, (&s.query, s.regex), s.project.as_deref(), asked, &s.meta_filters);
     let limit = recent && s.query.trim().is_empty() && s.meta_filters.is_empty();
     let rows: Vec<_> =
@@ -1261,6 +1295,8 @@ enum Row {
 enum Shape<'a> {
     /// A flat list outside the Notes view.
     Bookmarks,
+    /// The Notes view, the best match first.
+    Ranked,
     /// A list in the Notes view, under a line per day.
     List,
     /// Under year, month and day rows, with the rows that are open and the search text.
@@ -1287,7 +1323,7 @@ fn note_list(
     }
     let newest = list[0].0.timestamp.date();
     let rows: Vec<Row> = match &mut shape {
-        Shape::Bookmarks => (0..list.len()).map(Row::Note).collect(),
+        Shape::Bookmarks | Shape::Ranked => (0..list.len()).map(Row::Note).collect(),
         Shape::List => {
             let mut rows = Vec::new();
             let mut day = None;
@@ -1381,7 +1417,7 @@ fn note_list(
                     active: open.active.as_ref() == Some(&n.path),
                     time_format,
                     // The day is above it, or in front of its time.
-                    day_shown: !matches!(shape, Shape::Bookmarks),
+                    day_shown: !matches!(shape, Shape::Bookmarks | Shape::Ranked),
                     drag: open.drag,
                 };
                 let resp = note_row(ui, n, text, facts.and_then(|f| f.get(&n.path)), look, today);

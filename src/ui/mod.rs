@@ -1,5 +1,6 @@
 //! The syspad window.
 
+mod ai;
 mod carry;
 mod command;
 mod dialog;
@@ -11,12 +12,15 @@ mod format;
 mod help;
 mod import;
 mod mdzip;
+mod meaning;
 mod metadata;
 mod palette;
+mod proposals;
 mod theme;
 mod look;
 mod outside;
 mod agent;
+mod answer;
 mod preview;
 mod diagrams;
 mod repos;
@@ -187,8 +191,14 @@ pub struct SyspadApp {
     /// Open `Run a command` dialog, and the last command it ran.
     command: Option<command::CommandDialog>,
     last_command: String,
-    /// The open window that sends a note to the agent of the desktop.
+    /// The AI the user chose, and the keys of services.
+    assistant: crate::assistant::Choice,
+    keys: crate::keys::Keys,
+    /// The open window that sends notes to an AI.
     agent_dialog: Option<agent::AgentDialog>,
+    /// The last question to the AI, and its answer.
+    answer: Option<answer::AnswerPanel>,
+    meaning: meaning::Meaning,
     /// How git is started; tests isolate it from the user's git config.
     git_options: crate::git::Options,
     sync: sync::SyncState,
@@ -207,6 +217,13 @@ pub struct SyspadApp {
     palette: Option<palette::Palette>,
     /// The open list of open notes, and the corner of its button that it hangs from.
     switcher: Option<switcher::Switcher>,
+    ai_window: Option<ai::AiWindow>,
+    /// What AI proposes to write, the state of its folder when it was read, and the open window.
+    proposals: Vec<crate::proposals::Proposal>,
+    proposals_stamp: Option<std::time::SystemTime>,
+    proposal_window: Option<proposals::Window>,
+    /// Past incidents like the open one of the active tab.
+    similar: Backlinks,
     switcher_at: Option<egui::Pos2>,
     /// Files on their way to another program.
     carry: carry::Carry,
@@ -309,7 +326,11 @@ impl SyspadApp {
             messages: None,
             command: None,
             last_command: String::new(),
+            assistant: Default::default(),
+            keys: Default::default(),
             agent_dialog: None,
+            answer: None,
+            meaning: Default::default(),
             git_options: crate::git::Options::default(),
             sync: sync::SyncState::default(),
             drafts_root: None,
@@ -320,6 +341,11 @@ impl SyspadApp {
             table: None,
             palette: None,
             switcher: None,
+            ai_window: None,
+            proposals: Vec::new(),
+            proposals_stamp: None,
+            proposal_window: None,
+            similar: (None, Vec::new()),
             switcher_at: None,
             carry: Default::default(),
         };
@@ -343,6 +369,8 @@ impl SyspadApp {
         }
         app.use_drafts(folders.drafts_dir());
         app.repos = folders.repos();
+        app.assistant = crate::assistant::Choice::parse(&folders.text().unwrap_or_default());
+        app.meaning = meaning::Meaning::of(&folders);
         app.folders = Some(folders);
         app.load_look();
         app.remember_repo();
@@ -415,6 +443,7 @@ impl SyspadApp {
         {
             self.status = Some(crate::tr!("folder-shared", path = dir.display().to_string()));
         }
+        self.answer = None;
         self.bookmarks = Bookmarks::load(&dir);
         self.searches = crate::searches::Searches::load(&dir);
         self.layout = crate::layout::Layout::load(&dir);
@@ -477,6 +506,7 @@ impl SyspadApp {
         self.searches.reload();
         self.reload_templates();
         self.reload_attachments();
+        self.load_proposals();
         self.lists_changed();
     }
 
@@ -488,6 +518,7 @@ impl SyspadApp {
             if folder_stamp(self.store.dir()) != self.folder_stamp {
                 self.rescan();
             }
+            self.watch_proposals();
             self.reload_colours(ctx);
         }
         ctx.request_repaint_after_secs((self.next_watch - now) as f32);
@@ -809,12 +840,22 @@ impl SyspadApp {
 
     /// Notes that link to the note with this file name, as label and file name.
     fn backlink_rows(&self, name: &str) -> Vec<(String, String)> {
-        let label = |m: &NoteMeta| {
-            let title = crate::links::plain_title(&m.title);
-            let title = if title.is_empty() { note_name(&m.path) } else { title.to_string() };
-            format!("{title} · {}", m.project)
-        };
-        self.index.linking_to(name).into_iter().map(|m| (label(m), note_name(&m.path))).collect()
+        self.index.linking_to(name).into_iter().map(|m| (note_label(m), note_name(&m.path))).collect()
+    }
+
+    /// For an open incident, the past incidents most like it, as label and file name.
+    fn similar(&mut self) -> &[(String, String)] {
+        let path = self.session.meta.as_ref().map(|m| m.path.clone());
+        let key = path.map(|p| (p, self.index_gen));
+        if self.similar.0 != key {
+            let text = &self.session.text;
+            let rows = key.as_ref().filter(|_| crate::tasks::is_open_incident(text)).map(|(path, _)| {
+                let found = self.index.similar(text, Some(&note_name(path)), Some("Incident"), 5);
+                found.into_iter().map(|(m, _)| (format!("{} · {}", note_label(m), m.timestamp.format("%Y-%m-%d")), note_name(&m.path))).collect()
+            });
+            self.similar = (key, rows.unwrap_or_default());
+        }
+        &self.similar.1
     }
 
     /// Notes that link to the note of the active tab, as label and file name.
@@ -1152,6 +1193,8 @@ impl eframe::App for SyspadApp {
             || !self.found_drafts.is_empty()
             || self.palette.is_some()
             || self.switcher.is_some()
+            || self.ai_window.is_some()
+            || self.proposal_window.is_some()
             || self.repo_manager.is_some();
         if !asking && !dialog {
             self.shortcuts(&ctx);
@@ -1189,9 +1232,12 @@ impl eframe::App for SyspadApp {
                     self.save_state(ui);
                     sync::status(self, ui);
                     tasks::due_reminder(self, ui);
+                    proposals::waiting(self, ui);
                 });
             });
         });
+        answer::poll(self);
+        self.watch_meaning(ui.ctx());
         let max = ui.available_width() / 3.0;
         let wide = self.layout.sidebar.unwrap_or(300.0).min(max);
         let side = egui::Panel::left("sidebar").resizable(true).default_size(wide).max_size(max).show(ui, |ui| sidebar::show(self, ui));
@@ -1214,6 +1260,8 @@ impl eframe::App for SyspadApp {
         import::show_file_types(self, &ctx);
         command::show(self, &ctx);
         agent::show(self, &ctx);
+        ai::show(self, &ctx);
+        proposals::show(self, &ctx);
         sync::show(self, &ctx);
         sync::show_secret(self, &ctx);
         drafts::show(self, &ctx);
@@ -1285,6 +1333,13 @@ mod tests;
 
 /// The note and index generation backlinks were found for, and the backlinks as label and file name.
 type Backlinks = (Option<(PathBuf, u64)>, Vec<(String, String)>);
+
+/// Title and project of a note, for lists of links.
+fn note_label(m: &NoteMeta) -> String {
+    let title = crate::links::plain_title(&m.title);
+    let title = if title.is_empty() { note_name(&m.path) } else { title.to_string() };
+    format!("{title} · {}", m.project)
+}
 
 /// File name of a note, for links and labels.
 fn note_name(path: &std::path::Path) -> String {

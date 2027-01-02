@@ -1,3 +1,16 @@
+pub mod access;
+pub mod asks;
+pub mod assistant;
+pub mod requests;
+pub mod keys;
+pub mod names;
+pub mod outgoing;
+pub mod care;
+pub mod diff;
+pub mod proposals;
+pub mod mcp;
+pub mod guide;
+pub mod similar;
 pub mod naming;
 pub mod store;
 pub mod query;
@@ -37,6 +50,7 @@ pub mod git;
 pub mod transfer;
 pub mod mdzip;
 pub mod problem;
+pub mod meaning;
 pub mod metadata;
 #[cfg(test)]
 mod contract;

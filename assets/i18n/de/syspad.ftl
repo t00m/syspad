@@ -1039,17 +1039,6 @@ preview-diagram-error = Dieses Diagramm kann nicht gezeichnet werden: { $reason 
 
 run-terminal = Im Terminal ausführen
 run-terminal-hover = Im Terminalfenster ausführen, für Befehle, die ein Passwort oder einen Bildschirm brauchen. Die Ausgabe bleibt dort.
-note-agent = An Agenten senden…
-agent-title = An Agenten senden
-agent-about = Ihr Coding-Agent öffnet sich mit einer Kopie von { $name }. Der Agent kann den Text an einen Onlinedienst senden.
-agent-hidden = { $n ->
-    [0] Keine Geheimnisse gefunden. Lesen Sie die Notiz vor dem Senden.
-    [one] 1 Geheimnis ist in der Kopie verborgen. Lesen Sie die Notiz vor dem Senden.
-   *[other] { $n } Geheimnisse sind in der Kopie verborgen. Lesen Sie die Notiz vor dem Senden.
-}
-agent-hint = Was soll der Agent tun? Etwa: die Ursache dieses Fehlers finden
-agent-send = Senden
-agent-sent = { $name } an den Agenten gesendet
 templates-not-found = Keine Vorlage namens { $name }
 outside-file = Externe Datei
 outside-not-a-file = das ist keine normale Datei
@@ -1084,3 +1073,220 @@ editor-fold-hover = Metadatenblock im Editor ein- oder ausblenden
 empty-folder = Dieser Ordner enthält noch keine Notizen.
 empty-new = Notiz schreiben
 empty-other = Anderen Ordner wählen…
+
+menu-ai = KI und Agenten…
+menu-ai-hover = Welche Projekte eine KI lesen darf und wie du einen Agenten verbindest
+ai-title = KI und Agenten
+ai-about = Eine KI liest nichts, bis du hier ein Projekt für sie öffnest. Bekannte Geheimnisse werden immer verborgen. Diese Auswahl bleibt auf diesem Computer und wird nicht synchronisiert.
+ai-projects = Projekte
+ai-default = Projekte ohne Auswahl
+ai-default-hover = Gilt auch für neue Projekte
+ai-closed = Geschlossen
+ai-local = KI auf diesem Computer
+ai-remote = Auch Online-KI
+ai-as-above = Wie oben ({ $level })
+ai-notes = { $n ->
+    [one] { $n } Notiz
+   *[other] { $n } Notizen
+}
+ai-connect = Agenten verbinden
+ai-connect-about = Ein Agent kann die Notizen offener Projekte durchsuchen und lesen. Er kann sie nicht ändern. Kopiere den Befehl und führe ihn einmal in einem Terminal aus.
+ai-connect-local = Die KI des Agenten läuft auf diesem Computer
+ai-connect-local-hover = Dann liest er auch Projekte, die nur für eine KI auf diesem Computer offen sind
+ai-connect-other = einen anderen Agenten (JSON)
+ai-copy-for = Für { $name } kopieren
+ai-copied-command = Kopiert. Führe den Befehl in einem Terminal aus und starte den Agenten neu.
+ai-copied-json = Kopiert. Füge es in die MCP-Einstellungen des Agenten ein.
+ai-guide = AGENTS.md schreiben
+ai-guide-hover = Eine Datei im Notizordner, die Agenten die Notizen erklärt
+ai-guide-done = AGENTS.md ist im Notizordner
+ai-guide-yours = Im Notizordner liegt eine eigene AGENTS.md von dir. Sie wurde nicht geändert.
+ai-cant-save = Speichern nicht möglich: { $error }
+ai-limits = Ein Agent, der auf diesem Computer Dateien lesen oder Befehle ausführen darf, kann Notizen auch ohne Syspad lesen. Diese Auswahl verhindert das nicht.
+ai-log-empty = Noch nichts.
+preview-similar = Ähnliche Störungen
+tasks-care = Braucht Aufmerksamkeit
+tasks-care-drafts = Alte Entwürfe
+tasks-care-draft = { $n ->
+    [one] Entwurf seit { $n } Tag
+   *[other] Entwurf seit { $n } Tagen
+}
+tasks-care-records = Lange offen
+tasks-care-record = { $n ->
+    [one] Offen seit { $n } Tag
+   *[other] Offen seit { $n } Tagen
+}
+tasks-care-copies = Fast gleiche Notizen
+tasks-care-copy = Fast gleich wie: { $title }
+
+note-agent = An KI senden…
+agent-title = An KI senden
+agent-to = An:
+agent-yours = deinen Coding-Agenten
+agent-open = { $name } öffnen
+agent-open-hover = Der Agent öffnet sich mit diesem Text in einem eigenen Fenster, und du machst dort weiter
+agent-here-hover = Die Antwort erscheint neben der Notiz
+agent-stays = Diese KI läuft auf diesem Computer. Der Text bleibt hier.
+agent-leaves = Dieser Text verlässt deinen Computer und geht an einen Online-Dienst.
+agent-closed = Weggelassen, weil diese Projekte für diese KI geschlossen sind: { $projects }
+agent-hint = Was soll die KI tun? Zum Beispiel: Finde die Ursache dieses Fehlers
+agent-exact = Genau dieser Text wird gesendet. Farbige Teile sind verborgen. Markiere weiteren Text, um ihn zu verbergen.
+agent-hide = Auswahl verbergen
+agent-hide-hover = Verbirgt den markierten Text überall in der Sendung. Deine Notizen ändern sich nicht.
+agent-unhide = Wieder zeigen
+agent-count = Verborgen: { $secrets } Geheimnisse, { $names } Namen. { $size } Zeichen.
+agent-too-long = Der Text ist zu lang. Sende weniger Notizen.
+agent-names-failed = Namen können nicht ersetzt werden, daher kann nichts gesendet werden: { $error }
+agent-send = Senden
+agent-sent = { $n ->
+    [one] { $n } Notiz an den Agenten gesendet
+   *[other] { $n } Notizen an den Agenten gesendet
+}
+agent-no-terminal = Es wurde kein Terminal gefunden, um den Agenten zu öffnen
+agent-asking = Warten auf die Antwort, { $secs } s
+agent-stop = Stopp
+agent-answer = Antwort, wieder mit den echten Namen. Eine KI kann sich irren: Prüfen Sie sie, bevor Sie sie verwenden.
+agent-cut = Die Antwort war zu lang und endet vorzeitig.
+agent-copy = Kopieren
+agent-again = Neu fragen
+ai-log = Was KI gelesen hat
+ai-yours = Deine KI
+ai-yours-about = Die KI, die syspad fragt, wenn du An KI senden drückst. Nichts wird gesendet, bevor du den Text siehst.
+ai-ask = Fragen
+ai-service-off = Keine KI
+ai-service-command = Anderes Programm
+ai-service-key = { $name }, mit API-Schlüssel
+ai-service-openai = OpenAI oder kompatibel, mit API-Schlüssel
+ai-service-local = Modell auf diesem Computer (Ollama, llama.cpp)
+ai-command = Befehl
+ai-command-hint = Liest die Frage von der Eingabe und gibt die Antwort aus
+ai-address = Adresse
+ai-key = API-Schlüssel
+ai-key-hint = Schlüssel einfügen, um ihn zu speichern
+ai-key-hint-local = Nur wenn dein Server einen verlangt
+ai-key-keep = Schlüssel speichern
+ai-key-keep-hover = Der Schlüssel kommt in den Passwortspeicher des Systems, nie in eine Datei
+ai-key-forget = Schlüssel entfernen
+ai-key-stored = Der Schlüssel ist im Passwortspeicher.
+ai-key-session = Hier gibt es keinen Passwortspeicher. Der Schlüssel bleibt, bis syspad geschlossen wird.
+ai-key-forgotten = Der Schlüssel wurde entfernt.
+ai-key-failed = Der Passwortspeicher hat den Schlüssel nicht entfernt.
+ai-model = Modell
+ai-model-hint = Name des Modells
+ai-model-hint-program = Leer für das übliche
+ai-models = Modelle auflisten
+ai-models-hover = Fragt den Dienst nach seinen Modellen. Es wird keine Notiz gesendet.
+ai-models-pick = Modell wählen
+ai-models-found = { $n ->
+    [one] { $n } Modell gefunden
+   *[other] { $n } Modelle gefunden
+}
+ai-needs = Sie bekommt Notizen aus Projekten mit: { $level }
+ai-names = Namen vor dem Senden ersetzen
+ai-names-hover = Hosts, Adressen und deine eigenen Wörter werden zu HOST-1 oder NAME-1 und in der Antwort zurückverwandelt
+ai-words = Deine eigenen Wörter, etwa Kunden, eines pro Zeile
+ai-words-hint = Acme
+ai-problem-off = Wähle eine KI unter KI und Agenten.
+ai-problem-command = Gib den Befehl ein, der laufen soll.
+ai-problem-model = Wähle ein Modell.
+ai-problem-address = Die Adresse ist ungültig. Sie sieht so aus: https://host/v1.
+ai-problem-http = Diese Adresse braucht https, sonst könnte der Text unterwegs gelesen werden.
+ai-problem-program = Das Programm { $name } ist nicht installiert.
+ai-problem-no-key = Es gibt keinen API-Schlüssel. Speichere einen unter KI und Agenten.
+ai-problem-key = Der Dienst hat den Schlüssel nicht angenommen: { $error }
+ai-problem-service = Der Dienst antwortete mit Fehler { $status }: { $error }
+ai-problem-refused = Die KI wollte darauf nicht antworten.
+ai-problem-empty = Die KI gab keine Antwort.
+ai-problem-time = Die KI brauchte zu lange.
+ai-problem-stopped = Gestoppt
+ai-problem-failed = Es hat nicht geklappt: { $error }
+proposals-title = Vorschläge
+proposals-count-hover = Eine KI möchte etwas schreiben. Hier ansehen
+proposals-count = { $n ->
+    [one] { $n } Vorschlag
+   *[other] { $n } Vorschläge
+}
+proposals-none = Kein Vorschlag wartet.
+proposal-previous = Zurück
+proposal-next = Weiter
+proposal-of = { $at } von { $count }
+proposal-new = Neue Notiz in { $project }
+proposal-edit = Änderung an { $note }
+proposal-from = Von { $agent }, { $when }
+proposal-gap = { $n ->
+    [one] { $n } Zeile ohne Änderung
+   *[other] { $n } Zeilen ohne Änderung
+}
+proposal-more = { $n ->
+    [one] { $n } weitere Zeile wird nicht gezeigt
+   *[other] { $n } weitere Zeilen werden nicht gezeigt
+}
+proposal-check = Eine KI kann sich irren: Prüfen Sie den Vorschlag, bevor Sie ihn annehmen.
+proposal-accept = Annehmen
+proposal-discard = Verwerfen
+proposal-moved = Die Notiz wurde seitdem geändert, und der Vorschlag passt nicht mehr. Verwerfen Sie ihn und fragen Sie die KI erneut.
+proposal-secret = Diese Änderung würde ein Geheimnis berühren und ist daher nicht möglich.
+proposal-nothing = Das steht schon in der Notiz.
+proposal-unsaved = Die Notiz hat ungespeicherten Text. Speichern Sie sie zuerst.
+proposal-changed = Die Notiz wurde gerade geändert. Sehen Sie sich die Unterschiede noch einmal an.
+proposal-failed = Es hat nicht geklappt: { $error }
+ask-what = Was
+ask-task-ask = Zur Notiz fragen
+ask-task-explain = Auswahl erklären
+ask-task-review = Änderung prüfen
+ask-task-metadata = Metadaten vorschlagen
+ask-task-incident = Störung aus Text schreiben
+ask-task-change = Änderung aus Text schreiben
+ask-task-procedure = Anleitung aus der Störung schreiben
+ask-task-handover = Übergabebericht schreiben
+ask-first-explain = Erkläre diesen Text.
+ask-first-review = Prüfe diese Änderung, bevor sie gemacht wird.
+ask-first-metadata = Schlage Metadaten für diese Notiz vor.
+ask-first-incident = Schreibe eine Störung aus diesem Text.
+ask-first-change = Schreibe eine Änderung aus diesem Text.
+ask-first-procedure = Schreibe eine Anleitung aus dieser Störung.
+ask-first-handover = Schreibe einen Übergabebericht aus diesen Notizen.
+ask-paste = Text dafür
+ask-paste-hint = Protokolle, einen Chat oder eine E-Mail hier einfügen
+ask-project = Projekt der Notiz
+ask-days = Tage zurück
+ask-only = Projekt
+ask-all = Alle Projekte
+ask-nothing = Es gibt keinen Text zum Senden.
+ask-needs-ai = Das braucht eine KI, die in syspad antwortet. Wählen Sie eine unter KI und Agenten.
+ask-saved = Meine Anfragen
+ask-save = Anfrage speichern…
+ask-save-hover = Behält diese Anfrage unter einem Namen. Sie wird mit den Notizen synchronisiert
+ask-remove = Anfrage entfernen
+ask-save-cancel = Nicht speichern
+ask-bar = KI fragen
+ask-bar-hover = Zu dieser Notiz fragen oder eine KI einen Entwurf schreiben lassen
+answer-close = Schließen
+answer-insert = In die Notiz einfügen
+answer-insert-hover = Am Cursor oder am Ende. Speichern müssen Sie selbst
+answer-now = Die Notiz hat: { $value }
+answer-new = Bisher nicht verwendet: { $values }
+answer-apply = Übernehmen
+answer-apply-hover = Setzt die angehakten Werte in die Metadaten. Speichern müssen Sie selbst
+answer-applied = Die Metadaten wurden geändert. Prüfen Sie sie und speichern Sie die Notiz.
+answer-other-note = Das gehört zu einer anderen Notiz. Öffnen Sie diese, um es zu übernehmen.
+answer-no-metadata = Die Notiz hat noch keine Metadaten. Fügen Sie sie zuerst hinzu.
+answer-no-suggestions = Die KI hat nichts Passendes vorgeschlagen. Das ist ihre Antwort:
+proposal-problems = Noch zu berichtigen:
+palette-ask = KI: { $name }
+ask-choose = (wählen)
+meaning-damaged = Die heruntergeladene Datei ist beschädigt. Versuchen Sie es noch einmal.
+meaning-title = Suche nach Bedeutung
+meaning-about = Findet Notizen nach dem, was sie sagen, nicht nur nach Wörtern: „kein Platz mehr“ findet „Festplatte voll“ und manchmal auch Notizen in einer anderen Sprache. Sie läuft auf diesem Computer, und kein Text verlässt ihn.
+meaning-needs = Sie braucht ein Sprachmodell von huggingface.co: einmal { $size } MB.
+meaning-download = Herunterladen
+meaning-arrived = { $now } von { $all } MB
+meaning-use = Suche nach Bedeutung verwenden
+meaning-reading = Notizen werden gelesen: { $part } %
+meaning-remove = Modell entfernen
+meaning-remove-hover = Löscht das Modell und was es zu Ihren Notizen vermerkt hat. Die Notizen bleiben
+meaning-failed = Die Suche nach Bedeutung geht nicht: { $error }
+meaning-closest = Ähnlichste Bedeutung zuerst
+meaning-closest-hover = Die Notizen, die Ihrer Suche am nächsten sind, höchstens 20. Eine ist immer die nächste, auch wenn keine passt
+meaning-on = Nach Bedeutung suchen
+meaning-off = Nach Wörtern suchen

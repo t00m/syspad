@@ -54,6 +54,11 @@ impl FolderConfig {
         self.base.join("drafts")
     }
 
+    /// The language model for the search by meaning, and the numbers it made.
+    pub fn model_dir(&self) -> PathBuf {
+        self.base.join("model")
+    }
+
     /// The text of the file read: the first place that has one.
     pub fn text(&self) -> Option<String> {
         self.files.iter().find_map(|f| fs::read_to_string(f).ok())
@@ -110,6 +115,12 @@ impl FolderConfig {
         }
         result
     }
+}
+
+/// The file that starts this program again. An AppImage runs from a temporary folder, so its own file is used.
+pub fn program() -> Option<PathBuf> {
+    let image = std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_absolute());
+    image.or_else(|| std::env::current_exe().ok())
 }
 
 /// True if `scripts/install.sh` or a package put the program there. They leave this file in `share`, next to `bin`.

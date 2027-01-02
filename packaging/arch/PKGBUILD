@@ -1,6 +1,6 @@
 # Maintainer: Tomás Vírseda <t00m@users.noreply.github.com>
 pkgname=syspad
-pkgver=2.4.0
+pkgver=2.5.0
 pkgrel=1
 pkgdesc="Markdown editor for system administrators"
 arch=(x86_64 aarch64)
@@ -10,7 +10,9 @@ license=(GPL-3.0-only)
 depends=(fontconfig gcc-libs glibc hicolor-icon-theme libgl libx11 libxcursor libxi libxkbcommon libxkbcommon-x11 wayland)
 makedepends=(cargo git)
 optdepends=(
+    'curl: ask an AI service with an API key'
     'git: sync the notes'
+    'libsecret: keep API keys in the keyring'
     'xdg-desktop-portal: file dialogs and the light or dark mode of the desktop'
     'xdg-terminal-exec: run commands in a terminal window'
     'xdg-utils: open links'

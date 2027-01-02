@@ -72,6 +72,16 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     }
 }
 
+/// A project that gets notes from a stricter one, and has no choice of its own, becomes as strict.
+fn keep_closed(notes_dir: &std::path::Path, old: &str, new: &str) -> std::io::Result<()> {
+    let mut access = crate::access::Access::load(notes_dir);
+    if access.projects.contains_key(new) || access.level(old) >= access.level(new) {
+        return Ok(());
+    }
+    access.set(new, access.level(old));
+    access.save(notes_dir)
+}
+
 /// Renames each note, oldest first, to the project. Stops at the first that fails and says why.
 pub(super) fn apply(app: &mut SyspadApp, mut notes: Vec<NoteMeta>, typed: &str) {
     let project = crate::naming::sanitize_project(typed);
@@ -84,6 +94,9 @@ pub(super) fn apply(app: &mut SyspadApp, mut notes: Vec<NoteMeta>, typed: &str) 
             Ok(new) if new.path == meta.path => {}
             Ok(new) => {
                 done += 1;
+                if let Err(e) = keep_closed(app.store.dir(), &meta.project, &project) {
+                    problems.push(crate::tr!("ai-cant-save", error = e.to_string()));
+                }
                 let (bookmarks, _) = app.renamed(&meta.path, new);
                 if let Err(e) = bookmarks {
                     problems.push(crate::tr!("retime-no-bookmarks", error = e.to_string()));

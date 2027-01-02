@@ -10463,31 +10463,174 @@ fn a_command_runs_in_the_terminal() {
     assert_eq!(h.state().last_command, "sudo dmesg 'x y'");
 }
 
+/// A harness with these notes, all open to online AI, and the window to send the first ones.
+#[cfg(unix)]
+fn harness_sending(tmp: &Path, notes: &[(&str, &str)], command: &str) -> Harness<'static, SyspadApp> {
+    for (name, text) in notes {
+        fs::write(tmp.join(name), text).unwrap();
+    }
+    fs::write(tmp.join(crate::access::FILE_NAME), "default = remote\nproject.acme = closed\n").unwrap();
+    let mut h = harness(tmp);
+    if !command.is_empty() {
+        let choice = crate::assistant::Choice::of(crate::assistant::Service::Command, true);
+        h.state_mut().assistant = crate::assistant::Choice { command: command.into(), ..choice };
+    }
+    h
+}
+
+#[cfg(unix)]
+fn send(h: &mut Harness<'_, SyspadApp>, request: &str) {
+    h.state_mut().agent_dialog.as_mut().unwrap().request = request.into();
+    h.run_steps(3);
+    h.get_by_label("Send").click();
+    h.run_steps(3);
+}
+
+/// Waits until the AI has answered, or a proposal has opened.
+#[cfg(unix)]
+fn wait_answer(h: &mut Harness<'_, SyspadApp>) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while h.state().proposal_window.is_none() && h.query_by_label_contains("with the real names back").is_none() {
+        assert!(std::time::Instant::now() < end, "no answer");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        h.run_steps(1);
+    }
+    h.run_steps(3);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_note_goes_to_the_agent_without_its_secrets() {
     let tmp = tempfile::tempdir().unwrap();
-    fs::write(tmp.path().join("20261201_090000-infra.md"), "# DB\n\npassword=hunter2\n").unwrap();
     let (program, log) = recorder(tmp.path());
-    let mut h = harness(tmp.path());
+    let mut h = harness_sending(tmp.path(), &[("20261201_090000-infra.md", "# DB\n\npassword=hunter2 on db1.lan\n")], "");
     h.state_mut().desktop.agent = Some(program);
     h.state_mut().desktop.agent_dir = Some(tmp.path().join("run"));
     let meta = h.state().notes[0].clone();
-    h.state_mut().open_agent(&meta);
+    h.state_mut().open_agent(&[meta]);
     h.run();
-    h.get_by_label("1 secret is hidden in the copy. Read the note before you send it.");
     // Nothing leaves without a request.
     h.get_by_label("Send").click();
     h.run();
     assert!(h.state().agent_dialog.is_some() && !log.exists());
-    h.state_mut().agent_dialog.as_mut().unwrap().request = "Explain it".into();
-    h.run();
-    h.get_by_label("Send").click();
-    h.run();
-    assert!(recorded(&log).starts_with("Explain it\n"));
-    let copy = fs::read_to_string(tmp.path().join("run/20261201_090000-infra.md")).unwrap();
-    assert!(copy.contains("password=[REDACTED]") && !copy.contains("hunter2"), "{copy}");
+    send(&mut h, "Explain it");
+    let args = recorded(&log);
+    let path = args.strip_prefix("Read the file ").and_then(|a| a.strip_suffix(" and do what its first lines ask.\n")).unwrap();
+    let text = fs::read_to_string(path).unwrap();
+    assert!(text.starts_with("Explain it\n") && text.contains("password=[REDACTED] on HOST-1"), "{text}");
     assert!(h.state().agent_dialog.is_none());
+    assert!(crate::access::read_log(tmp.path(), 9)[0].ends_with("\tagent\tsend\t20261201_090000-infra.md"));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_answer_shows_the_real_names() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notes = [("20261201_090000-infra.md", "# DB\n\ndb1.lan is down\n"), ("20261202_090000-acme.md", "# Private\n\nhush\n")];
+    let mut h = harness_sending(tmp.path(), &notes, "cat");
+    let out = tmp.path().join("seen");
+    h.state_mut().assistant.command = format!("tee '{}' | grep -o 'HOST-1 is.*'", out.display());
+    let metas = h.state().notes.clone();
+    h.state_mut().open_agent(&metas);
+    h.run();
+    h.get_by_label("Left out, because these projects are closed to this AI: acme");
+    send(&mut h, "Why?");
+    wait_answer(&mut h);
+    h.get_by_label("db1.lan is down");
+    let seen = fs::read_to_string(out).unwrap();
+    assert!(!seen.contains("db1") && !seen.contains("hush") && !seen.contains("acme"), "{seen}");
+    assert!(crate::access::read_log(tmp.path(), 9)[0].ends_with("\tcommand\tsend\t20261201_090000-infra.md"));
+    h.get_by_label("Ask again").click();
+    h.run();
+    assert_eq!(h.state().agent_dialog.as_ref().unwrap().request, "Why?");
+}
+
+#[cfg(unix)]
+#[test]
+fn closed_projects_and_lost_logs_send_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let out = tmp.path().join("seen");
+    let notes = [("20261202_090000-acme.md", "# Private\n"), ("20261201_090000-infra.md", "# DB\n")];
+    let mut h = harness_sending(tmp.path(), &notes, &format!("tee '{}'", out.display()));
+    let acme = h.state().notes.iter().find(|n| n.project == "acme").unwrap().clone();
+    let infra = h.state().notes.iter().find(|n| n.project == "infra").unwrap().clone();
+    h.state_mut().open_agent(&[acme]);
+    send(&mut h, "Why?");
+    assert!(crate::access::read_log(tmp.path(), 9).is_empty());
+    // A folder in the place of the log: the log can't be written.
+    fs::create_dir(tmp.path().join(crate::access::LOG_NAME)).unwrap();
+    h.state_mut().open_agent(&[infra]);
+    send(&mut h, "Why?");
+    h.get_by_label_contains("Can't save: ");
+    assert!(!out.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn opening_a_project_keeps_the_request() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness_sending(tmp.path(), &[("20261202_090000-acme.md", "# Private\n")], "cat");
+    let metas = h.state().notes.clone();
+    h.state_mut().open_agent(&metas);
+    h.state_mut().agent_dialog.as_mut().unwrap().request = "Why?".into();
+    h.run();
+    h.get_by_label("AI and agents…").click();
+    h.run();
+    fs::write(tmp.path().join(crate::access::FILE_NAME), "default = remote\n").unwrap();
+    h.get_by_label("Close").click();
+    h.run();
+    assert!(h.query_by_label_contains("Left out").is_none());
+    assert_eq!(h.state().agent_dialog.as_ref().unwrap().request, "Why?");
+}
+
+#[test]
+fn the_send_action_needs_an_ai() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = harness(tmp.path());
+    assert!(!h.state().has_agent());
+}
+
+#[test]
+fn the_choice_of_ai_is_kept_for_this_computer() {
+    use crate::assistant::{Choice, Service};
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, folders) = harness_machine(tmp.path());
+    assert_eq!(h.state().assistant.service, Service::Off);
+    super::ai::open(h.state_mut());
+    h.run();
+    h.get_by_role_and_label(Role::ComboBox, "Ask").click();
+    h.run();
+    h.get_by_label("Model on this computer (Ollama, llama.cpp)").click();
+    h.run();
+    h.get_by_label("Choose a model.");
+    h.get_by_role_and_label(Role::TextInput, "Model").scroll_to_me();
+    h.run();
+    h.get_by_role_and_label(Role::TextInput, "Model").click();
+    h.run();
+    type_text(&mut h, "small");
+    h.get_by_label("It gets notes of projects set to: AI on this computer");
+    h.get_by_label("Close").click();
+    h.run();
+    let want = Choice { model: "small".into(), ..Choice::of(Service::Local, true) };
+    assert_eq!(h.state().assistant, want);
+    assert_eq!(Choice::parse(&folders.text().unwrap()), want);
+    assert!(h.state().has_agent());
+}
+
+#[test]
+fn words_that_cant_be_read_are_not_replaced() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = crate::names::path(tmp.path());
+    fs::write(&file, [0xff]).unwrap();
+    let mut h = harness(tmp.path());
+    super::ai::open(h.state_mut());
+    h.run();
+    h.get_by_label_contains("Can't replace names");
+    h.state_mut().ai_window.as_mut().unwrap().choice.names = false;
+    h.run();
+    h.get_by_label("Close").click();
+    h.run();
+    assert_eq!(fs::read(&file).unwrap(), [0xff]);
 }
 
 // The list by day, the ticket at the top of a note, and the folded metadata.
@@ -10845,4 +10988,390 @@ fn rows_and_tabs_can_be_dragged_out() {
     let at = row(&h);
     drag_from(&mut h, at);
     assert!(h.state().carry.wanted.is_empty());
+}
+
+// AI and agents, similar incidents and notes that need care.
+
+#[test]
+fn a_project_opens_to_ai_only_after_a_choice() {
+    use crate::access::{Access, Level};
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_090000-acme.md"), "# A\n").unwrap();
+    let mut h = harness(tmp.path());
+    super::ai::open(h.state_mut());
+    h.run();
+    assert!(!tmp.path().join(crate::access::FILE_NAME).exists());
+    h.get_by_role_and_label(Role::ComboBox, "acme").click();
+    h.run();
+    h.get_by_label("Online AI too").click();
+    h.run();
+    let access = Access::load(tmp.path());
+    assert!(access.allows("acme", Level::Remote) && !access.allows("other", Level::Local));
+    h.get_by_role_and_label(Role::ComboBox, "acme").click();
+    h.run();
+    h.get_by_label("As above (Closed)").click();
+    h.run();
+    assert_eq!(Access::load(tmp.path()), Access::default());
+    h.get_by_label("Close").click();
+    h.run();
+    assert!(h.state().ai_window.is_none());
+}
+
+#[test]
+fn a_closed_project_stays_closed_under_its_new_name() {
+    use crate::access::{Access, Level};
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_090000-acme.md"), "# A\n").unwrap();
+    fs::write(tmp.path().join(crate::access::FILE_NAME), "default = remote\nproject.acme = closed\n").unwrap();
+    let mut h = harness(tmp.path());
+    let notes = h.state().notes.clone();
+    super::project_dialog::apply(h.state_mut(), notes, "acme-new");
+    assert!(tmp.path().join("20261201_090000-acme-new.md").exists());
+    assert_eq!(Access::load(tmp.path()).level("acme-new"), Level::Closed);
+}
+
+#[test]
+fn an_open_incident_lists_past_ones_like_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let write = |name: &str, status: &str, text: &str| {
+        fs::write(tmp.path().join(name), format!("---\nStatus: {status}\nWorkType: Incident\n---\n\n{text}\n")).unwrap();
+    };
+    write("20261201_090000-a.md", "Completed", "# Archive area full\n\nThe archiver was stuck, oraarch had no space.");
+    write("20261202_090000-a.md", "Open", "# Database hangs\n\nThe archiver is stuck again, oraarch is full.");
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "Database hangs");
+    h.get_by_label("Similar incidents");
+    h.get_by_role_and_label(Role::Link, "Archive area full · a · 2026-12-01").click();
+    h.run();
+    // A solved one lists nothing.
+    assert_eq!(h.state().session.meta.as_ref().map(|m| m.title.as_str()), Some("# Archive area full"));
+    assert!(h.query_by_label("Similar incidents").is_none());
+}
+
+#[test]
+fn the_tasks_view_lists_notes_that_need_care() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20200101_090000-a.md"), "---\nStatus: Draft\nWorkType: Knowledge\n---\n\n# Old plan\n").unwrap();
+    let mut h = harness(tmp.path());
+    super::sidebar::show_view(h.state_mut(), super::sidebar::Tab::Tasks);
+    h.run();
+    h.get_by_label("Needs care (1)").click();
+    h.run();
+    h.get_by_label("Old drafts (1)").click();
+    h.run();
+    h.get_by_label_contains("Old plan").click();
+    h.run();
+    assert_eq!(h.state().session.meta.as_ref().map(|m| m.title.as_str()), Some("# Old plan"));
+}
+
+#[test]
+fn near_copies_show_when_their_search_ends() {
+    let tmp = tempfile::tempdir().unwrap();
+    let steps: String = (0..40).map(|i| format!("step{i} ")).collect();
+    fs::write(tmp.path().join("20261201_090000-a.md"), format!("# First\n\n{steps}")).unwrap();
+    fs::write(tmp.path().join("20261202_090000-a.md"), format!("# Second\n\n{steps}")).unwrap();
+    let mut h = harness(tmp.path());
+    super::sidebar::show_view(h.state_mut(), super::sidebar::Tab::Tasks);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while h.query_by_label("Needs care (1)").is_none() {
+        assert!(std::time::Instant::now() < end, "no near copies");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        h.run();
+    }
+    h.get_by_label("Needs care (1)").click();
+    h.run();
+    h.get_by_label("Near copies (1)").click();
+    h.run();
+    h.get_by_label_contains("Nearly the same as: First");
+}
+
+fn propose_edit(dir: &Path, old: &str, new: &str) {
+    let change = crate::proposals::Change::Edit { file: "20261201_090000-infra.md".into(), edits: vec![(old.into(), new.into())] };
+    crate::proposals::add(dir, super::now(), "claude-code", "It is wrong", change).unwrap();
+}
+
+const PROPOSED_ON: &str = "# DB\n\npassword: hunter2hunter2\nport 1521\n";
+
+/// A note with one proposal, and the window that shows it.
+fn harness_proposing(dir: &Path) -> Harness<'static, SyspadApp> {
+    fs::write(dir.join("20261201_090000-infra.md"), PROPOSED_ON).unwrap();
+    propose_edit(dir, "port 1521", "port 1522");
+    let mut h = harness(dir);
+    h.get_by_label_contains("1 proposal").click();
+    h.run();
+    h
+}
+
+fn click(h: &mut Harness<'_, SyspadApp>, label: &str) {
+    h.get_by_label(label).click();
+    h.run();
+}
+
+#[test]
+fn an_accepted_proposal_changes_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness_proposing(tmp.path());
+    assert!(h.query_by_label_contains("claude-code").is_some() && h.query_by_label("It is wrong").is_some());
+    assert!(h.query_by_label("- port 1521").is_some() && h.query_by_label("+ port 1522").is_some());
+    click(&mut h, "Accept");
+    let text = fs::read_to_string(tmp.path().join("20261201_090000-infra.md")).unwrap();
+    assert_eq!(text, PROPOSED_ON.replace("1521", "1522"));
+    assert!(h.state().proposal_window.is_none() && crate::proposals::load(tmp.path()).is_empty());
+    assert_eq!(h.state().session.text, text);
+}
+
+#[test]
+fn a_discarded_proposal_changes_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness_proposing(tmp.path());
+    propose_edit(tmp.path(), "# DB", "# Database");
+    h.state_mut().load_proposals();
+    h.run();
+    h.get_by_label("Next").click();
+    h.run_steps(2);
+    // A second click in the same place can't accept the next one unread.
+    assert!(h.get_by_label("Accept").accesskit_node().is_disabled());
+    assert!(h.query_by_label("+ # Database").is_some());
+    click(&mut h, "Discard");
+    assert!(h.query_by_label("+ port 1522").is_some());
+    click(&mut h, "Discard");
+    assert!(h.state().proposals.is_empty() && h.state().proposal_window.is_none());
+    assert_eq!(fs::read_to_string(tmp.path().join("20261201_090000-infra.md")).unwrap(), PROPOSED_ON);
+}
+
+#[test]
+fn a_proposal_never_writes_over_newer_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("20261201_090000-infra.md");
+    let mut h = harness_proposing(tmp.path());
+    // Another program changes the note while the window shows the old differences.
+    let newer = format!("{PROPOSED_ON}more\n");
+    fs::write(&file, &newer).unwrap();
+    click(&mut h, "Accept");
+    assert!(h.query_by_label_contains("has just changed").is_some());
+    assert_eq!(fs::read_to_string(&file).unwrap(), newer);
+    click(&mut h, "Accept");
+    assert_eq!(fs::read_to_string(&file).unwrap(), newer.replace("1521", "1522"));
+}
+
+#[test]
+fn unsaved_text_stops_a_proposal() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness_proposing(tmp.path());
+    let meta = h.state().notes[0].clone();
+    h.state_mut().open_note(meta);
+    h.state_mut().session.text.push_str("mine");
+    h.run();
+    click(&mut h, "Accept");
+    assert!(h.query_by_label_contains("not saved").is_some());
+    assert!(h.state().session.text.ends_with("mine") && h.state().proposals.len() == 1);
+    assert_eq!(fs::read_to_string(tmp.path().join("20261201_090000-infra.md")).unwrap(), PROPOSED_ON);
+}
+
+#[test]
+fn a_proposed_note_is_saved_and_opened() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let change = crate::proposals::Change::New { project: "infra".into(), text: "# New one\n\nText\n".into() };
+    crate::proposals::add(tmp.path(), super::now(), "x", "Why", change).unwrap();
+    // The window finds it without a restart.
+    h.state_mut().watch_proposals();
+    h.run();
+    h.get_by_label_contains("1 proposal").click();
+    h.run();
+    assert!(h.query_by_label("New note in infra").is_some());
+    click(&mut h, "Accept");
+    assert_eq!(h.state().notes.len(), 1);
+    assert_eq!((h.state().session.text.as_str(), h.state().session.project.as_str()), ("# New one\n\nText\n", "infra"));
+}
+
+// Asking the AI about the open note.
+
+const INCIDENT: &str = "---\nAuthor: Ana\nCategory: Record\nDate: 2026-12-01 09:00\nDocType: Reference\nProduct: RHEL\nScope: Storage\nStatus: Completed\nTag: space\nTopic: Backup\nWorkType: Incident\n---\n\n# Disk full\n\nIt was full.\n";
+
+/// An incident that is open in the editor, and an AI that keeps the question in `seen` and prints `answer`.
+#[cfg(unix)]
+fn harness_asking(tmp: &Path, answer: &str) -> Harness<'static, SyspadApp> {
+    fs::write(tmp.join("answer"), answer).unwrap();
+    let command = format!("cat > '{0}/seen'; cat '{0}/answer'", tmp.display());
+    let mut h = harness_sending(tmp, &[("20261201_090000-infra.md", INCIDENT), ("20261202_090000-acme.md", "---\nTopic: Hush\n---\n# Private\n")], &command);
+    let meta = h.state().notes.iter().find(|n| n.project == "infra").unwrap().clone();
+    h.state_mut().open_note(meta);
+    h.state_mut().preview = false;
+    h.run();
+    h
+}
+
+#[cfg(unix)]
+fn ask(h: &mut Harness<'_, SyspadApp>, task: crate::asks::Task) {
+    let ctx = h.ctx.clone();
+    h.state_mut().ask_ai(task, &ctx);
+    // The window finds its height in the first frames.
+    h.run_steps(6);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_answer_goes_into_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness_asking(tmp.path(), "Look at **df**.");
+    h.get_by_label("Ask AI").click();
+    h.run_steps(3);
+    send(&mut h, "What now?");
+    wait_answer(&mut h);
+    click(&mut h, "Insert in the note");
+    // The cursor was in the metadata, where no answer belongs.
+    assert_eq!(h.state().session.text, format!("{INCIDENT}\nLook at **df**.\n"));
+    assert_eq!(fs::read_to_string(tmp.path().join("20261201_090000-infra.md")).unwrap(), INCIDENT);
+    click(&mut h, "Close");
+    assert!(h.state().answer.is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn only_the_selection_is_explained() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness_asking(tmp.path(), "ok");
+    ask(&mut h, crate::asks::Task::Explain);
+    h.get_by_label("There is no text to send.");
+    h.state_mut().press_selection = Some("It was full.".into());
+    ask(&mut h, crate::asks::Task::Explain);
+    h.get_by_label("Send").click();
+    h.run_steps(3);
+    wait_answer(&mut h);
+    let seen = fs::read_to_string(tmp.path().join("seen")).unwrap();
+    assert!(seen.starts_with("Explain this text.") && seen.contains("It was full.") && !seen.contains("# Disk full"), "{seen}");
+}
+
+#[cfg(unix)]
+#[test]
+fn suggested_metadata_is_applied_with_a_click() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness_asking(tmp.path(), "Topic: Monitoring\nScope: storage\nProduct:\nTag: Alert");
+    ask(&mut h, crate::asks::Task::Metadata);
+    h.get_by_label("Send").click();
+    h.run_steps(3);
+    wait_answer(&mut h);
+    // Values of closed projects stay here.
+    assert!(!fs::read_to_string(tmp.path().join("seen")).unwrap().contains("Hush"));
+    h.get_by_label("Tag: alert").click();
+    h.run();
+    click(&mut h, "Apply");
+    assert_eq!(h.state().session.text, INCIDENT.replace("Topic: Backup", "Topic: Monitoring"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_record_from_text_waits_as_a_proposal() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness_asking(tmp.path(), "---\nProduct: RHEL\nScope: Storage\nTag: space\nTopic: Backup\n---\n# Full again\n\n## Timeline\n\n- 08:00 Alert from HOST-1\n");
+    ask(&mut h, crate::asks::Task::Incident);
+    h.state_mut().agent_dialog.as_mut().unwrap().pasted = "08:00 alert on db7.lan\npassword: hunter2hunter2".into();
+    h.run_steps(3);
+    h.get_by_label("Send").click();
+    h.run_steps(3);
+    wait_answer(&mut h);
+    let seen = fs::read_to_string(tmp.path().join("seen")).unwrap();
+    assert!(seen.contains("08:00 alert on HOST-1") && !seen.contains("hunter2") && !seen.contains("It was full"), "{seen}");
+    h.get_by_label("New note in infra");
+    click(&mut h, "Accept");
+    let text = &h.state().session.text;
+    assert!(text.starts_with("---\nAuthor: Ana\nCategory: Record\n") && text.contains("- 08:00 Alert from db7.lan\n"), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_procedure_links_back_to_its_incident() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness_asking(tmp.path(), "# Free the disk\n\nText\n");
+    ask(&mut h, crate::asks::Task::Procedure);
+    h.get_by_label("Send").click();
+    h.run_steps(3);
+    wait_answer(&mut h);
+    // What the AI left out shows before the note is accepted.
+    h.get_by_label_contains("Still to put right:");
+    h.get_by_label("+ - [Disk full](20261201_090000-infra.md)");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_handover_takes_the_days_and_older_open_records() {
+    let tmp = tempfile::tempdir().unwrap();
+    let recent = format!("{}-web.md", super::now().format("%Y%m%d_%H%M%S"));
+    fs::write(tmp.path().join(&recent), "# Done today\n").unwrap();
+    fs::write(tmp.path().join("20200101_090000-web.md"), INCIDENT.replace("Completed", "Open").replace("Disk full", "Very old")).unwrap();
+    let mut h = harness_asking(tmp.path(), "# Handover\n\nText\n");
+    ask(&mut h, crate::asks::Task::Handover);
+    h.get_by_label("Send").click();
+    h.run_steps(3);
+    wait_answer(&mut h);
+    let seen = fs::read_to_string(tmp.path().join("seen")).unwrap();
+    assert!(seen.contains("# Done today") && seen.contains("20200101_090000-web.md\tVery old") && !seen.contains("It was full"), "{seen}");
+    h.get_by_label("New note in handover");
+}
+
+#[test]
+fn own_requests_are_kept_by_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_090000-infra.md"), INCIDENT).unwrap();
+    let mut h = harness(tmp.path());
+    let metas = h.state().notes.clone();
+    h.state_mut().open_agent(&metas);
+    h.state_mut().agent_dialog.as_mut().unwrap().request = "In one line".into();
+    h.run();
+    click(&mut h, "Save request…");
+    h.get_by_role_and_label(Role::TextInput, "Name:").click();
+    h.run();
+    type_text(&mut h, "Short");
+    // The other Save is the one of the note.
+    h.get_all_by_label("Save").last().unwrap().click();
+    h.run();
+    let saved = || crate::requests::Requests::load(tmp.path()).list;
+    assert_eq!((saved()[0].name.as_str(), saved()[0].text.as_str()), ("Short", "In one line"));
+    click(&mut h, "Remove request");
+    assert!(saved().is_empty());
+}
+
+// Search by meaning.
+
+#[test]
+fn a_search_by_meaning_puts_the_closest_note_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, folders) = harness_machine(tmp.path());
+    let notes = tmp.path().join("notes");
+    fs::write(notes.join("20261201_090000-infra.md"), "# Disk full\n\nNo space left on db01\n").unwrap();
+    fs::write(notes.join("20261202_090000-mail.md"), "# Mail queue\n\nThe relay is down\n").unwrap();
+    h.state_mut().rescan();
+    h.state_mut().sidebar.period = crate::query::Period::All;
+    h.run();
+    assert!(h.query_by_label("Search by meaning").is_none());
+    super::ai::open(h.state_mut());
+    h.run();
+    // Nothing is downloaded without a click.
+    h.get_by_label_contains("one download of 124 MB");
+    h.state_mut().meaning.loader = Some(crate::meaning::tests::by_words);
+    h.run();
+    h.get_by_label("Use search by meaning").scroll_to_me();
+    h.run();
+    click(&mut h, "Use search by meaning");
+    click(&mut h, "Close");
+    assert!(folders.text().unwrap().contains("meaning = on\n"));
+    click(&mut h, "Search by meaning");
+    search_notes(&mut h, "what space is left");
+    let titles = |h: &Harness<'_, SyspadApp>| drawn(h).into_iter().filter(|t| t == "Disk full" || t == "Mail queue").collect::<Vec<_>>();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while titles(&h).len() < 2 || h.query_by_label_contains("Reading the notes").is_some() {
+        assert!(std::time::Instant::now() < end, "nothing found");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        h.run_steps(1);
+    }
+    h.run_steps(3);
+    h.get_by_label("Closest in meaning first");
+    assert_eq!(titles(&h), ["Disk full", "Mail queue"]);
+    // The other filters still count, and the pattern search takes over.
+    h.state_mut().sidebar.project = Some("mail".into());
+    h.run();
+    assert_eq!(titles(&h), ["Mail queue"]);
+    click(&mut h, ".*");
+    assert!(!h.state().sidebar.meaning && titles(&h).is_empty());
 }

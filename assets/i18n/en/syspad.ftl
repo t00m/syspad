@@ -1039,17 +1039,6 @@ preview-diagram-error = Cannot draw this diagram: { $reason }
 
 run-terminal = Run in terminal
 run-terminal-hover = Run it in your terminal window, for commands that need a password or a screen. Its output stays there.
-note-agent = Send to agent…
-agent-title = Send to agent
-agent-about = Your coding agent opens with a copy of { $name }. The agent may send its text to an online service.
-agent-hidden = { $n ->
-    [0] No secrets were found. Read the note before you send it.
-    [one] 1 secret is hidden in the copy. Read the note before you send it.
-   *[other] { $n } secrets are hidden in the copy. Read the note before you send it.
-}
-agent-hint = What should the agent do? Such as: find the cause of this error
-agent-send = Send
-agent-sent = Sent { $name } to the agent
 templates-not-found = No template named { $name }
 outside-file = Outside file
 outside-not-a-file = it is not a regular file
@@ -1084,3 +1073,220 @@ editor-fold-hover = Show or hide the metadata block in the editor
 empty-folder = This folder has no notes yet.
 empty-new = Write a note
 empty-other = Choose another folder…
+
+menu-ai = AI and agents…
+menu-ai-hover = Which projects an AI may read, and how to connect an agent
+ai-title = AI and agents
+ai-about = An AI reads nothing until you open a project to it here. Known secrets are always hidden. These choices stay on this computer and are not synced.
+ai-projects = Projects
+ai-default = Projects without a choice
+ai-default-hover = New projects get this too
+ai-closed = Closed
+ai-local = AI on this computer
+ai-remote = Online AI too
+ai-as-above = As above ({ $level })
+ai-notes = { $n ->
+    [one] { $n } note
+   *[other] { $n } notes
+}
+ai-connect = Connect an agent
+ai-connect-about = An agent can search and read the notes of open projects. It can't change them. Copy the command and run it once in a terminal.
+ai-connect-local = The agent's AI runs on this computer
+ai-connect-local-hover = Then it also reads the projects open only to an AI on this computer
+ai-connect-other = another agent (JSON)
+ai-copy-for = Copy for { $name }
+ai-copied-command = Copied. Run the command in a terminal, then start the agent again.
+ai-copied-json = Copied. Paste it into the MCP settings of the agent.
+ai-guide = Write AGENTS.md
+ai-guide-hover = A file in the notes folder that tells agents how the notes work
+ai-guide-done = AGENTS.md is in the notes folder
+ai-guide-yours = The notes folder has an AGENTS.md of your own. It was not changed.
+ai-cant-save = Can't save: { $error }
+ai-limits = An agent that may read files or run commands on this computer can also read notes without Syspad. These choices don't stop that.
+ai-log-empty = Nothing yet.
+preview-similar = Similar incidents
+tasks-care = Needs care
+tasks-care-drafts = Old drafts
+tasks-care-draft = { $n ->
+    [one] Draft for { $n } day
+   *[other] Draft for { $n } days
+}
+tasks-care-records = Open for long
+tasks-care-record = { $n ->
+    [one] Open for { $n } day
+   *[other] Open for { $n } days
+}
+tasks-care-copies = Near copies
+tasks-care-copy = Nearly the same as: { $title }
+
+note-agent = Send to AI…
+agent-title = Send to AI
+agent-to = To:
+agent-yours = your coding agent
+agent-open = Open { $name }
+agent-open-hover = The agent opens in its own window with this text, and you go on there
+agent-here-hover = The answer shows next to the note
+agent-stays = This AI runs on this computer. The text stays here.
+agent-leaves = This text leaves your computer and goes to an online service.
+agent-closed = Left out, because these projects are closed to this AI: { $projects }
+agent-hint = What should the AI do? Such as: find the cause of this error
+agent-exact = This is the exact text that is sent. Coloured parts are hidden. Select more text to hide it.
+agent-hide = Hide selection
+agent-hide-hover = Hides the selected text everywhere in what is sent. Your notes don't change.
+agent-unhide = Show again
+agent-count = Hidden: { $secrets } secrets, { $names } names. { $size } characters.
+agent-too-long = The text is too long. Send fewer notes.
+agent-names-failed = Can't replace names, so nothing can be sent: { $error }
+agent-send = Send
+agent-sent = { $n ->
+    [one] Sent { $n } note to the agent
+   *[other] Sent { $n } notes to the agent
+}
+agent-no-terminal = No terminal was found to open the agent in
+agent-asking = Waiting for the answer, { $secs } s
+agent-stop = Stop
+agent-answer = Answer, with the real names back. An AI can be wrong: check it before you use it.
+agent-cut = The answer was too long and ends early.
+agent-copy = Copy
+agent-again = Ask again
+ai-log = What AI has read
+ai-yours = Your AI
+ai-yours-about = The AI that syspad asks when you press Send to AI. Nothing is sent before you see the text.
+ai-ask = Ask
+ai-service-off = No AI
+ai-service-command = Another program
+ai-service-key = { $name }, with an API key
+ai-service-openai = OpenAI or compatible, with an API key
+ai-service-local = Model on this computer (Ollama, llama.cpp)
+ai-command = Command
+ai-command-hint = It reads the question from its input and prints the answer
+ai-address = Address
+ai-key = API key
+ai-key-hint = Paste a key to save it
+ai-key-hint-local = Only if your server asks for one
+ai-key-keep = Save key
+ai-key-keep-hover = The key goes to the password store of your system, never to a file
+ai-key-forget = Remove key
+ai-key-stored = The key is in the password store.
+ai-key-session = There is no password store here. The key is kept until syspad closes.
+ai-key-forgotten = The key was removed.
+ai-key-failed = The password store did not remove the key.
+ai-model = Model
+ai-model-hint = Name of the model
+ai-model-hint-program = Empty for the usual one
+ai-models = List models
+ai-models-hover = Asks the service which models it has. No note is sent.
+ai-models-pick = Pick a model
+ai-models-found = { $n ->
+    [one] { $n } model found
+   *[other] { $n } models found
+}
+ai-needs = It gets notes of projects set to: { $level }
+ai-names = Replace names before sending
+ai-names-hover = Hosts, addresses and your own words become HOST-1 or NAME-1, and turn back in the answer
+ai-words = Your own words, such as customers, one per line
+ai-words-hint = Acme
+ai-problem-off = Choose an AI in AI and agents.
+ai-problem-command = Type the command to run.
+ai-problem-model = Choose a model.
+ai-problem-address = The address is not valid. It looks like https://host/v1.
+ai-problem-http = This address needs https, or the text could be read on its way.
+ai-problem-program = The program { $name } is not installed.
+ai-problem-no-key = There is no API key. Save one in AI and agents.
+ai-problem-key = The service did not accept the key: { $error }
+ai-problem-service = The service answered with error { $status }: { $error }
+ai-problem-refused = The AI declined to answer this.
+ai-problem-empty = The AI gave no answer.
+ai-problem-time = The AI took too long.
+ai-problem-stopped = Stopped
+ai-problem-failed = It did not work: { $error }
+proposals-title = Proposals
+proposals-count-hover = An AI wants to write something. Look at it here
+proposals-count = { $n ->
+    [one] { $n } proposal
+   *[other] { $n } proposals
+}
+proposals-none = No proposal is waiting.
+proposal-previous = Previous
+proposal-next = Next
+proposal-of = { $at } of { $count }
+proposal-new = New note in { $project }
+proposal-edit = Change to { $note }
+proposal-from = From { $agent }, { $when }
+proposal-gap = { $n ->
+    [one] { $n } line without changes
+   *[other] { $n } lines without changes
+}
+proposal-more = { $n ->
+    [one] { $n } more line is not shown
+   *[other] { $n } more lines are not shown
+}
+proposal-check = An AI can be wrong: check it before you accept it.
+proposal-accept = Accept
+proposal-discard = Discard
+proposal-moved = The note has changed since, and this proposal no longer fits. Discard it and ask the AI again.
+proposal-secret = This change would touch a secret, so it can't be made.
+proposal-nothing = The note already says this.
+proposal-unsaved = The note has text that is not saved. Save it first.
+proposal-changed = The note has just changed. Look at the differences again.
+proposal-failed = It did not work: { $error }
+ask-what = What
+ask-task-ask = Ask about the note
+ask-task-explain = Explain the selection
+ask-task-review = Review the change
+ask-task-metadata = Suggest metadata
+ask-task-incident = Write an incident from text
+ask-task-change = Write a change from text
+ask-task-procedure = Write a procedure from the incident
+ask-task-handover = Write a handover report
+ask-first-explain = Explain this text.
+ask-first-review = Review this change before it is done.
+ask-first-metadata = Suggest metadata for this note.
+ask-first-incident = Write an incident from this text.
+ask-first-change = Write a change from this text.
+ask-first-procedure = Write a procedure from this incident.
+ask-first-handover = Write a handover report from these notes.
+ask-paste = Text to use
+ask-paste-hint = Paste logs, a chat or an e-mail here
+ask-project = Project of the note
+ask-days = Days back
+ask-only = Project
+ask-all = All projects
+ask-nothing = There is no text to send.
+ask-needs-ai = This needs an AI that answers in syspad. Choose one in AI and agents.
+ask-saved = My requests
+ask-save = Save request…
+ask-save-hover = Keeps this request under a name. It syncs with the notes
+ask-remove = Remove request
+ask-save-cancel = Don't save
+ask-bar = Ask AI
+ask-bar-hover = Ask about this note, or let an AI write a draft
+answer-close = Close
+answer-insert = Insert in the note
+answer-insert-hover = At the cursor, or at the end. You still save the note
+answer-now = The note has: { $value }
+answer-new = Not used before: { $values }
+answer-apply = Apply
+answer-apply-hover = Puts the ticked values in the metadata. You still save the note
+answer-applied = The metadata was changed. Check it and save the note.
+answer-other-note = This is about another note. Open that note to apply it.
+answer-no-metadata = The note has no metadata yet. Add it first, then apply.
+answer-no-suggestions = The AI suggested nothing that fits. This is its answer:
+proposal-problems = Still to put right:
+palette-ask = AI: { $name }
+ask-choose = (choose)
+meaning-damaged = The downloaded file is damaged. Try again.
+meaning-title = Search by meaning
+meaning-about = Finds notes by what they say, not only by their words: "no space left" finds "Disk full" and sometimes notes in another language. It runs on this computer, and no text leaves it.
+meaning-needs = It needs a language model from huggingface.co: one download of { $size } MB.
+meaning-download = Download
+meaning-arrived = { $now } of { $all } MB
+meaning-use = Use search by meaning
+meaning-reading = Reading the notes: { $part } %
+meaning-remove = Remove the model
+meaning-remove-hover = Deletes the model and what it noted about your notes. The notes stay
+meaning-failed = Search by meaning doesn't work: { $error }
+meaning-closest = Closest in meaning first
+meaning-closest-hover = The notes closest to your search, at most 20. There is always a closest one, even if none fits
+meaning-on = Search by meaning
+meaning-off = Search by words

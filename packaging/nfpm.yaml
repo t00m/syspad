@@ -48,6 +48,8 @@ overrides:
       - libxkbcommon-x11-0
       - hicolor-icon-theme
     recommends:
+      - curl
+      - libsecret-tools
       - mesa-vulkan-drivers
       - xdg-desktop-portal
       - xdg-utils
@@ -69,6 +71,8 @@ overrides:
       - libxkbcommon-x11.so.0()(64bit)
       - hicolor-icon-theme
     recommends:
+      - /usr/bin/curl
+      - /usr/bin/secret-tool
       - mesa-dri-drivers
       - mesa-vulkan-drivers
       - xdg-desktop-portal

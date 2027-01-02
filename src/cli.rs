@@ -23,6 +23,9 @@ Usage:
   syspad [--notes DIR] --edit FILE...                        open the window and edit these files where they are
   syspad [--notes DIR] --list [--json]                       print all notes, newest first
   syspad [--notes DIR] --tasks [--json]                      print the open records and boxes, due ones first
+  syspad [--notes DIR] [-p PROJECT] --search TEXT [--json]   print the notes that hold every word, newest first
+  syspad [--notes DIR] [--redact] --show NOTE [--json]       print the text of this note
+  syspad [--notes DIR] --mcp [--local]                       let an AI agent search and read the notes of open projects
   syspad --register                                          add syspad to \"Open with\" in Windows Explorer
   syspad --unregister                                        remove syspad from \"Open with\" in Windows Explorer
 
@@ -32,7 +35,8 @@ Options:
   --redact               hide passwords, tokens and private keys in the new notes
   -t, --title TITLE      with - or --run: the note gets this heading
   --template NAME        with --new, --run or -: start the note from this template
-  --json                 with --list or --tasks: print JSON
+  --json                 with --list, --tasks, --search or --show: print JSON
+  --local                with --mcp: the agent's AI runs on this computer
   --run CMD              run CMD in the shell; the note holds the command, host, exit code and output
   -h, --help             show this help
   -V, --version          show the version
@@ -45,6 +49,7 @@ Examples:
   syspad -p infra /etc/nginx/nginx.conf
   syspad -p web01 --template Incident --new
   syspad --edit /etc/nginx/nginx.conf
+  syspad --search \"archive full\"
 ";
 
 #[derive(Debug, PartialEq)]
@@ -61,6 +66,9 @@ pub enum Command {
     Edit { notes: Option<PathBuf>, files: Vec<PathBuf> },
     List { notes: Option<PathBuf>, json: bool },
     Tasks { notes: Option<PathBuf>, json: bool },
+    Search { notes: Option<PathBuf>, query: String, project: Option<String>, json: bool },
+    Show { notes: Option<PathBuf>, note: String, redact: bool, json: bool },
+    Mcp { notes: Option<PathBuf>, local: bool },
     Register,
     Unregister,
 }
@@ -72,8 +80,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
     let (mut files, mut register, mut others, mut redact) = (Vec::new(), None, false, false);
     let mut command: Option<String> = None;
     let mut title: Option<String> = None;
-    let (mut template, mut note, mut json) = (None::<String>, None::<String>, false);
-    // The first of --new, --open, --edit, --list and --tasks; they don't mix with each other.
+    let (mut template, mut note, mut json, mut local) = (None::<String>, None::<String>, false, false);
+    // The first of these options; they don't mix with each other.
     let mut mode: Option<&'static str> = None;
     while let Some(arg) = args.next() {
         let text = arg.to_string_lossy().into_owned();
@@ -100,10 +108,11 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
             "-t" | "--title" => title = Some(value()?.to_string_lossy().into_owned()),
             "--template" => template = Some(value()?.to_string_lossy().into_owned()),
             "--json" => json = true,
-            "--new" | "--open" | "--edit" | "--list" | "--tasks" => {
-                let known = ["--new", "--open", "--edit", "--list", "--tasks"];
+            "--local" => local = true,
+            "--new" | "--open" | "--edit" | "--list" | "--tasks" | "--search" | "--show" | "--mcp" => {
+                let known = ["--new", "--open", "--edit", "--list", "--tasks", "--search", "--show", "--mcp"];
                 let this = known.into_iter().find(|k| *k == name).unwrap_or_default();
-                if this == "--open" {
+                if matches!(this, "--open" | "--search" | "--show") {
                     note = Some(value()?.to_string_lossy().into_owned());
                 }
                 match mode {
@@ -135,18 +144,22 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
             Ok(Command::Unregister)
         };
     }
+    if local && mode != Some("--mcp") {
+        return Err("--local only works with --mcp".into());
+    }
+    const PRINTS: [&str; 4] = ["--list", "--tasks", "--search", "--show"];
     if let Some(mode) = mode {
-        if capture || pick || redact || title.is_some() || command.is_some() || (!files.is_empty() && mode != "--edit") {
+        if capture || pick || (redact && mode != "--show") || title.is_some() || command.is_some() || (!files.is_empty() && mode != "--edit") {
             return Err(format!("{mode} can't be used with -, -t, --redact, --run, --import{}", if mode == "--edit" { "" } else { " or files" }));
         }
-        if project.is_some() && mode != "--new" {
+        if project.is_some() && mode != "--new" && mode != "--search" {
             return Err(format!("{mode} takes no project"));
         }
         if template.is_some() && mode != "--new" {
             return Err("--template only works with --new, --run or -".into());
         }
-        if json && mode != "--list" && mode != "--tasks" {
-            return Err("--json only works with --list or --tasks".into());
+        if json && !PRINTS.contains(&mode) {
+            return Err("--json only works with --list, --tasks, --search or --show".into());
         }
         return match mode {
             "--new" => Ok(Command::New { notes, project: project.unwrap_or_default(), template }),
@@ -154,11 +167,14 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
             "--edit" if files.is_empty() => Err("--edit needs a file".into()),
             "--edit" => Ok(Command::Edit { notes, files }),
             "--list" => Ok(Command::List { notes, json }),
+            "--search" => Ok(Command::Search { notes, query: note.unwrap_or_default(), project, json }),
+            "--show" => Ok(Command::Show { notes, note: note.unwrap_or_default(), redact, json }),
+            "--mcp" => Ok(Command::Mcp { notes, local }),
             _ => Ok(Command::Tasks { notes, json }),
         };
     }
     if json {
-        return Err("--json only works with --list or --tasks".into());
+        return Err("--json only works with --list, --tasks, --search or --show".into());
     }
     if template.is_some() && !capture && command.is_none() {
         return Err("--template only works with --new, --run or -".into());
@@ -299,6 +315,19 @@ mod tests {
         ] {
             let line = USAGE.lines().find(|l| l.trim_start().starts_with(form)).unwrap_or_else(|| panic!("{form}"));
             assert!(line.len() > form.len() + 4, "{form} has no description");
+        }
+    }
+
+    #[test]
+    fn search_show_and_mcp() {
+        let search = |project: Option<&str>, json| Ok(Command::Search { notes: None, query: "disk full".into(), project: project.map(str::to_string), json });
+        assert_eq!(run(&["--search", "disk full"]), search(None, false));
+        assert_eq!(run(&["--json", "-p", "ops", "--search=disk full"]), search(Some("ops"), true));
+        assert_eq!(run(&["--redact", "--show", "a.md"]), Ok(Command::Show { notes: None, note: "a.md".into(), redact: true, json: false }));
+        assert_eq!(run(&["--mcp", "--notes", "n"]), Ok(Command::Mcp { notes: Some("n".into()), local: false }));
+        assert_eq!(run(&["--mcp", "--local"]), Ok(Command::Mcp { notes: None, local: true }));
+        for bad in [&["--local"][..], &["--mcp", "--json"], &["--search"], &["--show", "a", "--search", "b"], &["--mcp", "-p", "x"], &["--list", "--redact"]] {
+            assert!(run(bad).is_err(), "{bad:?}");
         }
     }
 

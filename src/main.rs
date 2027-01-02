@@ -53,6 +53,33 @@ fn main() -> ExitCode {
             let store = NoteStore::new(notes_dir(notes, &FolderConfig::of_program()));
             listed(syspad::listing::open_work(&store).map(|work| syspad::listing::tasks(&work, now().date(), json)))
         }
+        Ok(Command::Search { notes, query, project, json }) => {
+            let store = NoteStore::new(notes_dir(notes, &FolderConfig::of_program()));
+            let project = project.map(|p| syspad::naming::sanitize_project(&p));
+            listed(syspad::listing::found(&store, &query, project.as_deref(), json))
+        }
+        Ok(Command::Show { notes, note, redact, json }) => {
+            let store = NoteStore::new(notes_dir(notes, &FolderConfig::of_program()));
+            let name = std::path::Path::new(&note).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let meta = store.scan().ok().and_then(|all| all.into_iter().find(|m| m.path.file_name().is_some_and(|n| n == name.as_str())));
+            let Some(mut meta) = meta else { return say(&format!("syspad: no note {name} in {}\n", store.dir().display()), 1) };
+            listed(store.load(&meta.path).map(|text| {
+                if !redact {
+                    return syspad::listing::shown(&meta, &text, json);
+                }
+                meta.title = syspad::redact::redact(&meta.title).0;
+                syspad::listing::shown(&meta, &syspad::redact::redact(&text).0, json)
+            }))
+        }
+        Ok(Command::Mcp { notes, local }) => {
+            let store = NoteStore::new(notes_dir(notes, &FolderConfig::of_program()));
+            match syspad::mcp::Server::new(store, local, now).serve(std::io::stdin().lock(), std::io::stdout().lock()) {
+                Ok(()) => ExitCode::SUCCESS,
+                // The agent closed its end, which is how a session stops.
+                Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
+                Err(e) => say(&format!("syspad: {e}\n"), 1),
+            }
+        }
         Ok(Command::Register) => registration(true),
         Ok(Command::Unregister) => registration(false),
         Ok(Command::Capture { notes, project, redact, title, template }) => {

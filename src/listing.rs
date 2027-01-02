@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use crate::store::{NoteMeta, NoteStore};
 use crate::tasks::{collect, OpenWork};
 
-fn name(meta: &NoteMeta) -> String {
+pub(crate) fn name(meta: &NoteMeta) -> String {
     meta.path.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
@@ -16,7 +16,7 @@ fn title(meta: &NoteMeta) -> String {
     if title.trim().is_empty() { name(meta) } else { title.trim().to_string() }
 }
 
-fn note_json(meta: &NoteMeta) -> Value {
+pub(crate) fn note_json(meta: &NoteMeta) -> Value {
     json!({
         "file": name(meta),
         "path": meta.path.to_string_lossy(),
@@ -34,6 +34,34 @@ pub fn notes(store: &NoteStore, as_json: bool) -> std::io::Result<String> {
         return Ok(format!("{}\n", Value::Array(notes.iter().map(note_json).collect())));
     }
     Ok(notes.iter().map(|m| format!("{}\t{}\t{}\n", name(m), m.project, title(m))).collect())
+}
+
+/// Notes that hold every word of the query, newest first: file name, project, title and the line that matches, or a JSON array.
+pub fn found(store: &NoteStore, query: &str, project: Option<&str>, as_json: bool) -> std::io::Result<String> {
+    let mut index = crate::search::SearchIndex::default();
+    index.update(&store.scan()?, |path| store.load_lossy(path));
+    let hits = index.search(query, project, crate::query::Period::All);
+    if as_json {
+        let all = hits.iter().map(|h| {
+            let mut note = note_json(h.meta);
+            note["line"] = json!(h.line);
+            note
+        });
+        return Ok(format!("{}\n", Value::Array(all.collect())));
+    }
+    let line = |h: &crate::search::Hit| h.line.replace(['\t', '\n', '\r'], " ");
+    Ok(hits.iter().map(|h| format!("{}\t{}\t{}\t{}\n", name(h.meta), h.meta.project, title(h.meta), line(h))).collect())
+}
+
+/// The text of one note, or a JSON object with its metadata and its text.
+pub fn shown(meta: &NoteMeta, text: &str, as_json: bool) -> String {
+    if !as_json {
+        return if text.is_empty() || text.ends_with('\n') { text.to_string() } else { format!("{text}\n") };
+    }
+    let mut note = note_json(meta);
+    note["metadata"] = crate::metadata::properties(text).into_iter().map(|(k, v)| (k, json!(v))).collect::<serde_json::Map<_, _>>().into();
+    note["text"] = json!(text);
+    format!("{note}\n")
 }
 
 /// Open records and boxes of all notes.
@@ -111,6 +139,25 @@ mod tests {
         let all: Value = serde_json::from_str(&notes(&store, true).unwrap()).unwrap();
         assert_eq!(all[3]["title"], "Kernel \"update\"");
         assert_eq!(all[3]["date"], "2026-12-01T09:00:00");
+    }
+
+    #[test]
+    fn search_prints_the_line_that_matches() {
+        let (_tmp, store) = store();
+        assert_eq!(found(&store, "DRAIN", None, false).unwrap(), "20261201_090000-infra.md\tinfra\tKernel \"update\"\t- [ ] drain web01\n");
+        assert_eq!(found(&store, "status", Some("ops"), false).unwrap().lines().count(), 2);
+        assert_eq!(found(&store, "no such word", None, true).unwrap(), "[]\n");
+    }
+
+    #[test]
+    fn a_note_prints_as_text_or_json() {
+        let (_tmp, store) = store();
+        let meta = &store.scan().unwrap()[1];
+        let text = store.load_lossy(&meta.path);
+        assert_eq!(shown(meta, &text, false), text);
+        assert_eq!(shown(meta, "no end", false), "no end\n");
+        let v: Value = serde_json::from_str(&shown(meta, &text, true)).unwrap();
+        assert_eq!((&v["title"], &v["metadata"]["Priority"][0]), (&json!("Disk full"), &json!("Critical")));
     }
 
     #[test]

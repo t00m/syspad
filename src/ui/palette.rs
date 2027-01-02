@@ -53,6 +53,9 @@ pub(super) enum Command {
     FileTypes,
     SyncWithGit,
     Settings,
+    Ai,
+    SendToAi,
+    Proposals,
     Help,
     About,
     Rescan,
@@ -65,6 +68,8 @@ pub(super) enum Command {
     ViewTasks,
     ViewSearches,
     StartChange,
+    /// Something to ask the AI.
+    Ask(crate::asks::Task),
     /// A choice of the Markdown toolbar.
     Format(crate::format::Action),
 }
@@ -72,17 +77,17 @@ pub(super) enum Command {
 use Command::*;
 
 impl Command {
-    pub(super) const ALL: [Command; 55] = [
+    pub(super) const ALL: [Command; 58] = [
         Save, NewNote, CloseTab, CloseAllTabs, NextTab, PreviousTab, OpenNotes, Preview, FindInNote, ReplaceInNote, SearchNotes, GoToProject, GoToLine, RunShell,
         Metadata, Outline, Copy, CopyPath, CopyName, Paste, PasteAsCode, InsertTimestamp, InsertTimeline, RedactSecrets, LinkToNote, SelectAll, Sort, Unique,
         Reverse, Trim, Duplicate, DeleteLines, MoveUp, MoveDown, BackUp, Restore, NotesFolder, ImportFiles, FileTypes,
-        SyncWithGit, Settings, Help, About, Rescan, QuickOpen, ViewNotes, ViewBookmarks, ViewTemplates, ViewAttachments, ViewImages, ViewTasks, ViewSearches,
+        SyncWithGit, Settings, Ai, SendToAi, Proposals, Help, About, Rescan, QuickOpen, ViewNotes, ViewBookmarks, ViewTemplates, ViewAttachments, ViewImages, ViewTasks, ViewSearches,
         ChangeTimestamp, ExportHtml, StartChange,
     ];
 
     /// The fixed commands, then every choice of the Markdown toolbar.
     pub(super) fn all() -> Vec<Command> {
-        Command::ALL.into_iter().chain(super::format::all().into_iter().map(Format)).collect()
+        Command::ALL.into_iter().chain(crate::asks::Task::ALL.into_iter().map(Ask)).chain(super::format::all().into_iter().map(Format)).collect()
     }
 
     /// The name in the window's language. The palette finds a command by the words of this name.
@@ -90,6 +95,7 @@ impl Command {
         let lines = |id: &str| crate::tr!("palette-lines", name = crate::i18n::with(|loader| loader.get(id)));
         let view = |tab: Tab| crate::tr!("palette-view", name = sidebar::view_label(tab));
         match self {
+            Ask(task) => crate::tr!("palette-ask", name = super::agent::task_name(task)),
             Format(action) => crate::tr!("palette-format", name = super::format::label(action)),
             Save => crate::tr!("palette-save"),
             NewNote => crate::tr!("palette-new-note"),
@@ -134,6 +140,9 @@ impl Command {
             FileTypes => crate::tr!("palette-file-types"),
             SyncWithGit => crate::tr!("palette-sync"),
             Settings => crate::tr!("palette-settings"),
+            Ai => crate::tr!("ai-title"),
+            SendToAi => crate::tr!("note-agent"),
+            Proposals => crate::tr!("proposals-title"),
             Help => crate::tr!("palette-help"),
             About => crate::tr!("palette-about"),
             Rescan => crate::tr!("palette-rescan"),
@@ -204,6 +213,9 @@ impl Command {
             Paste | PasteAsCode | InsertTimestamp | InsertTimeline | RedactSecrets | LinkToNote | SelectAll | Sort | Unique | Reverse | Trim
                 | Duplicate | DeleteLines | MoveUp | MoveDown | Format(_)
         );
+        if let Ask(task) = self {
+            return app.has_agent() && task.fits(&app.session.text);
+        }
         if self == StartChange {
             return crate::runbook::is_procedure(&app.session.text);
         }
@@ -279,6 +291,13 @@ impl Command {
             }
             SyncWithGit => app.open_sync_window(ctx),
             Settings => app.show_settings = true,
+            Ai => super::ai::open(app),
+            Proposals => super::proposals::open(app),
+            SendToAi => {
+                if let Some(meta) = app.session.meta.clone() {
+                    app.open_agent(&[meta]);
+                }
+            }
             Help => app.help.open = true,
             About => app.show_about = true,
             Rescan => app.rescan(),
@@ -291,6 +310,7 @@ impl Command {
             ViewTasks => sidebar::show_view(app, Tab::Tasks),
             ViewSearches => sidebar::show_view(app, Tab::Searches),
             StartChange => app.start_change(),
+            Ask(task) => app.ask_ai(task, ctx),
             Format(action) => super::format::choose(app, ctx, action),
         }
     }
