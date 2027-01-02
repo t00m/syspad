@@ -286,6 +286,8 @@ pub(super) struct OpenNotes {
     pub targets: Vec<(usize, String)>,
     /// The desktop has a coding agent to send notes to.
     pub agent: bool,
+    /// Rows can be dragged into other programs.
+    pub drag: bool,
 }
 
 /// What the user did on a row of the note list.
@@ -302,6 +304,10 @@ pub(super) enum RowAction {
     ExportHtml(NoteMeta),
     ShowInNotes(NoteMeta),
     Agent(NoteMeta),
+    CopyPath(NoteMeta),
+    CopyName(NoteMeta),
+    /// Takes these files along with the pointer.
+    Drag(Vec<PathBuf>),
 }
 
 const TIME_FORMAT: &str = "%Y-%m-%d %H:%M";
@@ -388,6 +394,9 @@ pub(super) fn run_row_action(app: &mut SyspadApp, action: RowAction, ctx: &egui:
         RowAction::ExportHtml(meta) => app.open_export_html(meta.path),
         RowAction::Agent(meta) => app.open_agent(&meta),
         RowAction::ShowInNotes(meta) => show_in_notes(app, meta, ctx),
+        RowAction::CopyPath(meta) => app.copy_to_clipboard(ctx, super::carry::full(&meta.path)),
+        RowAction::CopyName(meta) => app.copy_to_clipboard(ctx, super::note_name(&meta.path)),
+        RowAction::Drag(paths) => app.drag_out(ctx, &paths),
     }
 }
 
@@ -490,6 +499,10 @@ fn selection_bar(app: &mut SyspadApp, ui: &mut egui::Ui) {
             }
             if ui.button(crate::tr!("note-export-mdzip")).clicked() {
                 app.open_export_mdzip(notes.iter().map(|n| n.path.clone()).collect());
+            }
+            if ui.button(crate::tr!("sidebar-copy-paths")).clicked() {
+                let paths: Vec<String> = notes.iter().map(|n| super::carry::full(&n.path)).collect();
+                app.copy_to_clipboard(&ui.ctx().clone(), paths.join("\n"));
             }
             let marked = notes.iter().all(|n| app.bookmarks.contains(&n.path));
             if ui.button(bookmark_label(marked)).clicked() {
@@ -892,6 +905,8 @@ struct RowLook {
     active: bool,
     time_format: &'static str,
     day_shown: bool,
+    /// It can be dragged into another program.
+    drag: bool,
 }
 
 /// Today, Yesterday, or the day with its weekday, and its year if that is another one.
@@ -910,7 +925,7 @@ fn note_row(ui: &mut egui::Ui, n: &NoteMeta, text: &str, facts: Option<&crate::t
     let title = if title.is_empty() { super::note_name(&n.path) } else { title.to_string() };
     let found = crate::links::plain_title(text);
     let size = egui::vec2(ui.available_width(), note_row_height(ui));
-    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(size, super::carry::sense(ui, look.drag));
     let star = if look.marked { "★ " } else { "" };
     let name = format!("{star}{} {} {found}", n.timestamp.format(look.time_format), n.project);
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, look.selected, &name));
@@ -1202,6 +1217,8 @@ pub(super) fn note_menu(
     item(crate::tr!("note-duplicate"), RowAction::Duplicate);
     item(crate::tr!("note-retime"), RowAction::Retime);
     item(bookmark_label(marked), RowAction::Bookmark);
+    item(crate::tr!("note-copy-path"), RowAction::CopyPath);
+    item(crate::tr!("note-copy-name"), RowAction::CopyName);
     item(crate::tr!("note-export"), RowAction::Export);
     item(crate::tr!("note-export-mdzip"), RowAction::ExportMdzip);
     item(crate::tr!("note-export-html"), RowAction::ExportHtml);
@@ -1365,9 +1382,16 @@ fn note_list(
                     time_format,
                     // The day is above it, or in front of its time.
                     day_shown: !matches!(shape, Shape::Bookmarks),
+                    drag: open.drag,
                 };
                 let resp = note_row(ui, n, text, facts.and_then(|f| f.get(&n.path)), look, today);
                 resp.context_menu(|ui| note_menu(ui, n, marked, &open.targets, in_notes, open.agent, &mut clicked));
+                if super::carry::pulled(ui, &resp) {
+                    // A selected row takes the other selected ones along.
+                    let all = selection.paths.contains(&n.path);
+                    let paths = if all { selection.paths.iter().cloned().collect() } else { vec![n.path.clone()] };
+                    clicked = Some(RowAction::Drag(paths));
+                }
                 if resp.clicked() {
                     let modifiers = ui.input(|i| i.modifiers);
                     if modifiers.command || modifiers.shift {

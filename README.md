@@ -10,7 +10,7 @@ It's one portable program for Linux and Windows.
 
 ## Features
 
-- **Fast notes**: one file per note, named by timestamp and project, saved with Ctrl+S. Tabs, drafts after a crash and undo per tab.
+- **Fast notes**: one file per note, named by timestamp and project, saved with Ctrl+S. Tabs with a list of open notes (Ctrl+E), drafts after a crash and undo per tab.
 - **Command line capture**: `journalctl -u nginx | syspad -p web01 -` saves a pipe as a note, also over ssh. `--run "df -h"` saves a command and its output. `FILE...` imports files. `--template Incident` starts from a template. `--list` and `--tasks` print notes and open work, also as JSON.
 - **Edit files in place**: `syspad --edit /etc/hosts` opens the file itself instead of a copy.
 - **Run commands from the editor**: Ctrl+R runs a command and inserts its output. Shell code blocks have a **Run** button in the preview.

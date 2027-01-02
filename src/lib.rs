@@ -48,6 +48,8 @@ pub mod appearance;
 pub mod layout;
 #[cfg(target_os = "linux")]
 pub mod desktop;
+#[cfg(target_os = "linux")]
+pub mod dragout;
 #[cfg(windows)]
 pub mod register;
 

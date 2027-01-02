@@ -1,5 +1,6 @@
 //! The syspad window.
 
+mod carry;
 mod command;
 mod dialog;
 mod drafts;
@@ -21,6 +22,7 @@ mod diagrams;
 mod repos;
 mod settings;
 mod sidebar;
+mod switcher;
 mod sync;
 mod tabs;
 mod templates;
@@ -203,6 +205,11 @@ pub struct SyspadApp {
     table: Option<format::TableDialog>,
     /// The open command palette.
     palette: Option<palette::Palette>,
+    /// The open list of open notes, and the corner of its button that it hangs from.
+    switcher: Option<switcher::Switcher>,
+    switcher_at: Option<egui::Pos2>,
+    /// Files on their way to another program.
+    carry: carry::Carry,
 }
 
 /// Picker for a project. `unknown` shows as empty, so a name can be typed right away.
@@ -312,6 +319,9 @@ impl SyspadApp {
             go_to_line: None,
             table: None,
             palette: None,
+            switcher: None,
+            switcher_at: None,
+            carry: Default::default(),
         };
         app.rescan();
         app
@@ -1002,6 +1012,12 @@ impl SyspadApp {
         if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::O)) {
             palette::open_notes(self);
         }
+        if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::E)) {
+            switcher::open(self);
+        }
+        if ctx.input_mut(|i| i.consume_key(cmd | egui::Modifiers::SHIFT, egui::Key::C)) {
+            self.copy_active_file(ctx, false);
+        }
         for (tab, _, _, key) in sidebar::VIEWS {
             if ctx.input_mut(|i| i.consume_key(cmd, key)) {
                 sidebar::show_view(self, tab);
@@ -1094,10 +1110,16 @@ impl SyspadApp {
 impl eframe::App for SyspadApp {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.save_layout();
+        self.carry_stop();
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        self.carry_release(ctx, input);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.carry_tick(&ctx, frame);
         // Ignored after the first frame: egui adds a plugin type only once.
         ctx.add_plugin(preview::PlainCopy);
         self.refresh_texts();
@@ -1129,6 +1151,7 @@ impl eframe::App for SyspadApp {
             || !self.sync.secrets.is_empty()
             || !self.found_drafts.is_empty()
             || self.palette.is_some()
+            || self.switcher.is_some()
             || self.repo_manager.is_some();
         if !asking && !dialog {
             self.shortcuts(&ctx);
@@ -1197,6 +1220,7 @@ impl eframe::App for SyspadApp {
         editor::show_go_to_line(self, &ctx);
         format::show_table(self, &ctx);
         palette::show(self, &ctx);
+        switcher::show(self, &ctx);
         self.poll_import(&ctx);
         self.take_dropped(&ctx);
         self.open_linked(&ctx);

@@ -1559,7 +1559,7 @@ fn unsaved_tab_hover_says_not_saved() {
     h.hover_at(tab);
     h.run();
     h.run();
-    h.get_by_label("20261203_090000-aaa.md, not saved");
+    h.get_by_label("ALPHAx\n20261203_090000-aaa.md, not saved");
 }
 
 #[test]
@@ -10652,4 +10652,197 @@ fn a_ticket_keeps_its_words_whole_in_a_narrow_column() {
     let run = h.get_all_by_label("Run").map(|n| n.rect()).max_by(|a, b| a.top().total_cmp(&b.top())).unwrap();
     let code = h.get_all_by_label_contains("sudo dnf").map(|n| n.rect()).max_by(|a, b| a.top().total_cmp(&b.top())).unwrap();
     assert!(run.bottom() <= code.top() + 4.0, "Run {run:?} covers the code {code:?}");
+}
+
+/// ALPHA, BRAVO and CHARLIE open in tabs, used in this order.
+fn three_tabs(dir: &Path) -> Harness<'static, SyspadApp> {
+    two_notes(dir);
+    fs::write(dir.join("20261203_110000-ccc.md"), "CHARLIE").unwrap();
+    let mut h = harness(dir);
+    for title in ["ALPHA", "BRAVO", "CHARLIE"] {
+        open_note(&mut h, title);
+    }
+    h
+}
+
+#[test]
+fn open_notes_list_goes_back_to_the_last_used_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = three_tabs(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::E);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.text, "BRAVO");
+    assert!(h.state().switcher.is_none());
+    // Again: back to the one before, not on to the next tab.
+    press(&mut h, Modifiers::COMMAND, Key::E);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.text, "CHARLIE");
+    // The third one is two steps down.
+    press(&mut h, Modifiers::COMMAND, Key::E);
+    press(&mut h, Modifiers::COMMAND, Key::E);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.text, "ALPHA");
+}
+
+#[test]
+fn open_notes_list_finds_by_title_and_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = three_tabs(tmp.path());
+    h.get_by_label("3 open notes").click();
+    h.run();
+    type_text(&mut h, "alph");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.text, "ALPHA");
+    press(&mut h, Modifiers::COMMAND, Key::E);
+    type_text(&mut h, "ccc");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.text, "CHARLIE");
+    press(&mut h, Modifiers::COMMAND, Key::E);
+    type_text(&mut h, "zzzz");
+    h.get_by_label("No matching note");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.state().switcher.is_none());
+    assert_eq!(h.state().session.text, "CHARLIE");
+}
+
+#[test]
+fn open_notes_list_closes_notes_and_stays() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = three_tabs(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::E);
+    press(&mut h, Modifiers::COMMAND, Key::W);
+    assert_eq!(tabs(&h).0, ["ALPHA", "CHARLIE"]);
+    assert!(h.state().switcher.is_some());
+    press(&mut h, Modifiers::COMMAND, Key::W);
+    assert_eq!(tabs(&h).0, ["CHARLIE"]);
+    assert!(h.state().switcher.is_none());
+}
+
+#[test]
+fn open_notes_list_asks_before_it_closes_unsaved_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    edit_note(&mut h, "ALPHA");
+    type_text(&mut h, "more ");
+    open_note(&mut h, "BRAVO");
+    press(&mut h, Modifiers::COMMAND, Key::E);
+    press(&mut h, Modifiers::COMMAND, Key::W);
+    assert!(h.state().session.pending.is_some());
+    assert_eq!(h.state().tabs.len(), 2);
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert_eq!(h.state().tabs.len(), 2);
+    assert!(h.state().session.is_dirty());
+}
+
+#[test]
+fn open_notes_button_stays_in_sight_with_many_tabs() {
+    let tmp = tempfile::tempdir().unwrap();
+    for i in 0..14 {
+        fs::write(tmp.path().join(format!("20261203_09{i:02}00-aaa.md")), format!("Note number {i}")).unwrap();
+    }
+    let mut h = harness(tmp.path());
+    assert!(h.query_by_label("1 open notes").is_none());
+    let all = h.state().notes.clone();
+    h.state_mut().open_notes_all(&all);
+    h.run();
+    for at in [0, 13] {
+        h.state_mut().activate(at);
+        h.run();
+        let button = h.get_by_label("14 open notes").rect();
+        assert!(button.right() <= 1000.0 && button.left() > 900.0, "{button:?}");
+    }
+    // The list hangs from it, and has room for every note.
+    press(&mut h, Modifiers::COMMAND, Key::E);
+    let button = h.get_by_label("14 open notes").rect();
+    let rows: Vec<_> = h.get_all_by_label("×").map(|n| n.rect()).filter(|r| r.top() > button.bottom()).collect();
+    assert_eq!(rows.len(), 14);
+    assert!(rows.iter().all(|r| r.right() <= button.right() && r.right() > button.right() - 40.0 && r.bottom() < 700.0), "{rows:?}");
+}
+
+#[test]
+fn file_path_and_name_are_copied() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    let (name, other) = ("20261203_090000-aaa.md", "20261203_100000-bbb.md");
+    let full = |n: &str| tmp.path().join(n).display().to_string();
+    h.event(Event::Key { key: Key::C, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND | Modifiers::SHIFT });
+    h.step();
+    assert_eq!(copied(&h), [full(name)]);
+    h.run();
+    assert_eq!(h.state().status, Some(format!("Copied: {}", full(name))));
+    // From the menu of a row, for a note that is not open.
+    for (item, want) in [("Copy file path", full(other)), ("Copy file name", other.to_string())] {
+        click_nth(&mut h, "•••", 0);
+        h.get_by_label(item).click();
+        h.step();
+        h.step();
+        assert_eq!(h.state().status, Some(format!("Copied: {want}")), "{item}");
+        h.run();
+    }
+}
+
+#[test]
+fn a_note_never_saved_has_no_path_to_copy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "a");
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::C);
+    assert_eq!(h.state().status, Some(crate::tr!("save-first")));
+}
+
+/// Presses the left button at the row or tab and moves away, without letting go.
+fn drag_from(h: &mut Harness<'_, SyspadApp>, from: eframe::egui::Pos2) {
+    h.event(Event::PointerMoved(from));
+    h.run();
+    h.event(Event::PointerButton { pos: from, button: eframe::egui::PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.run();
+    h.event(Event::PointerMoved(from + eframe::egui::vec2(30.0, 12.0)));
+    h.step();
+    h.step();
+}
+
+#[test]
+fn rows_and_tabs_can_be_dragged_out() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let (alpha, bravo) = (tmp.path().join("20261203_090000-aaa.md"), tmp.path().join("20261203_100000-bbb.md"));
+    let start = |able: bool| {
+        let mut h = harness(tmp.path());
+        h.state_mut().carry.able = able;
+        open_note(&mut h, "ALPHA");
+        h
+    };
+    let row = |h: &Harness<'_, SyspadApp>| h.get_by_label_contains("BRAVO").rect().center();
+    let mut h = start(true);
+    let at = row(&h);
+    drag_from(&mut h, at);
+    assert_eq!(h.state().carry.wanted, std::slice::from_ref(&bravo));
+    assert_eq!(h.state().session.text, "ALPHA", "a drag opens nothing");
+    let mut h = start(true);
+    let at = h.get_by_role_and_label(Role::Button, "ALPHA").rect().center();
+    drag_from(&mut h, at);
+    assert_eq!(h.state().carry.wanted, std::slice::from_ref(&alpha));
+    // Selected notes go together.
+    let mut h = start(true);
+    h.state_mut().sidebar.selection.paths = [alpha.clone(), bravo.clone()].into();
+    h.run();
+    let at = row(&h);
+    drag_from(&mut h, at);
+    assert_eq!(h.state().carry.wanted, [alpha, bravo]);
+    // A button held still for long drags nothing.
+    let mut h = start(true);
+    let at = row(&h);
+    h.event(Event::PointerMoved(at));
+    h.event(Event::PointerButton { pos: at, button: eframe::egui::PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.run_steps(80);
+    assert!(h.state().carry.wanted.is_empty());
+    // Where files can't leave the window, nothing starts.
+    let mut h = start(false);
+    let at = row(&h);
+    drag_from(&mut h, at);
+    assert!(h.state().carry.wanted.is_empty());
 }

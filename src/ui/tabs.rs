@@ -17,6 +17,8 @@ pub(super) struct Tab {
     pub id: u64,
     /// Id of the text box. A new one means a new undo history, cursor and scroll position.
     pub editor: u64,
+    /// Higher for a tab used later, for the list of open notes.
+    pub used: u64,
     /// State of an inactive tab. The active tab lives in `SyspadApp`, so this is unused then.
     parked: Parked,
 }
@@ -30,7 +32,7 @@ struct Parked {
 impl Tab {
     pub fn new(id: u64) -> Self {
         let parked = Parked { session: Session::new(now()), picker: PickerState::default(), preview: false };
-        Self { id, editor: id, parked }
+        Self { id, editor: id, used: 0, parked }
     }
 }
 
@@ -73,7 +75,7 @@ impl SyspadApp {
     pub(super) fn open_notes(&self) -> super::sidebar::OpenNotes {
         let path = |i: usize| self.tab_session(i).meta.as_ref().map(|m| m.path.clone());
         let targets = super::transfer::targets(self);
-        super::sidebar::OpenNotes { paths: (0..self.tabs.len()).filter_map(path).collect(), active: path(self.active), targets, agent: self.desktop.agent.is_some() }
+        super::sidebar::OpenNotes { paths: (0..self.tabs.len()).filter_map(path).collect(), active: path(self.active), targets, agent: self.desktop.agent.is_some(), drag: self.carry.able }
     }
 
     /// Tab that shows the note at this path.
@@ -101,6 +103,8 @@ impl SyspadApp {
         self.meta_panel.leave();
         self.focus_editor = true;
         self.show_active_tab = true;
+        let last = self.tabs.iter().map(|t| t.used).max().unwrap_or(0);
+        self.tabs[self.active].used = last + 1;
     }
 
     /// Gives the active tab a new text box, so nothing of its old text can come back.
@@ -318,7 +322,7 @@ fn close_menu(ui: &mut egui::Ui, ids: &[u64], i: usize) -> Option<Vec<u64>> {
     picked
 }
 
-fn title(s: &Session) -> String {
+pub(super) fn title(s: &Session) -> String {
     if let Some(name) = s.outside().and_then(Path::file_name) {
         return name.to_string_lossy().into_owned();
     }
@@ -345,10 +349,12 @@ fn tab_text(ui: &egui::Ui, title: &str, unsaved: bool) -> egui::text::LayoutJob 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let mut action = None;
     let mut menu_action = None;
+    let mut copy = None;
     let targets = super::transfer::targets(app);
     let all_ids: Vec<u64> = app.tabs.iter().map(|t| t.id).collect();
     let mut new = false;
     let scroll_to_active = std::mem::take(&mut app.show_active_tab);
+    let count = all_ids.len();
     ui.horizontal_top(|ui| {
         // Blue like the active tab, and as high as a tab.
         let high = ui.spacing().interact_size.y + 2.0 * ui.spacing().button_padding.y;
@@ -357,7 +363,24 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         if ui.add(plus).on_hover_text(crate::tr!("tabs-new-hover")).clicked() {
             new = true;
         }
-        egui::ScrollArea::horizontal().id_salt("tabs").show(ui, |ui| {
+        // The list of open notes keeps its place at the right end, whatever the tabs scroll to.
+        let list_id = egui::Id::unique("switcher-width");
+        let list_width = if count > 1 { ui.data(|d| d.get_temp::<f32>(list_id)).unwrap_or(44.0) + ui.spacing().item_spacing.x } else { 0.0 };
+        let bar = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), high));
+        if count > 1 {
+            let place = egui::Rect::from_min_max(egui::pos2(bar.right() - list_width, bar.top()), bar.right_bottom());
+            let builder = egui::UiBuilder::new().max_rect(place).layout(egui::Layout::right_to_left(egui::Align::Min));
+            let list = ui.new_child(builder);
+            let resp = super::switcher::button(&mut { list }, count);
+            ui.data_mut(|d| d.insert_temp(list_id, resp.rect.width()));
+            app.switcher_at = Some(resp.rect.right_bottom() + egui::vec2(0.0, 4.0));
+            if resp.clicked() {
+                super::switcher::open(app);
+            }
+        }
+        // The wheel moves the tabs sideways.
+        ui.style_mut().always_scroll_the_only_direction = true;
+        egui::ScrollArea::horizontal().id_salt("tabs").max_width(bar.width() - list_width).show(ui, |ui| {
             ui.horizontal(|ui| {
                 for (i, tab) in app.tabs.iter().enumerate() {
                     let session = app.tab_session(i);
@@ -368,6 +391,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                         Some(n) if dirty => crate::tr!("tabs-not-saved", name = n.to_string_lossy().into_owned()),
                         Some(n) => n.to_string_lossy().into_owned(),
                     };
+                    let file = session.meta.as_ref().map(|m| m.path.as_path()).or(session.outside());
                     ui.push_id(tab.id, |ui| {
                         ui.spacing_mut().item_spacing.x = 0.0;
                         // The close icon goes in a slot at the right end of the tab, inside its highlight.
@@ -378,13 +402,15 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                             .frame_when_inactive(i == app.active)
                             .truncate()
                             .right_text(egui::Atom::custom(slot, egui::vec2(CLOSE_WIDTH, size.y)))
+                            .sense(super::carry::sense(ui, file.is_some() && app.carry.able))
                             .min_size(size);
                         let tab_ui = |ui: &mut egui::Ui| {
                             ui.set_max_width(TAB_WIDTH);
                             button.atom_ui(ui)
                         };
                         let shown = ui.scope(tab_ui).inner;
-                        let resp = shown.response.clone().on_hover_text(hint);
+                        // The title in full, then the file name.
+                        let resp = shown.response.clone().on_hover_text(format!("{name}\n{hint}"));
                         // Its name is the title alone; the hover text says that it is not saved.
                         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i == app.active, &name));
                         // Closing several tabs, then, for a saved note, the actions of its row in the Notes view.
@@ -396,8 +422,21 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                                 ui.separator();
                                 let marked = app.bookmarks.contains(&meta.path);
                                 super::sidebar::note_menu(ui, meta, marked, &targets, false, app.desktop.agent.is_some(), &mut menu_action);
+                            } else if let Some(path) = file {
+                                // A file from outside the notes folder.
+                                ui.separator();
+                                let texts = [(crate::tr!("note-copy-path"), super::carry::full(path)), (crate::tr!("note-copy-name"), super::note_name(path))];
+                                for (label, text) in texts {
+                                    if ui.button(label).clicked() {
+                                        copy = Some(text);
+                                        ui.close();
+                                    }
+                                }
                             }
                         });
+                        if super::carry::pulled(ui, &resp) {
+                            menu_action = file.map(|f| super::sidebar::RowAction::Drag(vec![f.to_path_buf()]));
+                        }
                         if resp.clicked() {
                             action = Some(Action::Switch(tab.id));
                         }
@@ -415,6 +454,9 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             });
         });
     });
+    if let Some(text) = copy {
+        app.copy_to_clipboard(&ui.ctx().clone(), text);
+    }
     if new {
         app.ask_new_note(&ui.ctx().clone());
     }

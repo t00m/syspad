@@ -54,10 +54,11 @@ Each note you open gets its own tab above the editor.
 - Close a tab with its ×, a middle click or Ctrl+W.
 - Right-click a tab for **Close all tabs**, **Close tabs to the left** and **Close tabs to the right**. Each tab with unsaved text is asked about first, and Cancel closes none of them. The command palette has **Close all tabs** too.
 - A right click on the tab of a saved note opens its note menu, with **Show in Notes**.
-- Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous tab.
+- Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous tab. The mouse wheel over the tabs moves them sideways.
+- With two or more tabs, the button with their number at the right end, or Ctrl+E, lists the open notes with their whole titles, the last used first. Type a few letters of a title or a project, or use Up and Down, and press Enter. Ctrl+E and Enter alone go back to the note you used before this one. A × or a middle click closes a note, and Ctrl+W closes the picked one; the list stays open for the next.
 - A note you open shows in the preview, unless it has nothing after its metadata. New notes, notes from a template and duplicates open in the editor.
 - Every tab keeps its own undo history and preview setting.
-- The tab of a note with unsaved changes has a dot before its title. Hover it to see the file name and `not saved`.
+- The tab of a note with unsaved changes has a dot before its title. Hover a tab to see its whole title, the file name and `not saved`.
 - syspad remembers the notes open in tabs, the window size, the widths of the side panels and whether the notes show as a tree or a list, and restores them at the next start. They are kept for this computer in `.syspad.layout` in the notes folder. A new note that was never saved is not remembered.
 
 ## Editor top bar
@@ -249,9 +250,13 @@ Narrow the list down with:
 
 When the list is narrowed down by a search, a project, metadata filters or a year, month, week or day, **💾 Save search** shows below the filters. Give the search a name and press Enter or **Save**. A name in use replaces that search. The **Searches** view (Ctrl+7) lists them with what each one looks for: click one to show the Notes view with that search again, 🗑 removes it. A month, week or day is kept as the current one, so "This week" always shows this week. Searches are kept in `.searches.json` in the notes folder and synced with git.
 
-The ••• button or a right click on a note opens its actions: **Open**, **Edit**, **Duplicate**, **Change timestamp…**, **Bookmark**, **Export…**, **Export as MDZip…**, **Export as HTML…**, **Move to trash** and, with more than one repository, **Move to repository**.
+The ••• button or a right click on a note opens its actions: **Open**, **Edit**, **Duplicate**, **Change timestamp…**, **Bookmark**, **Copy file path**, **Copy file name**, **Export…**, **Export as MDZip…**, **Export as HTML…**, **Move to trash** and, with more than one repository, **Move to repository**.
 
 The same menu opens with a right click on a tab, on a note in **Bookmarks** and on a record, a note or a box in **Tasks**. There it starts with **Show in Notes**: it goes to the Notes view, clears the filters that hide the note (period, project, search or the metadata filters it doesn't match), opens its day and scrolls to it. The note opens in a tab, if it is not the active one.
+
+- **Copy file path** and **Copy file name** put the full path of the note, or its file name alone, on the clipboard. Ctrl+Shift+C copies the path of the open note. The command palette has both. With several notes selected, **Copy file paths** below the list copies one path per line.
+
+- **Drag a note to another program**: drag its row, or its tab, to a file manager, a mail, a browser or a terminal. The program gets a copy of the file as it was last saved; the note stays where it is. Drag one of several selected notes to take them all. This works on Wayland, such as in Omarchy. On X11 and Windows, copy the file path instead.
 
 - **Export as HTML…** saves the note as one web page, with its images and Mermaid diagrams inside it. After the note come **Linked from**, with the notes that link to it, and **Metadata**, with its properties as a table; printed, the metadata starts on a new page. Your web browser shows it once it is saved; print it there and choose **Save as PDF** to get a PDF. As with **Export…**, the saved text is exported. The command palette runs it for the open note.
 
@@ -264,7 +269,7 @@ The same menu opens with a right click on a tab, on a note in **Bookmarks** and 
 - **Move to trash** moves the file to the `.trash` folder of the notes folder after you confirm. Restore it with your file manager.
 - Bookmarked notes have a ★ and are listed in **Bookmarks**, one row per note with its date and time.
 
-Select several notes with Ctrl+click and Shift+click. Only notes you can see are selected; closing a row drops the notes under it from the selection. The buttons below the list then export them as MDZip, bookmark, trash or move them all. Esc clears the selection.
+Select several notes with Ctrl+click and Shift+click. Only notes you can see are selected; closing a row drops the notes under it from the selection. The buttons below the list then export them as MDZip, copy their paths, bookmark, trash or move them all. Esc clears the selection.
 
 **Open** opens every selected note in a tab, newest first, the way a click on its row does: a note that is open already keeps its tab. The newest of them is then the active tab. A note that can't be read is named in the status bar.
 
@@ -573,6 +578,8 @@ On [Omarchy](https://omarchy.org) syspad follows the theme (see **Theme**), and 
 | Ctrl+W | Close the tab |
 | Ctrl+Tab, Ctrl+PageDown | Next tab |
 | Ctrl+Shift+Tab, Ctrl+PageUp | Previous tab |
+| Ctrl+E | List of open notes |
+| Ctrl+Shift+C | Copy the file path of the note |
 | Ctrl+S | Save the note |
 | Ctrl+P | Toggle the preview |
 | Ctrl+L | Go to the project field |
