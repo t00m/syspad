@@ -296,6 +296,7 @@ A template can hold placeholders that the new note gets values for:
 | `{{hostname}}` | the name of this computer |
 | `{{user}}` | your user name |
 | `{{os}}` | `linux` or `windows` |
+| `{{input}}` | the text captured with `--template`; nothing in a note started in the window |
 
 ## Run a command
 
@@ -305,6 +306,7 @@ Ctrl+R or **Run** opens the command dialog. Type a command and press Enter or **
 - **Stop** ends the command and every program it started.
 - **Insert into note** puts the command, where and when it ran, its exit code and its output at the cursor. Tick **Hide secrets** first to redact them.
 - There is no terminal: a command that asks for a password or needs a terminal, such as `top`, ends with an error.
+- **Run in terminal** opens the command in your terminal window instead, for `sudo`, `top` and the like. The window stays until you press Enter. Its output does not reach the note. The button shows on Linux desktops that have `xdg-terminal-exec`.
 
 ## Hide secrets
 
@@ -486,7 +488,7 @@ Open **☰ > Sync with git…** and click **Turn off sync**. The repository stay
 
 ## Theme
 
-syspad has a light and a dark theme, both with high-contrast text: near black on light grey and white, near white on dark grey, with blue for selections and links. **System** follows the light or dark mode of your computer, and is the default. Choose **Light** or **Dark** in the **Aa** menu or in **☰ > Settings…**. The theme is saved with the other settings of the notes folder.
+syspad has a light and a dark theme, both with high-contrast text: near black on light grey and white, near white on dark grey, with blue for selections and links. **System** follows the light or dark mode of your computer, and is the default. On [Omarchy](https://omarchy.org), **System** also takes the colours of the Omarchy theme and changes with it; **Light** and **Dark** keep the colours of syspad. Choose **Light** or **Dark** in the **Aa** menu or in **☰ > Settings…**. The theme is saved with the other settings of the notes folder.
 
 ## Settings
 
@@ -515,6 +517,11 @@ syspad [--notes DIR] [-p PROJECT] [--redact] [-t TITLE] -  save standard input a
 syspad [--notes DIR] [-p PROJECT] [--redact] FILE...       copy files into new notes
 syspad [--notes DIR] [-p PROJECT] [--redact] --run CMD     run a command and save its output
 syspad [--notes DIR] [-p PROJECT] --import                 open the window and pick files
+syspad [--notes DIR] [-p PROJECT] [--template NAME] --new  open the window with a new note
+syspad [--notes DIR] --open NOTE                           open the window on a note, by file name
+syspad [--notes DIR] --edit FILE...                        edit files where they are
+syspad [--notes DIR] --list [--json]                       list the notes, newest first
+syspad [--notes DIR] --tasks [--json]                      list open records and open boxes
 ```
 
 Examples:
@@ -522,9 +529,30 @@ Examples:
 ```bash
 journalctl -u nginx -p err | syspad -p web01 -t "nginx errors" -
 syspad -p web01 --run "df -h; free -m"
+syspad -p web01 --template Incident -t "nginx is down" --run "systemctl status nginx"
 ```
 
+- `--template NAME` also works with `-` and `--run`: the note starts from that template, and the captured text goes where the template has `{{input}}`. Without that mark it goes in a section of its own before **References**.
+- `--list` prints the file name, project and title of each note, with a tab between them. `--tasks` prints the due date, type, status, file name and title. `--json` gives the same to other programs, with more fields.
+
+### Edit files where they are
+
+`syspad --edit /etc/hosts` opens the file itself, not a copy. Ctrl+S writes back to it and keeps its permissions and line ends. A file that does not exist yet is made by the first save.
+
+- The tab shows the file name and **Outside file** replaces the project field. Such a file has no metadata of its own in the lists, no sync and no place in the Notes view.
+- A note of the notes folder opens as the note it is.
+- syspad warns before it writes over a file that another program changed.
+- Only UTF-8 text up to 5 MB opens. Pictures can't be pasted.
+- **Edit with syspad** in the file manager does the same. `syspad FILE`, without `--edit`, still copies the file into a new note.
+
 If a window is already open on the same notes folder, a new start hands its work to that window instead of opening a second one.
+
+## Omarchy
+
+On [Omarchy](https://omarchy.org) syspad follows the theme (see **Theme**), and a second start brings its window to the front from any workspace.
+
+- **Send to agent…** in the menu of a note opens your coding agent with a copy of the note and your request. Passwords, tokens and private keys that syspad knows are hidden in the copy. Read the note first: the agent may send its text to an online service.
+- The package has a bar widget with the due records, a menu to find notes, and ways to save the clipboard, a crash or an update as a note. Nothing of it runs until you set it up: see `/usr/share/syspad/omarchy/README.md`.
 
 ## Command palette and quick open
 

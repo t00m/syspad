@@ -11,7 +11,8 @@ It's one portable program for Linux and Windows.
 ## Features
 
 - **Fast notes**: one file per note, named by timestamp and project, saved with Ctrl+S. Tabs, drafts after a crash and undo per tab.
-- **Command line capture**: `journalctl -u nginx | syspad -p web01 -` saves a pipe as a note, also over ssh. `--run "df -h"` saves a command and its output. `FILE...` imports files.
+- **Command line capture**: `journalctl -u nginx | syspad -p web01 -` saves a pipe as a note, also over ssh. `--run "df -h"` saves a command and its output. `FILE...` imports files. `--template Incident` starts from a template. `--list` and `--tasks` print notes and open work, also as JSON.
+- **Edit files in place**: `syspad --edit /etc/hosts` opens the file itself instead of a copy.
 - **Run commands from the editor**: Ctrl+R runs a command and inserts its output. Shell code blocks have a **Run** button in the preview.
 - **Hide secrets**: `--redact` and **Redact secrets** replace passwords, tokens and private keys with `[REDACTED]`.
 - **Browse and search**: a tree by year, month and day, or a plain list by date. Filter by words or a regular expression, project, period and metadata. Find and replace in a note, with regular expressions too. Quick open (Ctrl+O) and a command palette (Ctrl+Shift+P).
@@ -29,6 +30,7 @@ It's one portable program for Linux and Windows.
 - **Git sync**: keeps the notes folder in sync with a private git repository. It checks for secrets before each commit and never force-pushes.
 - **Several notes repositories**, backup and restore to zip, export to Markdown or HTML.
 - **MDZip export and import**: notes leave as one [MDZip](https://github.com/mdzip-project/mdzip-spec) `.mdz` file, with their pictures, attachments, an index and an `AGENTS.md` for AI tools. An `.mdz` from any tool comes in as notes, with names, dates and links that follow syspad's rules.
+- **At home on [Omarchy](https://omarchy.org)**: live theme colours, due work in the bar, notes in the menu, and crashes saved as Incident notes. See [packaging/omarchy](packaging/omarchy/README.md).
 - **Six languages**: English, Español, Deutsch, Français, Português (Brasil) and Italiano. The help, the command line and **Copy details** of a sync report stay in English. KB4IT property names and values stay as they are.
 
 The full guide is built into the program: press F1, or read [docs/help.md](docs/help.md).
@@ -54,6 +56,7 @@ Download a file for your system from the [Releases](https://github.com/t00m/sysp
 | Windows | `syspad-windows-x86_64.exe`: copy it to any folder and run it |
 | Debian, Ubuntu, Raspberry Pi OS | `.deb` package: `sudo apt install ./syspad_*.deb` |
 | Fedora, RHEL, openSUSE | `.rpm` package: `sudo dnf install ./syspad-*.rpm` |
+| Arch Linux, Omarchy | [PKGBUILD](packaging/arch/PKGBUILD): download it to an empty folder and run `makepkg -si` there |
 | Any Linux distro | `.AppImage`: `chmod +x` it and run it |
 | Portable Linux | `syspad-linux-*`: `chmod +x` it and run it from any folder |
 
