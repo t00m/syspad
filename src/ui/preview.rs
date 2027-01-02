@@ -239,7 +239,8 @@ fn ticket_ui(ui: &mut egui::Ui, t: &Ticket, body: f32) {
     let loaded = has_bold(ui);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = body;
-        let show = |ui: &mut egui::Ui, text: egui::RichText| _ = ui.add(egui::Label::new(text).selectable(false));
+        // An item that does not fit goes to the next line as a whole.
+        let show = |ui: &mut egui::Ui, text: egui::RichText| _ = ui.add(egui::Label::new(text).selectable(false).extend());
         if let Some(kind) = &t.facts.kind {
             show(ui, bold(egui::RichText::new(kind), loaded, false).color(strong));
         }
@@ -251,30 +252,31 @@ fn ticket_ui(ui: &mut egui::Ui, t: &Ticket, body: f32) {
             let text = egui::RichText::new(when);
             let text = if let Some(color) = color { bold(text, loaded, false).color(color) } else { text };
             let day = due.format("%Y-%m-%d").to_string();
-            ui.add(egui::Label::new(text).selectable(false)).on_hover_text(crate::tr!("tasks-due-on", day = day));
+            ui.add(egui::Label::new(text).selectable(false).extend()).on_hover_text(crate::tr!("tasks-due-on", day = day));
         }
         // Normal is what every template says.
         if let Some(p) = t.facts.priority.as_deref().filter(|p| !p.eq_ignore_ascii_case("normal")) {
             show(ui, egui::RichText::new(crate::tr!("ticket-priority", value = p.to_string())));
         }
         if t.facts.production {
-            let margin = egui::Margin::symmetric(6, 0);
-            let frame = egui::Frame::new().stroke(egui::Stroke::new(1.0, warn)).corner_radius(4.0).inner_margin(margin);
-            frame.show(ui, |ui| show(ui, egui::RichText::new("Production").color(warn)));
+            let text = egui::RichText::new("Production").color(warn);
+            let label = egui::Button::new(text).sense(egui::Sense::hover()).stroke(egui::Stroke::new(1.0, warn)).corner_radius(4.0);
+            ui.add(label.fill(egui::Color32::TRANSPARENT).small().wrap_mode(egui::TextWrapMode::Extend));
         }
         if !t.facts.about.is_empty() {
-            show(ui, egui::RichText::new(t.facts.about.join(", ")).color(weak));
+            // The list of systems can be longer than the column.
+            ui.add(egui::Label::new(egui::RichText::new(t.facts.about.join(", ")).color(weak)).selectable(false));
         }
     });
     if t.total > 0 {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let (rect, _) = ui.allocate_exact_size(egui::vec2((ui.available_width() * 0.4).min(14.0 * body), 6.0), egui::Sense::hover());
             ui.painter().rect_filled(rect, 3.0, ui.visuals().widgets.inactive.weak_bg_fill);
             let part = rect.width() * t.done as f32 / t.total as f32;
             ui.painter().rect_filled(rect.with_max_x(rect.left() + part), 3.0, ui.visuals().hyperlink_color);
             ui.add_space(body / 2.0);
             let text = crate::tr!("ticket-steps", done = t.done, n = t.total);
-            ui.add(egui::Label::new(egui::RichText::new(text).color(weak)).selectable(false));
+            ui.add(egui::Label::new(egui::RichText::new(text).color(weak)).selectable(false).extend());
         });
     }
     ui.add_space(GAP * body);
@@ -369,12 +371,26 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
                 // A drawn diagram sits on white in both themes, as its colours are made for a light page.
                 let ready = matches!(diagram, Some(super::diagrams::Shown::Ready(..)));
                 let fill = if ready { egui::Color32::WHITE } else { ui.visuals().faint_bg_color };
+                let font = egui::TextStyle::Button.resolve(ui.style());
+                let width = |ui: &egui::Ui, text: &str| {
+                    let galley = ui.painter().layout_no_wrap(text.to_string(), font.clone(), egui::Color32::PLACEHOLDER);
+                    galley.size().x + 2.0 * ui.spacing().button_padding.x + 4.0
+                };
+                let run_text = format!("{} {}", egui_phosphor::regular::TERMINAL_WINDOW, crate::tr!("preview-run"));
+                let runs = d.base.is_some() && runnable(&lang);
+                // The buttons get a line of their own when the first line of the code would reach them.
+                let code = ui.painter().layout_no_wrap(text.lines().next().unwrap_or_default().into(), egui::TextStyle::Monospace.resolve(ui.style()), egui::Color32::PLACEHOLDER);
+                let buttons = width(ui, &crate::tr!("preview-copy")) + if runs { width(ui, &run_text) + RUN_GAP } else { 0.0 };
+                let covered = !ready && code.size().x + buttons + 24.0 > ui.available_width();
                 let frame = egui::Frame::new()
                     .fill(fill)
                     .corner_radius(6.0)
                     .inner_margin(8.0)
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
+                        if covered {
+                            ui.add_space(ui.spacing().interact_size.y);
+                        }
                         match &diagram {
                             Some(super::diagrams::Shown::Ready(texture, size)) => diagram_ui(ui, texture, *size),
                             _ => {
@@ -383,11 +399,6 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
                         }
                     });
                 // A button in the top right corner copies the code as it is, ready to paste in a shell.
-                let font = egui::TextStyle::Button.resolve(ui.style());
-                let width = |ui: &egui::Ui, text: &str| {
-                    let galley = ui.painter().layout_no_wrap(text.to_string(), font.clone(), egui::Color32::PLACEHOLDER);
-                    galley.size().x + 2.0 * ui.spacing().button_padding.x + 4.0
-                };
                 let (word, high) = (crate::tr!("preview-copy"), ui.spacing().interact_size.y + 2.0);
                 let right = frame.response.rect.right_top() + egui::vec2(-4.0, 4.0);
                 let at = egui::Rect::from_min_size(right - egui::vec2(width(ui, &word), 0.0), egui::vec2(width(ui, &word), high));
@@ -398,12 +409,11 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
                 }
                 // Notes, not the help, get a Run button for shell blocks. It has an icon and stands apart from Copy,
                 // as a slip between the two would matter.
-                if d.base.is_some() && runnable(&lang) {
+                if runs {
                     let word = crate::tr!("preview-run");
-                    let text = format!("{} {word}", egui_phosphor::regular::TERMINAL_WINDOW);
-                    let size = egui::vec2(width(ui, &text), high);
+                    let size = egui::vec2(width(ui, &run_text), high);
                     let left = egui::Rect::from_min_size(at.min - egui::vec2(size.x + RUN_GAP, 0.0), size);
-                    let run = ui.place(left, egui::Button::new(text));
+                    let run = ui.place(left, egui::Button::new(run_text));
                     run.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &word));
                     if run.on_hover_text(crate::tr!("preview-run-hover")).clicked() {
                         d.clicked = Some(Click::Run(copy, range.end));

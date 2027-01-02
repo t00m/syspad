@@ -10634,3 +10634,22 @@ fn a_cut_title_shows_in_full_on_hover() {
     h.run();
     h.get_by_label(long);
 }
+
+#[test]
+fn a_ticket_keeps_its_words_whole_in_a_narrow_column() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261230_090000-web.md"), format!("{LATE_CHANGE}\n```bash\nsudo dnf update --security\n```\n")).unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().settings.metadata = true;
+    open_note(&mut h, "Patch the web");
+    // The metadata panel also has these words, so the texts of the page are the leftmost ones.
+    let line = h.get_by_label("1 of 3 steps done").rect().height();
+    for text in ["Planned", "High priority", "Production"] {
+        let rects = h.get_all_by_label(text).map(|n| n.rect());
+        let r = rects.min_by(|a, b| a.left().total_cmp(&b.left())).unwrap();
+        assert!(r.height() < 1.8 * line, "{text} is broken: {r:?}");
+    }
+    let run = h.get_all_by_label("Run").map(|n| n.rect()).max_by(|a, b| a.top().total_cmp(&b.top())).unwrap();
+    let code = h.get_all_by_label_contains("sudo dnf").map(|n| n.rect()).max_by(|a, b| a.top().total_cmp(&b.top())).unwrap();
+    assert!(run.bottom() <= code.top() + 4.0, "Run {run:?} covers the code {code:?}");
+}
