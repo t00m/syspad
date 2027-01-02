@@ -68,6 +68,8 @@ pub(super) enum Command {
     ViewTasks,
     ViewSearches,
     StartChange,
+    /// Something to ask the AI.
+    Ask(crate::asks::Task),
     /// A choice of the Markdown toolbar.
     Format(crate::format::Action),
 }
@@ -85,7 +87,7 @@ impl Command {
 
     /// The fixed commands, then every choice of the Markdown toolbar.
     pub(super) fn all() -> Vec<Command> {
-        Command::ALL.into_iter().chain(super::format::all().into_iter().map(Format)).collect()
+        Command::ALL.into_iter().chain(crate::asks::Task::ALL.into_iter().map(Ask)).chain(super::format::all().into_iter().map(Format)).collect()
     }
 
     /// The name in the window's language. The palette finds a command by the words of this name.
@@ -93,6 +95,7 @@ impl Command {
         let lines = |id: &str| crate::tr!("palette-lines", name = crate::i18n::with(|loader| loader.get(id)));
         let view = |tab: Tab| crate::tr!("palette-view", name = sidebar::view_label(tab));
         match self {
+            Ask(task) => crate::tr!("palette-ask", name = super::agent::task_name(task)),
             Format(action) => crate::tr!("palette-format", name = super::format::label(action)),
             Save => crate::tr!("palette-save"),
             NewNote => crate::tr!("palette-new-note"),
@@ -210,6 +213,9 @@ impl Command {
             Paste | PasteAsCode | InsertTimestamp | InsertTimeline | RedactSecrets | LinkToNote | SelectAll | Sort | Unique | Reverse | Trim
                 | Duplicate | DeleteLines | MoveUp | MoveDown | Format(_)
         );
+        if let Ask(task) = self {
+            return app.has_agent() && task.fits(&app.session.text);
+        }
         if self == StartChange {
             return crate::runbook::is_procedure(&app.session.text);
         }
@@ -304,6 +310,7 @@ impl Command {
             ViewTasks => sidebar::show_view(app, Tab::Tasks),
             ViewSearches => sidebar::show_view(app, Tab::Searches),
             StartChange => app.start_change(),
+            Ask(task) => app.ask_ai(task, ctx),
             Format(action) => super::format::choose(app, ctx, action),
         }
     }

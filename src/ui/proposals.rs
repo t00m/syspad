@@ -17,6 +17,8 @@ struct Built {
     /// The note the proposal changes, and its text when this was made. None for a new note.
     note: Option<(NoteMeta, String)>,
     result: Result<(String, Vec<Line>), String>,
+    /// Rules a new note still breaks.
+    problems: Vec<String>,
 }
 
 #[derive(Default)]
@@ -62,6 +64,13 @@ pub(super) fn open(app: &mut SyspadApp) {
     app.proposal_window = Some(Window::default());
 }
 
+/// Opens the window at one proposal.
+pub(super) fn open_at(app: &mut SyspadApp, id: &str) {
+    open(app);
+    let at = app.proposals.iter().position(|p| p.id == id).unwrap_or_default();
+    app.proposal_window = Some(Window { at, ..Window::default() });
+}
+
 impl SyspadApp {
     /// Reads the proposals again when one came or went.
     pub(super) fn watch_proposals(&mut self) {
@@ -77,11 +86,16 @@ impl SyspadApp {
     }
 
     fn build(&self, proposal: &Proposal) -> Built {
+        let problems = Vec::new();
         match &proposal.change {
-            Change::New { text, .. } => Built { note: None, result: Ok((text.clone(), diff::lines("", text))) },
+            Change::New { text, .. } => {
+                let products = self.dictionary.products();
+                let problems = proposals::broken("", text, &crate::metadata::Context { now: now(), products: &products });
+                Built { note: None, result: Ok((text.clone(), diff::lines("", text))), problems }
+            }
             Change::Edit { file, edits } => {
                 let Some(meta) = self.notes.iter().find(|m| note_name(&m.path) == *file).cloned() else {
-                    return Built { note: None, result: Err(crate::tr!("note-not-found", name = file.to_string())) };
+                    return Built { note: None, result: Err(crate::tr!("note-not-found", name = file.to_string())), problems };
                 };
                 match self.store.load(&meta.path) {
                     Ok(text) => {
@@ -90,9 +104,9 @@ impl SyspadApp {
                             let lines = diff::lines(&text, &new);
                             (new, lines)
                         });
-                        Built { note: Some((meta, text)), result }
+                        Built { note: Some((meta, text)), result, problems }
                     }
-                    Err(e) => Built { note: None, result: Err(crate::tr!("cant-read", path = file.to_string(), error = e.to_string())) },
+                    Err(e) => Built { note: None, result: Err(crate::tr!("cant-read", path = file.to_string(), error = e.to_string())), problems },
                 }
             }
         }
@@ -214,6 +228,9 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         ui.separator();
         if let Some(message) = &w.message {
             ui.colored_label(ui.visuals().error_fg_color, message);
+        }
+        if !built.problems.is_empty() {
+            ui.colored_label(ui.visuals().warn_fg_color, format!("{} {}", crate::tr!("proposal-problems"), built.problems.join(". ")));
         }
         ui.weak(crate::tr!("proposal-check"));
         ui.horizontal(|ui| {

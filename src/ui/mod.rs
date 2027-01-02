@@ -19,6 +19,7 @@ mod theme;
 mod look;
 mod outside;
 mod agent;
+mod answer;
 mod preview;
 mod diagrams;
 mod repos;
@@ -194,6 +195,8 @@ pub struct SyspadApp {
     keys: crate::keys::Keys,
     /// The open window that sends notes to an AI.
     agent_dialog: Option<agent::AgentDialog>,
+    /// The last question to the AI, and its answer.
+    answer: Option<answer::AnswerPanel>,
     /// How git is started; tests isolate it from the user's git config.
     git_options: crate::git::Options,
     sync: sync::SyncState,
@@ -324,6 +327,7 @@ impl SyspadApp {
             assistant: Default::default(),
             keys: Default::default(),
             agent_dialog: None,
+            answer: None,
             git_options: crate::git::Options::default(),
             sync: sync::SyncState::default(),
             drafts_root: None,
@@ -435,6 +439,7 @@ impl SyspadApp {
         {
             self.status = Some(crate::tr!("folder-shared", path = dir.display().to_string()));
         }
+        self.answer = None;
         self.bookmarks = Bookmarks::load(&dir);
         self.searches = crate::searches::Searches::load(&dir);
         self.layout = crate::layout::Layout::load(&dir);
@@ -1227,6 +1232,7 @@ impl eframe::App for SyspadApp {
                 });
             });
         });
+        answer::poll(self);
         let max = ui.available_width() / 3.0;
         let wide = self.layout.sidebar.unwrap_or(300.0).min(max);
         let side = egui::Panel::left("sidebar").resizable(true).default_size(wide).max_size(max).show(ui, |ui| sidebar::show(self, ui));

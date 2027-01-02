@@ -71,6 +71,7 @@ Each button shows an icon and its name; hover it to see its shortcut. In a narro
 | Preview | Preview the Markdown (Ctrl+P); pressed while on |
 | Find | Find in this note (Ctrl+G) |
 | Run | Run a command and insert its output (Ctrl+R) |
+| Ask AI | Ask an AI about this note, or let it write a draft; shown when an AI is chosen or an agent is installed |
 | Metadata | The Note's metadata editor (Ctrl+M) |
 | Outline | Show or hide the headings of the note at the right; a note with fewer than two headings shows none |
 | Aa | Text size, theme and font |
@@ -590,16 +591,40 @@ Known passwords, tokens and keys are always hidden. An agent that reads the note
 
 1. Write what the AI should do.
 2. Read the text below it. It is exactly what is sent, and its coloured parts are hidden. To hide more, select it and press **Hide selection**. Your notes don't change.
-3. Choose where it goes: the answer can show in the window, or the text opens in your agent, where you go on.
+3. Choose where it goes: the answer can show next to the note, or the text opens in your agent, where you go on.
 4. Press **Send**.
 
-With **Replace names before sending**, names get a stand-in such as `HOST-1`, `ADDRESS-1`, `MAIL-1` or `NAME-1`. An answer in the window has the real names again. An agent that opens in its own window keeps the stand-ins.
+With **Replace names before sending**, names get a stand-in such as `HOST-1`, `ADDRESS-1`, `MAIL-1` or `NAME-1`. An answer in syspad has the real names again. An agent that opens in its own window keeps the stand-ins.
 
 - syspad finds addresses, hosts with a domain, hosts such as `db01`, and the values of `Server`, `Host`, `Customer`, `Company` and `Author` in any note.
 - **Your own words** adds others, such as customers, one per line. They are in `.syspad.names` in the notes folder and are not synced.
 - It can't know every name. Read the text before you send it.
 
 Claude can pass a question that it declines to another Claude model, which then answers.
+
+### Ask about a note
+
+**Ask AI** in the top bar opens the same window for the open note, with the text as it is now, saved or not. **What** is the task:
+
+| Task | What you get |
+|---|---|
+| Ask about the note | An answer to your question |
+| Explain the selection | What the selected text means. Only the selection is sent. It is also in the right-click menu of the editor |
+| Review the change | What is missing: a rollback, a check for each step, and which commands are risky |
+| Suggest metadata | Values for Topic, Scope, Product and Tag |
+| Write an incident from text | A draft from logs, a chat or an e-mail that you paste, with its timeline |
+| Write a change from text | The same, as a change |
+| Write a procedure from the incident | A draft of the steps that solved it, with a link to the incident |
+| Write a handover report | What happened in the last days and what is still open, with links to the notes |
+
+The list shows the tasks that fit the note: a review needs a change or a procedure, and a procedure needs an incident. Each task is also in the command palette, where its name starts with **AI:**. syspad adds rules for the answer to your request; you see them in the text before you send it.
+
+- An answer shows at the right of the note. **Insert in the note** puts it at the cursor, or at the end when the cursor is in the metadata or the preview is on. **Ask again** brings back your question.
+- Code in an answer has no Run button. Read a command before you copy it.
+- Suggested metadata shows with a tick for each property, next to the value the note has. Values no note uses yet are marked. **Apply** writes the ticked ones, and you save the note.
+- A draft opens in **Proposals**. What its metadata still lacks is listed there. **Accept** saves it, **Discard** drops it. A fact that the text does not give is marked **Missing**.
+- A handover takes the notes of the last 7 days, or as many as you choose, and the older records that are still open. It can be about one project.
+- **Save request…** keeps your own words under a name, and **My requests** brings them back. They are in `.requests.json` in the notes folder and are synced with git.
 
 ### Connect an agent
 
@@ -618,7 +643,7 @@ The agent can search, read a note, follow its links, find similar notes and list
 
 ### Proposals
 
-A connected agent can propose a new note, or changes to a note of a project open to it. Ask it, for example, "propose a note about what we just did". Nothing is written until you accept it.
+The drafts of **Ask AI** wait here. A connected agent can also propose a new note, or changes to a note of a project open to it. Ask it, for example, "propose a note about what we just did". Nothing is written until you accept it.
 
 1. **1 proposal** shows in the status bar. Click it, or choose **Proposals** in the command palette.
 2. Read the reason and the differences: lines with `-` go, lines with `+` come.

@@ -7,8 +7,11 @@ use eframe::egui;
 
 use super::SyspadApp;
 use crate::access::{Access, Level};
-use crate::assistant::{self, Answer, Choice, Pending, Problem, Service};
+use crate::asks::{self, Task, Values};
+use crate::assistant::{self, Choice, Pending, Problem, Service};
 use crate::outgoing::{self, Outgoing, Part};
+use crate::query::Period;
+use crate::requests::Requests;
 use crate::store::NoteMeta;
 
 /// Requests older than this are removed: the agent has read them long ago.
@@ -17,15 +20,40 @@ const OLD: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 /// Where the text goes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Target {
-    /// The chosen AI answers in this window.
+    /// The chosen AI answers next to the note.
     Here,
     /// An agent opens with the request, and the user goes on there.
     Agent,
 }
 
+/// Each property of a note with its values.
+type Properties = Vec<(String, Vec<String>)>;
+
 /// The open window.
 pub(super) struct AgentDialog {
+    pub(super) task: Task,
+    /// The notes it was opened with.
+    given: Vec<Part>,
+    /// Text selected in the active note.
+    selection: Option<Part>,
+    /// Text to write a record from.
+    pub(super) pasted: String,
+    /// Project of a record written from pasted text.
+    pub(super) project: String,
+    /// All projects, for the choices.
+    projects: Vec<String>,
+    /// How many days a handover looks back, and the one project it is about.
+    pub(super) days: i64,
+    only: Option<String>,
+    /// What is sent for this task.
     notes: Vec<Part>,
+    /// The notes must be read again: the task, the days or the project changed.
+    stale: bool,
+    /// Metadata in use, by project.
+    used: Vec<(String, Properties)>,
+    saved: Requests,
+    /// The name of the request to save, while it is typed.
+    naming: Option<String>,
     access: Access,
     pub(super) target: Target,
     pub(super) request: String,
@@ -35,22 +63,47 @@ pub(super) struct AgentDialog {
     known: crate::names::Known,
     /// Pieces the user hid.
     hide: Vec<String>,
-    /// The text that leaves, and what it was made from.
-    built: Option<(Source, Result<Outgoing, String>)>,
-    asking: Option<Pending<Result<Answer, Problem>>>,
-    answer: Option<Answer>,
+    /// The text that leaves, and a hash of what it was made from.
+    built: Option<(u64, Result<Outgoing, String>)>,
     error: Option<String>,
     focus: bool,
 }
 
-/// The request, whether names are replaced, the number of hidden pieces and the target.
-type Source = (String, bool, usize, Target);
+/// The name of a task in the list.
+pub(super) fn task_name(task: Task) -> String {
+    match task {
+        Task::Ask => crate::tr!("ask-task-ask"),
+        Task::Explain => crate::tr!("ask-task-explain"),
+        Task::Review => crate::tr!("ask-task-review"),
+        Task::Metadata => crate::tr!("ask-task-metadata"),
+        Task::Incident => crate::tr!("ask-task-incident"),
+        Task::Change => crate::tr!("ask-task-change"),
+        Task::Procedure => crate::tr!("ask-task-procedure"),
+        Task::Handover => crate::tr!("ask-task-handover"),
+    }
+}
+
+/// What a task asks when the user types nothing else.
+fn first_words(task: Task) -> String {
+    match task {
+        Task::Ask => String::new(),
+        Task::Explain => crate::tr!("ask-first-explain"),
+        Task::Review => crate::tr!("ask-first-review"),
+        Task::Metadata => crate::tr!("ask-first-metadata"),
+        Task::Incident => crate::tr!("ask-first-incident"),
+        Task::Change => crate::tr!("ask-first-change"),
+        Task::Procedure => crate::tr!("ask-first-procedure"),
+        Task::Handover => crate::tr!("ask-first-handover"),
+    }
+}
 
 /// What the user pressed.
 enum Press {
     Send,
     Close,
     Settings,
+    SaveRequest(String),
+    RemoveRequest(String),
 }
 
 /// Starts a program and leaves it running.
@@ -184,34 +237,122 @@ impl SyspadApp {
                 }
             }
         }
+        self.open_dialog(Task::Ask, notes, None);
+    }
+
+    /// Asks the AI about the active note, as it is in the window.
+    pub(super) fn ask_ai(&mut self, task: Task, ctx: &egui::Context) {
+        self.sync_project();
+        let selected = self.selected_text(ctx);
+        let outside = self.session.outside().map(super::note_name);
+        let project = if outside.is_some() { String::new() } else { self.session.project.clone() };
+        let name = outside.or_else(|| self.session.meta.as_ref().map(|m| super::note_name(&m.path))).unwrap_or_else(|| "new note".into());
+        let part = |name: String, text: String| Some(Part { name, project: project.clone(), text }).filter(|p| !p.text.trim().is_empty());
+        let selection = part(format!("{name}, selected text"), selected);
+        let given = part(name, self.session.text.clone()).into_iter().collect();
+        self.open_dialog(task, given, selection);
+    }
+
+    /// The text selected in the editor or the preview.
+    fn selected_text(&self, ctx: &egui::Context) -> String {
+        if self.preview {
+            return super::preview::plain_text(&super::preview::selection(ctx));
+        }
+        let now = super::editor::selection_text(self, ctx);
+        if now.is_empty() { self.press_selection.clone().unwrap_or_default() } else { now }
+    }
+
+    fn open_dialog(&mut self, task: Task, given: Vec<Part>, selection: Option<Part>) {
         let dir = self.store.dir();
+        let access = Access::load(dir);
+        let level = self.assistant.level();
+        let projects: Vec<String> = self.projects.iter().map(|p| p.name.clone()).collect();
+        // A record goes to the project of the active note, or else to the first one open to the AI.
+        let project = given.first().map(|p| p.project.clone()).filter(|p| access.allows(p, level) && !p.is_empty());
+        let project = project.or_else(|| projects.iter().find(|p| access.allows(p, level)).cloned()).unwrap_or_default();
+        let used = self.index.properties().map(|(meta, props)| {
+            let props = props.iter().filter(|(k, _)| asks::SUGGESTED.contains(&k.as_str())).cloned().collect();
+            (meta.project.clone(), props)
+        });
         self.agent_dialog = Some(AgentDialog {
-            notes,
-            access: Access::load(dir),
+            task,
+            given,
+            selection,
+            pasted: String::new(),
+            project,
+            projects,
+            days: 7,
+            only: None,
+            notes: Vec::new(),
+            stale: true,
+            used: used.collect(),
+            saved: Requests::load(dir),
+            naming: None,
+            access,
             target: if self.assistant.service == Service::Off { Target::Agent } else { Target::Here },
-            request: String::new(),
+            request: first_words(task),
             replace: self.assistant.names,
             words: crate::names::load(dir).map_err(|e| e.to_string()),
             known: crate::names::Known::of(&self.dictionary),
             hide: Vec::new(),
             built: None,
-            asking: None,
-            answer: None,
             error: None,
             focus: true,
         });
+        self.gather();
+    }
+
+    /// Reads the notes the task of the open window needs.
+    fn gather(&mut self) {
+        let Some(d) = &mut self.agent_dialog else { return };
+        if !std::mem::take(&mut d.stale) {
+            return;
+        }
+        d.built = None;
+        d.notes = match d.task {
+            Task::Explain => d.selection.clone().into_iter().collect(),
+            // Put together from what is typed.
+            Task::Incident | Task::Change => Vec::new(),
+            Task::Handover => handover(&self.index, &self.notes, d.days, d.only.as_deref()),
+            _ => d.given.clone(),
+        };
     }
 
     /// Takes what the "AI and agents" window changed into the window below it.
     pub(super) fn refresh_agent(&mut self) {
         let dir = self.store.dir();
         let Some(d) = &mut self.agent_dialog else { return };
+        d.stale = true;
         d.access = Access::load(dir);
         d.words = crate::names::load(dir).map_err(|e| e.to_string());
         d.replace = self.assistant.names;
         d.target = if self.assistant.service == Service::Off { Target::Agent } else { Target::Here };
-        d.built = None;
+        self.gather();
     }
+}
+
+/// The notes of the last days, and what is still open in older ones, by project.
+fn handover(index: &crate::search::SearchIndex, notes: &[NoteMeta], days: i64, only: Option<&str>) -> Vec<Part> {
+    let today = super::now().date();
+    let from = today - chrono::Duration::days(days);
+    let wanted = |m: &NoteMeta| only.is_none_or(|p| m.project == p);
+    let recent = |m: &NoteMeta| Period::All.contains(m.timestamp) && m.timestamp.date() >= from;
+    let mut parts = Vec::new();
+    for meta in notes.iter().filter(|m| wanted(m) && recent(m)) {
+        let name = super::note_name(&meta.path);
+        if let Some((_, text)) = index.note(&name) {
+            parts.push(Part { name, project: meta.project.clone(), text: text.to_string() });
+        }
+    }
+    let mut older = std::collections::BTreeMap::<String, crate::tasks::OpenWork>::new();
+    for record in index.open_work().records.into_iter().filter(|r| wanted(&r.meta) && !recent(&r.meta)) {
+        older.entry(record.meta.project.clone()).or_default().records.push(record);
+    }
+    parts.extend(older.into_iter().map(|(project, work)| {
+        let list = crate::listing::tasks(&work, today, false);
+        Part { name: format!("list: older open records of {project} (due, kind, status, file, title)"), project, text: list }
+    }));
+    parts
 }
 
 impl AgentDialog {
@@ -229,18 +370,71 @@ impl AgentDialog {
         (open, closed)
     }
 
+    /// Metadata values of the projects this AI may read.
+    pub(super) fn values(&self, choice: &Choice) -> Values {
+        let level = self.level(choice);
+        asks::values(self.used.iter().filter(|(p, _)| self.access.allows(p, level)).map(|(_, props)| props.as_slice()))
+    }
+
+    /// Notes a procedure must link to, as file name and title.
+    pub(super) fn sources(&self) -> Vec<(String, String)> {
+        let notes = self.given.iter().filter(|p| self.task == Task::Procedure && crate::naming::parse_filename(&p.name).is_some());
+        notes.map(|p| (p.name.clone(), crate::links::plain_title(&crate::store::title_in(&p.text)).to_string())).collect()
+    }
+
+    /// Where a note the AI writes goes.
+    pub(super) fn target_project(&self) -> String {
+        let project = match self.task {
+            Task::Handover => self.only.clone().unwrap_or_else(|| "handover".into()),
+            Task::Procedure => self.given.first().map(|p| p.project.clone()).unwrap_or_default(),
+            _ => self.project.clone(),
+        };
+        crate::naming::sanitize_project(&project)
+    }
+
+    /// The tasks that make sense for what the window was opened with.
+    fn fits(&self, task: Task) -> bool {
+        match task {
+            Task::Explain => self.selection.is_some(),
+            Task::Metadata | Task::Procedure => self.given.len() == 1 && task.fits(&self.given[0].text),
+            // Several notes at once: what one of them fits.
+            _ => task.fits("") || self.given.iter().any(|p| task.fits(&p.text)),
+        }
+    }
+
+    fn choose(&mut self, task: Task) {
+        // Words the user typed stay.
+        if self.request.trim().is_empty() || self.request == first_words(self.task) {
+            self.request = first_words(task);
+        }
+        self.task = task;
+        self.stale = true;
+    }
+
     /// Puts the text together again if something changed.
     fn build(&mut self, choice: &Choice) {
-        let key = (self.request.clone(), self.replace, self.hide.len(), self.target);
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        if self.task.answers_here() {
+            self.target = Target::Here;
+        }
+        let mut hasher = DefaultHasher::new();
+        (&self.request, self.replace, &self.hide, self.target == Target::Here, &self.pasted, &self.project).hash(&mut hasher);
+        let key = hasher.finish();
         if self.built.as_ref().is_some_and(|(k, _)| *k == key) {
             return;
+        }
+        if self.task.pasted() {
+            let text = self.pasted.clone();
+            let part = Part { name: "pasted text".into(), project: self.project.clone(), text };
+            self.notes = Some(part).filter(|p| !p.text.trim().is_empty()).into_iter().collect();
         }
         let replace = match (&self.words, self.replace) {
             (Ok(words), true) => Ok(Some((words.as_str(), &self.known))),
             (Err(e), true) => Err(e.clone()),
             (_, false) => Ok(None),
         };
-        let built = replace.and_then(|replace| outgoing::build(&self.request, &self.allowed(choice).0, &self.hide, replace));
+        let request = format!("{}\n\n{}", self.request.trim(), self.task.rules(&self.values(choice)));
+        let built = replace.and_then(|replace| outgoing::build(&request, &self.allowed(choice).0, &self.hide, replace));
         self.built = Some((key, built));
     }
 }
@@ -256,7 +450,12 @@ fn send(app: &mut SyspadApp, ctx: &egui::Context) -> Result<(), String> {
         app.assistant.check().map_err(|p| problem_text(&p))?;
         log(app.assistant.service.name())?;
         let (choice, keys, text, woke) = (app.assistant.clone(), app.keys.clone(), out.text.clone(), ctx.clone());
-        d.asking = Some(Pending::start(move || woke.request_repaint(), move |stop| assistant::ask(&choice, &keys, &text, stop)));
+        let asking = Pending::start(move || woke.request_repaint(), move |stop| assistant::ask(&choice, &keys, &text, stop));
+        if let Some(mut d) = app.agent_dialog.take() {
+            let names = d.built.take().and_then(|(_, out)| out.ok()).map(|out| out.names).unwrap_or_default();
+            let about = d.given.first().map(|p| app.store.dir().join(&p.name)).filter(|p| p.exists());
+            app.answer = Some(super::answer::AnswerPanel::new(d, names, asking, about));
+        }
         return Ok(());
     }
     let failed = |e: std::io::Error| crate::tr!("ai-problem-failed", error = e.to_string());
@@ -312,8 +511,101 @@ fn preview(ui: &mut egui::Ui, out: &Outgoing) -> Option<std::ops::Range<usize>> 
         .inner
 }
 
+/// The task, and the user's own requests.
+fn what(ui: &mut egui::Ui, d: &mut AgentDialog, press: &mut Option<Press>) {
+    ui.horizontal_wrapped(|ui| {
+        let label = ui.label(crate::tr!("ask-what"));
+        let mut chosen = None;
+        let combo = egui::ComboBox::from_id_salt("ask-task").selected_text(task_name(d.task)).width(260.0).show_ui(ui, |ui| {
+            for task in Task::ALL.into_iter().filter(|t| d.fits(*t)) {
+                if ui.selectable_label(d.task == task, task_name(task)).clicked() {
+                    chosen = Some(task);
+                }
+            }
+        });
+        combo.response.labelled_by(label.id);
+        if let Some(task) = chosen.filter(|t| *t != d.task) {
+            d.choose(task);
+        }
+        let current = d.saved.list.iter().find(|r| r.text == d.request.trim()).map(|r| r.name.clone());
+        if !d.saved.list.is_empty() {
+            let mut picked = None;
+            let label = ui.label(crate::tr!("ask-saved"));
+            let combo = egui::ComboBox::from_id_salt("ask-saved").selected_text(current.clone().unwrap_or_else(|| crate::tr!("ask-choose"))).width(180.0).show_ui(ui, |ui| {
+                for request in &d.saved.list {
+                    if ui.selectable_label(current.as_ref() == Some(&request.name), &request.name).on_hover_text(&request.text).clicked() {
+                        picked = Some(request.text.clone());
+                    }
+                }
+            });
+            combo.response.labelled_by(label.id);
+            if let Some(text) = picked {
+                d.request = text;
+            }
+        }
+        if let Some(name) = current {
+            if ui.button(crate::tr!("ask-remove")).clicked() {
+                *press = Some(Press::RemoveRequest(name));
+            }
+        } else if d.naming.is_none() && ui.add_enabled(!d.request.trim().is_empty(), egui::Button::new(crate::tr!("ask-save"))).on_hover_text(crate::tr!("ask-save-hover")).clicked() {
+            d.naming = Some(String::new());
+        }
+    });
+    let Some(name) = &mut d.naming else { return };
+    let mut cancel = false;
+    ui.horizontal(|ui| {
+        let label = ui.label(crate::tr!("searches-name"));
+        ui.add(egui::TextEdit::singleline(name).desired_width(200.0)).labelled_by(label.id);
+        if ui.add_enabled(!name.trim().is_empty(), egui::Button::new(crate::tr!("searches-save-button"))).clicked() {
+            *press = Some(Press::SaveRequest(name.trim().to_string()));
+        }
+        cancel = ui.button(crate::tr!("ask-save-cancel")).clicked();
+    });
+    if cancel {
+        d.naming = None;
+    }
+}
+
+/// What a task needs besides the request: a text, a project or a number of days.
+fn details(ui: &mut egui::Ui, d: &mut AgentDialog) {
+    if d.task.pasted() {
+        ui.horizontal(|ui| {
+            let label = ui.label(crate::tr!("ask-project"));
+            let combo = egui::ComboBox::from_id_salt("ask-project").selected_text(&d.project).width(200.0).show_ui(ui, |ui| {
+                for project in &d.projects {
+                    ui.selectable_value(&mut d.project, project.clone(), project);
+                }
+            });
+            combo.response.labelled_by(label.id);
+        });
+        let label = ui.label(crate::tr!("ask-paste"));
+        egui::ScrollArea::vertical().id_salt("ask-paste").max_height(110.0).show(ui, |ui| {
+            let field = egui::TextEdit::multiline(&mut d.pasted).desired_rows(5).desired_width(f32::INFINITY).hint_text(crate::tr!("ask-paste-hint"));
+            ui.add(field).labelled_by(label.id);
+        });
+    }
+    if d.task == Task::Handover {
+        let before = (d.days, d.only.clone());
+        ui.horizontal(|ui| {
+            let label = ui.label(crate::tr!("ask-days"));
+            ui.add(egui::DragValue::new(&mut d.days).range(1..=366)).labelled_by(label.id);
+            let label = ui.label(crate::tr!("ask-only"));
+            let all = crate::tr!("ask-all");
+            let combo = egui::ComboBox::from_id_salt("ask-only").selected_text(d.only.as_ref().unwrap_or(&all)).width(200.0).show_ui(ui, |ui| {
+                ui.selectable_value(&mut d.only, None, &all);
+                for project in &d.projects {
+                    ui.selectable_value(&mut d.only, Some(project.clone()), project);
+                }
+            });
+            combo.response.labelled_by(label.id);
+        });
+        d.stale |= before != (d.days, d.only.clone());
+    }
+}
+
 /// The request, where it goes and the text that leaves.
 fn compose(ui: &mut egui::Ui, d: &mut AgentDialog, choice: &Choice, agent: Option<&str>, press: &mut Option<Press>) {
+    what(ui, d, press);
     ui.horizontal_wrapped(|ui| {
         ui.label(crate::tr!("agent-to"));
         if choice.service != Service::Off {
@@ -322,7 +614,7 @@ fn compose(ui: &mut egui::Ui, d: &mut AgentDialog, choice: &Choice, agent: Optio
             let name = if model.is_empty() { name } else { format!("{name}, {model}") };
             ui.radio_value(&mut d.target, Target::Here, name).on_hover_text(crate::tr!("agent-here-hover"));
         }
-        if let Some(name) = agent {
+        if let Some(name) = agent.filter(|_| !d.task.answers_here()) {
             ui.radio_value(&mut d.target, Target::Agent, crate::tr!("agent-open", name = name)).on_hover_text(crate::tr!("agent-open-hover"));
         }
         if ui.button(crate::tr!("menu-ai")).clicked() {
@@ -332,10 +624,16 @@ fn compose(ui: &mut egui::Ui, d: &mut AgentDialog, choice: &Choice, agent: Optio
     let local = d.level(choice) == Level::Local;
     ui.label(if local { crate::tr!("agent-stays") } else { crate::tr!("agent-leaves") });
     let (open, closed) = d.allowed(choice);
-    let (count, closed) = (open.len(), closed.join(", "));
+    let (none, closed) = (open.is_empty(), closed.join(", "));
     if !closed.is_empty() {
         ui.colored_label(ui.visuals().warn_fg_color, crate::tr!("agent-closed", projects = closed));
+    } else if none && !d.task.pasted() {
+        ui.colored_label(ui.visuals().warn_fg_color, crate::tr!("ask-nothing"));
     }
+    if d.task.answers_here() && choice.service == Service::Off {
+        ui.colored_label(ui.visuals().warn_fg_color, crate::tr!("ask-needs-ai"));
+    }
+    details(ui, d);
     let hint = crate::tr!("agent-hint");
     let field = ui.add(egui::TextEdit::multiline(&mut d.request).desired_rows(3).desired_width(f32::INFINITY).hint_text(hint));
     if std::mem::take(&mut d.focus) {
@@ -343,6 +641,8 @@ fn compose(ui: &mut egui::Ui, d: &mut AgentDialog, choice: &Choice, agent: Optio
     }
     ui.checkbox(&mut d.replace, crate::tr!("ai-names")).on_hover_text(crate::tr!("ai-names-hover"));
     d.build(choice);
+    // The text that is pasted in is known only now.
+    let count = d.allowed(choice).0.len();
     let mut ready = count > 0 && !d.request.trim().is_empty();
     match &d.built {
         Some((_, Ok(out))) => {
@@ -377,7 +677,7 @@ fn compose(ui: &mut egui::Ui, d: &mut AgentDialog, choice: &Choice, agent: Optio
         ui.colored_label(ui.visuals().error_fg_color, e);
     }
     ui.horizontal(|ui| {
-        if ui.add_enabled(ready && (agent.is_some() || choice.service != Service::Off), egui::Button::new(crate::tr!("agent-send"))).clicked() {
+        if ui.add_enabled(ready && (choice.service != Service::Off || agent.is_some() && !d.task.answers_here()), egui::Button::new(crate::tr!("agent-send"))).clicked() {
             *press = Some(Press::Send);
         }
         if ui.button(crate::tr!("cancel")).clicked() {
@@ -390,60 +690,11 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     let agent = app.agent_name();
     let choice = app.assistant.clone();
     let Some(d) = &mut app.agent_dialog else { return };
-    if let Some(result) = d.asking.as_ref().and_then(Pending::poll) {
-        d.asking = None;
-        match result.unwrap_or(Err(Problem::Empty)) {
-            Ok(answer) => {
-                let text = match &d.built {
-                    Some((_, Ok(out))) => out.names.restore(&answer.text),
-                    _ => answer.text,
-                };
-                d.answer = Some(Answer { text, cut: answer.cut });
-            }
-            Err(problem) => d.error = Some(problem_text(&problem)),
-        }
-    }
     let mut press = None;
     egui::Modal::new(egui::Id::unique("agent")).show(ctx, |ui| {
         ui.set_width(720.0);
         ui.heading(crate::tr!("agent-title"));
-        if let Some(asking) = &d.asking {
-            let seconds = asking.since.elapsed().as_secs();
-            let mut stop = false;
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(crate::tr!("agent-asking", secs = seconds.to_string()));
-                stop = ui.button(crate::tr!("agent-stop")).clicked();
-            });
-            ctx.request_repaint_after_secs(0.5);
-            if stop {
-                d.asking = None;
-            }
-        } else if let Some(answer) = &d.answer {
-            ui.label(crate::tr!("agent-answer"));
-            egui::ScrollArea::vertical().id_salt("agent-answer").max_height(420.0).auto_shrink([false, true]).show(ui, |ui| {
-                ui.add(egui::TextEdit::multiline(&mut answer.text.as_str()).desired_width(f32::INFINITY));
-            });
-            if answer.cut {
-                ui.colored_label(ui.visuals().warn_fg_color, crate::tr!("agent-cut"));
-            }
-            let mut back = false;
-            ui.horizontal(|ui| {
-                if ui.button(crate::tr!("agent-copy")).clicked() {
-                    ctx.copy_text(answer.text.clone());
-                }
-                back = ui.button(crate::tr!("agent-again")).clicked();
-                if ui.button(crate::tr!("settings-close")).clicked() {
-                    press = Some(Press::Close);
-                }
-            });
-            if back {
-                d.answer = None;
-                d.focus = true;
-            }
-        } else {
-            compose(ui, d, &choice, agent.as_deref(), &mut press);
-        }
+        compose(ui, d, &choice, agent.as_deref(), &mut press);
     });
     match press {
         Some(Press::Send) => {
@@ -455,9 +706,27 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
             }
         }
         Some(Press::Close) => app.agent_dialog = None,
+        Some(Press::SaveRequest(name)) => {
+            d.naming = None;
+            let text = d.request.clone();
+            keep_requests(app, |r| r.save(&name, &text));
+        }
+        Some(Press::RemoveRequest(name)) => keep_requests(app, |r| r.remove(&name)),
         // It opens over this window, which keeps the request.
         Some(Press::Settings) => super::ai::open(app),
         None => {}
+    }
+    app.gather();
+}
+
+/// Changes the list of requests on disk, as it is now, and shows the result.
+fn keep_requests(app: &mut SyspadApp, change: impl FnOnce(&mut Requests) -> std::io::Result<()>) {
+    let Some(d) = &mut app.agent_dialog else { return };
+    let mut requests = Requests::load(app.store.dir());
+    d.error = change(&mut requests).err().map(|e| crate::tr!("ai-cant-save", error = e.to_string()));
+    if d.error.is_none() {
+        d.saved = requests;
+        app.commit_requests();
     }
 }
 

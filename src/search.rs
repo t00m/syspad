@@ -194,6 +194,11 @@ impl SearchIndex {
         self.entries.iter().map(|e| (e.meta.path.clone(), crate::tasks::Facts::of(&e.props))).collect()
     }
 
+    /// The metadata of each note.
+    pub fn properties(&self) -> impl Iterator<Item = (&NoteMeta, &[(String, Vec<String>)])> {
+        self.entries.iter().map(|e| (&e.meta, e.props.as_slice()))
+    }
+
     /// The values used in the metadata of the notes.
     pub fn dictionary(&self) -> crate::dictionary::Dictionary {
         crate::dictionary::Dictionary::build(self.entries.iter().map(|e| e.props.as_slice()))

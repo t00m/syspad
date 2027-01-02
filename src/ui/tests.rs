@@ -10486,6 +10486,18 @@ fn send(h: &mut Harness<'_, SyspadApp>, request: &str) {
     h.run_steps(3);
 }
 
+/// Waits until the AI has answered, or a proposal has opened.
+#[cfg(unix)]
+fn wait_answer(h: &mut Harness<'_, SyspadApp>) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while h.state().proposal_window.is_none() && h.query_by_label_contains("with the real names back").is_none() {
+        assert!(std::time::Instant::now() < end, "no answer");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        h.run_steps(1);
+    }
+    h.run_steps(3);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_note_goes_to_the_agent_without_its_secrets() {
@@ -10523,13 +10535,8 @@ fn the_answer_shows_the_real_names() {
     h.run();
     h.get_by_label("Left out, because these projects are closed to this AI: acme");
     send(&mut h, "Why?");
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while h.query_by_label_contains("with the real names back").is_none() {
-        assert!(std::time::Instant::now() < end, "no answer");
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        h.run_steps(1);
-    }
-    assert!(h.query_all_by_value("db1.lan is down").next().is_some());
+    wait_answer(&mut h);
+    h.get_by_label("db1.lan is down");
     let seen = fs::read_to_string(out).unwrap();
     assert!(!seen.contains("db1") && !seen.contains("hush") && !seen.contains("acme"), "{seen}");
     assert!(crate::access::read_log(tmp.path(), 9)[0].ends_with("\tcommand\tsend\t20261201_090000-infra.md"));
@@ -11176,4 +11183,151 @@ fn a_proposed_note_is_saved_and_opened() {
     click(&mut h, "Accept");
     assert_eq!(h.state().notes.len(), 1);
     assert_eq!((h.state().session.text.as_str(), h.state().session.project.as_str()), ("# New one\n\nText\n", "infra"));
+}
+
+// Asking the AI about the open note.
+
+const INCIDENT: &str = "---\nAuthor: Ana\nCategory: Record\nDate: 2026-12-01 09:00\nDocType: Reference\nProduct: RHEL\nScope: Storage\nStatus: Completed\nTag: space\nTopic: Backup\nWorkType: Incident\n---\n\n# Disk full\n\nIt was full.\n";
+
+/// An incident that is open in the editor, and an AI that keeps the question in `seen` and prints `answer`.
+#[cfg(unix)]
+fn harness_asking(tmp: &Path, answer: &str) -> Harness<'static, SyspadApp> {
+    fs::write(tmp.join("answer"), answer).unwrap();
+    let command = format!("cat > '{0}/seen'; cat '{0}/answer'", tmp.display());
+    let mut h = harness_sending(tmp, &[("20261201_090000-infra.md", INCIDENT), ("20261202_090000-acme.md", "---\nTopic: Hush\n---\n# Private\n")], &command);
+    let meta = h.state().notes.iter().find(|n| n.project == "infra").unwrap().clone();
+    h.state_mut().open_note(meta);
+    h.state_mut().preview = false;
+    h.run();
+    h
+}
+
+#[cfg(unix)]
+fn ask(h: &mut Harness<'_, SyspadApp>, task: crate::asks::Task) {
+    let ctx = h.ctx.clone();
+    h.state_mut().ask_ai(task, &ctx);
+    // The window finds its height in the first frames.
+    h.run_steps(6);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_answer_goes_into_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness_asking(tmp.path(), "Look at **df**.");
+    h.get_by_label("Ask AI").click();
+    h.run_steps(3);
+    send(&mut h, "What now?");
+    wait_answer(&mut h);
+    click(&mut h, "Insert in the note");
+    // The cursor was in the metadata, where no answer belongs.
+    assert_eq!(h.state().session.text, format!("{INCIDENT}\nLook at **df**.\n"));
+    assert_eq!(fs::read_to_string(tmp.path().join("20261201_090000-infra.md")).unwrap(), INCIDENT);
+    click(&mut h, "Close");
+    assert!(h.state().answer.is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn only_the_selection_is_explained() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness_asking(tmp.path(), "ok");
+    ask(&mut h, crate::asks::Task::Explain);
+    h.get_by_label("There is no text to send.");
+    h.state_mut().press_selection = Some("It was full.".into());
+    ask(&mut h, crate::asks::Task::Explain);
+    h.get_by_label("Send").click();
+    h.run_steps(3);
+    wait_answer(&mut h);
+    let seen = fs::read_to_string(tmp.path().join("seen")).unwrap();
+    assert!(seen.starts_with("Explain this text.") && seen.contains("It was full.") && !seen.contains("# Disk full"), "{seen}");
+}
+
+#[cfg(unix)]
+#[test]
+fn suggested_metadata_is_applied_with_a_click() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness_asking(tmp.path(), "Topic: Monitoring\nScope: storage\nProduct:\nTag: Alert");
+    ask(&mut h, crate::asks::Task::Metadata);
+    h.get_by_label("Send").click();
+    h.run_steps(3);
+    wait_answer(&mut h);
+    // Values of closed projects stay here.
+    assert!(!fs::read_to_string(tmp.path().join("seen")).unwrap().contains("Hush"));
+    h.get_by_label("Tag: alert").click();
+    h.run();
+    click(&mut h, "Apply");
+    assert_eq!(h.state().session.text, INCIDENT.replace("Topic: Backup", "Topic: Monitoring"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_record_from_text_waits_as_a_proposal() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness_asking(tmp.path(), "---\nProduct: RHEL\nScope: Storage\nTag: space\nTopic: Backup\n---\n# Full again\n\n## Timeline\n\n- 08:00 Alert from HOST-1\n");
+    ask(&mut h, crate::asks::Task::Incident);
+    h.state_mut().agent_dialog.as_mut().unwrap().pasted = "08:00 alert on db7.lan\npassword: hunter2hunter2".into();
+    h.run_steps(3);
+    h.get_by_label("Send").click();
+    h.run_steps(3);
+    wait_answer(&mut h);
+    let seen = fs::read_to_string(tmp.path().join("seen")).unwrap();
+    assert!(seen.contains("08:00 alert on HOST-1") && !seen.contains("hunter2") && !seen.contains("It was full"), "{seen}");
+    h.get_by_label("New note in infra");
+    click(&mut h, "Accept");
+    let text = &h.state().session.text;
+    assert!(text.starts_with("---\nAuthor: Ana\nCategory: Record\n") && text.contains("- 08:00 Alert from db7.lan\n"), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_procedure_links_back_to_its_incident() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness_asking(tmp.path(), "# Free the disk\n\nText\n");
+    ask(&mut h, crate::asks::Task::Procedure);
+    h.get_by_label("Send").click();
+    h.run_steps(3);
+    wait_answer(&mut h);
+    // What the AI left out shows before the note is accepted.
+    h.get_by_label_contains("Still to put right:");
+    h.get_by_label("+ - [Disk full](20261201_090000-infra.md)");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_handover_takes_the_days_and_older_open_records() {
+    let tmp = tempfile::tempdir().unwrap();
+    let recent = format!("{}-web.md", super::now().format("%Y%m%d_%H%M%S"));
+    fs::write(tmp.path().join(&recent), "# Done today\n").unwrap();
+    fs::write(tmp.path().join("20200101_090000-web.md"), INCIDENT.replace("Completed", "Open").replace("Disk full", "Very old")).unwrap();
+    let mut h = harness_asking(tmp.path(), "# Handover\n\nText\n");
+    ask(&mut h, crate::asks::Task::Handover);
+    h.get_by_label("Send").click();
+    h.run_steps(3);
+    wait_answer(&mut h);
+    let seen = fs::read_to_string(tmp.path().join("seen")).unwrap();
+    assert!(seen.contains("# Done today") && seen.contains("20200101_090000-web.md\tVery old") && !seen.contains("It was full"), "{seen}");
+    h.get_by_label("New note in handover");
+}
+
+#[test]
+fn own_requests_are_kept_by_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_090000-infra.md"), INCIDENT).unwrap();
+    let mut h = harness(tmp.path());
+    let metas = h.state().notes.clone();
+    h.state_mut().open_agent(&metas);
+    h.state_mut().agent_dialog.as_mut().unwrap().request = "In one line".into();
+    h.run();
+    click(&mut h, "Save request…");
+    h.get_by_role_and_label(Role::TextInput, "Name:").click();
+    h.run();
+    type_text(&mut h, "Short");
+    // The other Save is the one of the note.
+    h.get_all_by_label("Save").last().unwrap().click();
+    h.run();
+    let saved = || crate::requests::Requests::load(tmp.path()).list;
+    assert_eq!((saved()[0].name.as_str(), saved()[0].text.as_str()), ("Short", "In one line"));
+    click(&mut h, "Remove request");
+    assert!(saved().is_empty());
 }

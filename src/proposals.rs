@@ -188,7 +188,7 @@ pub fn apply(text: &str, edits: &[(String, String)]) -> Result<String, Trouble> 
 }
 
 /// The rules of KB4IT that `new` breaks and `old` did not, one per line.
-fn broken(old: &str, new: &str, ctx: &Context) -> Vec<String> {
+pub fn broken(old: &str, new: &str, ctx: &Context) -> Vec<String> {
     let known: Vec<String> = check(old, ctx).into_iter().filter(|i| !i.advice).map(|i| i.text).collect();
     check(new, ctx).into_iter().filter(|i| !i.advice && !known.contains(&i.text)).map(|i| i.text).collect()
 }

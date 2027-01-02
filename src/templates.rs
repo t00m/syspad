@@ -105,6 +105,11 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("Task", include_str!("../assets/templates/Task.md")),
 ];
 
+/// The text syspad ships for a template.
+pub fn default_text(name: &str) -> Option<&'static str> {
+    DEFAULTS.iter().find(|(n, _)| *n == name).map(|(_, text)| *text)
+}
+
 /// Adds the default templates to a notes folder without a template folder. Returns how many it added.
 pub fn add_defaults(notes_dir: &Path) -> io::Result<usize> {
     let dir = folder(notes_dir);
