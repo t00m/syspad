@@ -34,6 +34,44 @@ pub fn due_day(value: &str) -> Option<NaiveDate> {
     crate::metadata::parse_date(value).map(|d| d.date())
 }
 
+/// What the metadata of a note says about its work, for lists and for the top of the preview.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Facts {
+    /// The kind of note, such as Change or Procedure.
+    pub kind: Option<String>,
+    pub status: Option<String>,
+    pub priority: Option<String>,
+    /// The note acts on production systems.
+    pub production: bool,
+    /// The systems it is about.
+    pub about: Vec<String>,
+    /// When it is due. Only an open record is.
+    pub due: Option<NaiveDate>,
+    /// A record of work: a change, an incident, a task or a meeting.
+    pub record: bool,
+}
+
+impl Facts {
+    pub fn of(props: &[(String, Vec<String>)]) -> Self {
+        let text = |key: &str| value(props, key).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
+        let all = |key: &str| props.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_slice()).unwrap_or_default();
+        let (category, work) = (text("Category"), text("WorkType"));
+        let kind = crate::metadata::Kind::of(category.as_deref(), work.as_deref());
+        let record = work.as_deref().and_then(|w| known(w, RECORD_WORK)).is_some();
+        let status = text("Status");
+        let open = status.as_deref().and_then(|s| known(s, OPEN_STATUSES)).is_some();
+        Self {
+            kind: kind.map(|k| k.name().to_string()).or(category),
+            priority: text("Priority"),
+            production: all("Environment").iter().any(|v| v.trim().eq_ignore_ascii_case("production")),
+            about: ["Product", "SID", "Server"].into_iter().flat_map(all).filter(|v| !v.trim().is_empty()).cloned().collect(),
+            due: value(props, "DueDate").or_else(|| value(props, "Due")).and_then(due_day).filter(|_| record && open),
+            status,
+            record,
+        }
+    }
+}
+
 /// All open work of the notes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OpenWork {
@@ -108,6 +146,20 @@ mod tests {
         assert_eq!(order, ["b", "f", "a", "e"]);
         assert_eq!((open.records[2].work.as_str(), open.records[2].status.as_str()), ("Incident", "Open"));
         assert_eq!(open.records[3].priority, None);
+    }
+
+    #[test]
+    fn facts_come_from_the_metadata() {
+        let of = |text: &str| Facts::of(&crate::metadata::properties(text));
+        let head = "---\nCategory: Record\nWorkType: Change\nPriority: High\nProduct: RHEL, nginx\nEnvironment: Production\nDueDate: 2026-12-27\n";
+        let f = of(&format!("{head}Status: Planned\n---\n"));
+        assert_eq!((f.kind.as_deref(), f.status.as_deref(), f.priority.as_deref()), (Some("Change"), Some("Planned"), Some("High")));
+        assert!(f.record && f.production);
+        assert_eq!(f.about, ["RHEL", "nginx"]);
+        assert_eq!(f.due, NaiveDate::from_ymd_opt(2026, 12, 27));
+        // Done work is not late.
+        assert_eq!(of(&format!("{head}Status: Completed\n---\n")).due, None);
+        assert_eq!(of("Just text"), Facts::default());
     }
 
     #[test]

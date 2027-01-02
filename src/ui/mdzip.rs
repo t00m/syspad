@@ -173,7 +173,7 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
             // Images stay links: they are in the archive, not in the notes folder yet.
             let text = n.text.clone();
             ui.allocate_ui(egui::vec2(ui.available_width(), 260.0), |ui| {
-                super::preview::show(ui, &text, u64::MAX - 2, None, None, None, &[]);
+                super::preview::show(ui, &text, u64::MAX - 2, None, None, None, &[], None);
             });
         }
         ui.separator();

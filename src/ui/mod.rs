@@ -1,5 +1,6 @@
 //! The syspad window.
 
+mod carry;
 mod command;
 mod dialog;
 mod drafts;
@@ -21,6 +22,7 @@ mod diagrams;
 mod repos;
 mod settings;
 mod sidebar;
+mod switcher;
 mod sync;
 mod tabs;
 mod templates;
@@ -114,6 +116,8 @@ pub struct SyspadApp {
     last_id: u64,
     /// Text boxes no tab uses anymore; their state can go.
     dead_editors: Vec<u64>,
+    /// Text boxes whose metadata is not folded.
+    unfolded: std::collections::BTreeSet<u64>,
     /// Scroll the tab bar to the active tab.
     show_active_tab: bool,
     /// Open question: the file of this note was changed by another program.
@@ -201,6 +205,11 @@ pub struct SyspadApp {
     table: Option<format::TableDialog>,
     /// The open command palette.
     palette: Option<palette::Palette>,
+    /// The open list of open notes, and the corner of its button that it hangs from.
+    switcher: Option<switcher::Switcher>,
+    switcher_at: Option<egui::Pos2>,
+    /// Files on their way to another program.
+    carry: carry::Carry,
 }
 
 /// Picker for a project. `unknown` shows as empty, so a name can be typed right away.
@@ -259,6 +268,7 @@ impl SyspadApp {
             active: 0,
             last_id: 0,
             dead_editors: Vec::new(),
+            unfolded: Default::default(),
             show_active_tab: false,
             conflict: false,
             save_failed: false,
@@ -309,6 +319,9 @@ impl SyspadApp {
             go_to_line: None,
             table: None,
             palette: None,
+            switcher: None,
+            switcher_at: None,
+            carry: Default::default(),
         };
         app.rescan();
         app
@@ -999,6 +1012,12 @@ impl SyspadApp {
         if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::O)) {
             palette::open_notes(self);
         }
+        if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::E)) {
+            switcher::open(self);
+        }
+        if ctx.input_mut(|i| i.consume_key(cmd | egui::Modifiers::SHIFT, egui::Key::C)) {
+            self.copy_active_file(ctx, false);
+        }
         for (tab, _, _, key) in sidebar::VIEWS {
             if ctx.input_mut(|i| i.consume_key(cmd, key)) {
                 sidebar::show_view(self, tab);
@@ -1091,10 +1110,16 @@ impl SyspadApp {
 impl eframe::App for SyspadApp {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.save_layout();
+        self.carry_stop();
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        self.carry_release(ctx, input);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.carry_tick(&ctx, frame);
         // Ignored after the first frame: egui adds a plugin type only once.
         ctx.add_plugin(preview::PlainCopy);
         self.refresh_texts();
@@ -1126,6 +1151,7 @@ impl eframe::App for SyspadApp {
             || !self.sync.secrets.is_empty()
             || !self.found_drafts.is_empty()
             || self.palette.is_some()
+            || self.switcher.is_some()
             || self.repo_manager.is_some();
         if !asking && !dialog {
             self.shortcuts(&ctx);
@@ -1137,15 +1163,14 @@ impl eframe::App for SyspadApp {
                     sidebar::repo_picker(self, ui);
                     ui.separator();
                 }
-                let parts = summary(&self.session.text);
-                // The kind comes first. A file that is no note has none.
-                let skip = usize::from(!metadata::applies(self));
-                for (i, part) in parts.iter().skip(skip).enumerate() {
-                    if i > 0 {
-                        ui.separator();
-                    }
-                    ui.label(part);
+                let text = &self.session.text;
+                if metadata::applies(self) {
+                    ui.label(kind_name(text));
+                    ui.separator();
                 }
+                let words = crate::tr!("status-words", n = text.split_whitespace().count());
+                let characters = crate::tr!("status-characters", n = text.chars().count());
+                ui.label(crate::tr!("status-lines", n = text.lines().count())).on_hover_text(format!("{words}\n{characters}"));
                 if !self.preview {
                     let (line, column) = crate::edit::position(&self.session.text, editor::caret(self, &ctx));
                     ui.separator();
@@ -1161,9 +1186,7 @@ impl eframe::App for SyspadApp {
                     ui.label(status);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let ts = self.session.timestamp.format("%Y-%m-%d %H:%M:%S");
-                    let mark = if self.session.is_dirty() { " *" } else { "" };
-                    ui.weak(format!("{ts}{mark}"));
+                    self.save_state(ui);
                     sync::status(self, ui);
                     tasks::due_reminder(self, ui);
                 });
@@ -1197,6 +1220,7 @@ impl eframe::App for SyspadApp {
         editor::show_go_to_line(self, &ctx);
         format::show_table(self, &ctx);
         palette::show(self, &ctx);
+        switcher::show(self, &ctx);
         self.poll_import(&ctx);
         self.take_dropped(&ctx);
         self.open_linked(&ctx);
@@ -1211,20 +1235,34 @@ impl eframe::App for SyspadApp {
     }
 }
 
-/// Kind of note from its metadata, then its lines, words and characters.
-fn summary(text: &str) -> [String; 4] {
+/// Kind of note from its metadata, or that it has none.
+fn kind_name(text: &str) -> String {
     let kind = crate::metadata::find(text).and_then(|m| {
         let value = |key: &str| m.get(key).map(|f| f.value.clone()).filter(|v| !v.is_empty());
         let (category, work_type) = (value("Category"), value("WorkType"));
         let kind = crate::metadata::Kind::of(category.as_deref(), work_type.as_deref());
         kind.map(|k| k.name().to_string()).or(category)
     });
-    [
-        kind.unwrap_or_else(|| crate::tr!("status-unclassified")),
-        crate::tr!("status-lines", n = text.lines().count()),
-        crate::tr!("status-words", n = text.split_whitespace().count()),
-        crate::tr!("status-characters", n = text.chars().count()),
-    ]
+    kind.unwrap_or_else(|| crate::tr!("status-unclassified"))
+}
+
+impl SyspadApp {
+    /// Whether the text is saved, at the right end of the status bar. The time of the note shows on hover.
+    fn save_state(&self, ui: &mut egui::Ui) {
+        if self.session.is_blank() {
+            return;
+        }
+        let text = if self.session.is_dirty() {
+            egui::RichText::new(format!("• {}", crate::tr!("status-unsaved"))).color(ui.visuals().text_color())
+        } else {
+            egui::RichText::new(crate::tr!("status-saved")).color(ui.visuals().weak_text_color())
+        };
+        let label = ui.label(text);
+        if self.session.outside().is_none() {
+            let time = self.session.timestamp.format("%Y-%m-%d %H:%M:%S").to_string();
+            label.on_hover_text(crate::tr!("status-note-time", time = time));
+        }
+    }
 }
 
 /// Last change of the folder. Adding, removing or renaming a file in it changes this.

@@ -120,6 +120,8 @@ tabs-close = Chiudi scheda
 tabs-close-all = Chiudi tutte le schede
 tabs-close-left = Chiudi le schede a sinistra
 tabs-close-right = Chiudi le schede a destra
+switcher-button = { $n } note aperte
+copied-text = Copiato: { $text }
 cant-read = Impossibile leggere { $path }: { $error }
 note-gone = { $path } non esiste più. Ctrl+S lo scrive di nuovo
 cant-open = Impossibile aprire { $path }: { $error }
@@ -319,6 +321,8 @@ note-duplicate = Duplica
 note-retime = Cambia data e ora…
 note-bookmark = Aggiungi segnalibro
 note-unbookmark = Rimuovi segnalibro
+note-copy-path = Copia percorso del file
+note-copy-name = Copia nome del file
 note-export = Esporta…
 note-export-mdzip = Esporta come MDZip…
 note-export-html = Esporta come HTML…
@@ -326,7 +330,6 @@ note-trash = Sposta nel cestino
 note-move = Sposta in un repository
 tasks-filter = Filtra attività
 tasks-due = Scadenze
-tasks-overdue = Scaduta dal { $day }
 tasks-due-today = Scade oggi
 tasks-due-on = Scade il { $day }
 tasks-due-count = { $n ->
@@ -385,6 +388,7 @@ retime-cant = Impossibile cambiare data e ora di { $name }: { $error }
 retime-renamed = { $old } rinominata in { $new }
 retime-no-bookmarks = Data e ora cambiate, ma impossibile aggiornare i segnalibri: { $error }
 sidebar-set-project = Imposta progetto…
+sidebar-copy-paths = Copia percorsi dei file
 set-project-title = Imposta il progetto di { $n } note
 set-project-hint = Scrivi un progetto o scegline uno
 set-project-help = Le note mantengono testo e data. I loro file prendono il nuovo progetto nel nome.
@@ -909,6 +913,7 @@ palette-export-html = Esporta come HTML…
 palette-close-tab = Chiudi scheda
 palette-next-tab = Scheda successiva
 palette-previous-tab = Scheda precedente
+palette-open-notes = Elenco delle note aperte
 palette-preview = Anteprima
 palette-find = Trova in questa nota
 palette-replace = Sostituisci in questa nota
@@ -1051,3 +1056,31 @@ outside-not-a-file = non è un file normale
 outside-too-big = supera i 5 MB
 outside-not-text = non è testo UTF-8
 outside-no-pictures = Le immagini si possono incollare solo nelle note
+
+status-saved = Salvata
+status-unsaved = Non salvata
+status-note-time = Ora della nota: { $time }
+day-today = Oggi
+day-yesterday = Ieri
+day-other = { $weekday } { $date }
+tasks-late = { $n ->
+    [one] 1 giorno di ritardo
+   *[other] { $n } giorni di ritardo
+}
+tasks-due-in = { $n ->
+    [one] Scade domani
+   *[other] Scade tra { $n } giorni
+}
+ticket-priority = Priorità { $value }
+ticket-steps = { $n ->
+    [one] { $done } di 1 passo fatto
+   *[other] { $done } di { $n } passi fatti
+}
+editor-fold = { $n ->
+    [one] 1 riga di metadati
+   *[other] { $n } righe di metadati
+}
+editor-fold-hover = Mostra o nascondi il blocco dei metadati nell'editor
+empty-folder = Questa cartella non ha ancora note.
+empty-new = Scrivi una nota
+empty-other = Scegli un'altra cartella…

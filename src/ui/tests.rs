@@ -17,6 +17,8 @@ fn harness(dir: &Path) -> Harness<'static, SyspadApp> {
     let mut h = Harness::builder().with_size(eframe::egui::vec2(1000.0, 700.0)).with_max_steps(20).build_eframe(move |_| SyspadApp::new(dir));
     // Most tests are about every note, whatever today's date is.
     h.state_mut().sidebar.period = crate::query::Period::All;
+    // Many tests open days of the tree. The list by day is what a user sees first.
+    h.state_mut().sidebar.browse_tree = true;
     h.run();
     h
 }
@@ -294,7 +296,7 @@ fn console_block_copy_takes_only_the_commands() {
 fn ctrl_p_toggles_preview_and_keeps_text() {
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path());
-    let text = "# Disk report\n\n- check `df -h`\n\n```bash\ndu -sh /var\n```";
+    let text = "# Disk report\n\n## Sizes\n\n- check `df -h`\n\n```bash\ndu -sh /var\n```";
     h.state_mut().session.text = text.into();
     h.run();
     press(&mut h, Modifiers::COMMAND, Key::P);
@@ -491,7 +493,7 @@ fn edit_action_on_another_note_keeps_the_emptied_one() {
     assert!(h.query_by_label("Unsaved changes").is_none());
     assert!(!h.state().preview);
     assert_eq!(h.state().tabs.len(), 2);
-    assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, Some(unsaved_fill(&h)));
+    assert!(h.state().unsaved_tabs()[0]);
 }
 
 #[test]
@@ -1451,9 +1453,8 @@ fn opening_another_note_keeps_the_unsaved_one() {
     assert!(h.query_by_label("Unsaved changes").is_none());
     assert_eq!(h.state().session.text, "BRAVO");
     assert_eq!(tabs(&h), (vec!["ALPHAx".into(), "BRAVO".into()], 1));
-    let looks = h.state().tab_looks(&h.ctx.global_style().visuals);
-    assert_eq!(looks[0].fill, Some(unsaved_fill(&h)));
-    assert_eq!(looks[1].fill, None);
+    let unsaved = h.state().unsaved_tabs();
+    assert_eq!(unsaved, [true, false]);
     assert_eq!(read(tmp.path(), "20261203_090000-aaa.md"), "ALPHA");
 }
 
@@ -1481,66 +1482,58 @@ fn new_note_and_tab_switch_never_ask() {
     h.run();
     assert!(h.query_by_label("Unsaved changes").is_none());
     assert!(h.state().session.text.starts_with("# Check"));
-    assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, Some(unsaved_fill(&h)));
-}
-
-/// The red fill the tab of a note with unsaved text gets, in the theme of the harness.
-fn unsaved_fill(h: &Harness<'_, SyspadApp>) -> eframe::egui::Color32 {
-    super::theme::unsaved(h.ctx.global_style().visuals.dark_mode).0
+    assert!(h.state().unsaved_tabs()[0]);
 }
 
 #[test]
-fn unsaved_tab_is_red() {
+fn unsaved_tab_has_a_dot() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());
     let mut h = harness(tmp.path());
     edit_note(&mut h, "ALPHA");
-    assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, None);
+    assert!(!h.state().unsaved_tabs()[0]);
     type_text(&mut h, "x");
-    let look = h.state().tab_looks(&h.ctx.global_style().visuals)[0];
-    assert_eq!(look.fill, Some(unsaved_fill(&h)));
-    assert_eq!(look.edge, Some(h.ctx.global_style().visuals.selection.bg_fill), "the active red tab has no accent edge");
+    assert!(h.state().unsaved_tabs()[0]);
+    h.get_by_label("• Not saved");
     press(&mut h, Modifiers::COMMAND, Key::Z);
     assert_eq!(h.state().session.text, "ALPHA");
-    assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, None);
+    assert!(!h.state().unsaved_tabs()[0]);
 }
 
-/// True when a red rect is painted around the tab with this title.
-fn tab_painted_red(h: &Harness<'_, SyspadApp>, title: &str) -> bool {
-    let tab = h.get_by_role_and_label(Role::Button, title).rect();
-    let red = unsaved_fill(h);
+/// True when the tab with this title is drawn with the dot of unsaved text.
+fn tab_has_dot(h: &Harness<'_, SyspadApp>, title: &str) -> bool {
     h.output().shapes.iter().any(|c| match &c.shape {
-        eframe::egui::Shape::Rect(r) => r.fill == red && r.rect.expand(1.0).contains_rect(tab.shrink(2.0)),
+        eframe::egui::Shape::Text(t) => t.galley.job.text == format!("•{title}"),
         _ => false,
     })
 }
 
 #[test]
-fn inactive_unsaved_tab_is_painted_red() {
+fn an_inactive_unsaved_tab_keeps_its_dot() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());
     let mut h = harness(tmp.path());
     edit_note(&mut h, "ALPHA");
     type_text(&mut h, "x");
-    assert!(tab_painted_red(&h, "ALPHAx"), "the active tab");
+    assert!(tab_has_dot(&h, "ALPHAx"), "the active tab");
     open_note(&mut h, "BRAVO");
-    assert!(tab_painted_red(&h, "ALPHAx"), "the inactive tab");
-    assert!(!tab_painted_red(&h, "BRAVO"));
+    assert!(tab_has_dot(&h, "ALPHAx"), "the inactive tab");
+    assert!(!tab_has_dot(&h, "BRAVO"));
 }
 
 #[test]
-fn saved_tab_is_no_longer_red() {
+fn saved_tab_has_no_dot() {
     let tmp = tempfile::tempdir().unwrap();
     two_notes(tmp.path());
     let mut h = harness(tmp.path());
     edit_note(&mut h, "ALPHA");
     type_text(&mut h, "x");
     press(&mut h, Modifiers::COMMAND, Key::S);
-    assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, None);
+    assert!(!h.state().unsaved_tabs()[0]);
     type_text(&mut h, "y");
     press(&mut h, Modifiers::COMMAND, Key::W);
     answer(&mut h, "Discard");
-    assert!(h.state().tab_looks(&h.ctx.global_style().visuals).iter().all(|l| l.fill.is_none() && l.edge.is_none()));
+    assert!(h.state().unsaved_tabs().iter().all(|u| !u));
 }
 
 #[test]
@@ -1552,7 +1545,7 @@ fn failed_save_keeps_the_tab_red() {
     type_text(&mut h, "df -h");
     press(&mut h, Modifiers::COMMAND, Key::S);
     assert!(h.state().status.as_ref().unwrap().contains("Can't save"));
-    assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, Some(unsaved_fill(&h)));
+    assert!(h.state().unsaved_tabs()[0]);
 }
 
 #[test]
@@ -1566,7 +1559,7 @@ fn unsaved_tab_hover_says_not_saved() {
     h.hover_at(tab);
     h.run();
     h.run();
-    h.get_by_label("20261203_090000-aaa.md, not saved");
+    h.get_by_label("ALPHAx\n20261203_090000-aaa.md, not saved");
 }
 
 #[test]
@@ -1622,8 +1615,8 @@ fn quitting_asks_for_each_unsaved_tab() {
     answer(&mut h, "Cancel");
     assert!(!h.state().allow_close);
     assert!(h.query_by_label("Unsaved changes").is_none());
-    let looks = h.state().tab_looks(&h.ctx.global_style().visuals);
-    assert!(looks.iter().all(|l| l.fill == Some(unsaved_fill(&h))));
+    let unsaved = h.state().unsaved_tabs();
+    assert!(unsaved.iter().all(|u| *u));
 }
 
 #[test]
@@ -1722,7 +1715,7 @@ fn failed_save_keeps_text_in_its_red_tab() {
     assert!(h.state().status.as_ref().unwrap().contains("Can't save"));
     press(&mut h, Modifiers::COMMAND, Key::N);
     assert_eq!(tabs(&h), (vec!["df -h".into(), "New note".into()], 1));
-    assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, Some(unsaved_fill(&h)));
+    assert!(h.state().unsaved_tabs()[0]);
 }
 
 #[test]
@@ -1987,7 +1980,7 @@ fn emptied_note_stays_in_its_red_tab_on_switch() {
     press(&mut h, Modifiers::COMMAND, Key::Tab);
     assert!(h.query_by_label("Unsaved changes").is_none());
     assert_eq!(tabs(&h).1, 0);
-    assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[1].fill, Some(unsaved_fill(&h)));
+    assert!(h.state().unsaved_tabs()[1]);
     assert_eq!(read(tmp.path(), "20261203_100000-bbb.md"), "BRAVO");
 }
 
@@ -2630,7 +2623,7 @@ fn folder_change_asks_for_each_unsaved_tab() {
     answer(&mut h, "Cancel");
     assert_eq!(h.state().store.dir(), a.as_path());
     assert_eq!(tabs(&h).0, ["ALPHAx", "BRAVO"]);
-    assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, Some(unsaved_fill(&h)));
+    assert!(h.state().unsaved_tabs()[0]);
 }
 
 #[test]
@@ -3191,7 +3184,7 @@ fn pick_start(dir: &Path, project: &str, answer: Option<Vec<std::path::PathBuf>>
 fn menu_import(h: &mut Harness<'_, SyspadApp>) {
     h.get_by_label("Menu").click();
     h.run();
-    h.get_by_label("Import files…").click();
+    h.get_all_by_label("Import files…").last().unwrap().click();
     h.run();
 }
 
@@ -3201,7 +3194,8 @@ fn menu_has_import_files() {
     let mut h = harness(tmp.path());
     h.get_by_label("Menu").click();
     h.run();
-    h.get_by_label("Import files…");
+    // Also in the empty folder behind the menu.
+    assert_eq!(h.get_all_by_label("Import files…").count(), 2);
 }
 
 #[test]
@@ -3251,7 +3245,7 @@ fn picked_import_with_an_unsaved_note_opens_the_imports_beside_it() {
     assert_eq!(names(&notes).len(), 1);
     assert_eq!(h.state().notes.len(), 1);
     assert_eq!(h.state().tab_titles(), ["draft", "a.txt"]);
-    assert_eq!(h.state().tab_looks(&h.ctx.global_style().visuals)[0].fill, Some(unsaved_fill(&h)));
+    assert!(h.state().unsaved_tabs()[0]);
     assert!(h.state().import_reports.iter().all(|r| !r.contains("not open")));
 }
 
@@ -3347,7 +3341,8 @@ fn menu_has_no_register_off_windows() {
     assert!(h.state().file_types.is_none());
     h.get_by_label("Menu").click();
     h.run();
-    h.get_by_label("Import files…");
+    // Also in the empty folder behind the menu.
+    assert_eq!(h.get_all_by_label("Import files…").count(), 2);
     assert!(h.query_by_label_contains("file types").is_none());
 }
 
@@ -3514,6 +3509,7 @@ fn listening(dir: &Path) -> (Harness<'static, SyspadApp>, std::sync::mpsc::Sende
         .with_size(eframe::egui::vec2(1000.0, 700.0))
         .build_eframe(move |_| SyspadApp::new(dir).listen_to(rx));
     h.state_mut().sidebar.period = crate::query::Period::All;
+    h.state_mut().sidebar.browse_tree = true;
     h.run();
     (h, tx)
 }
@@ -4192,7 +4188,7 @@ fn import_is_committed() {
     fake_picker(h.state_mut(), Some(vec![file]));
     h.get_by_label("Menu").click();
     h.run();
-    h.get_by_label("Import files…").click();
+    h.get_all_by_label("Import files…").last().unwrap().click();
     h.run();
     settle(&mut h, |_| commits(&r).lines().next().is_some_and(|s| s.starts_with("syspad: save ") && s.ends_with("-unknown.md")));
 }
@@ -4668,7 +4664,7 @@ fn spanish_menu_has_no_english() {
     h.get_by_label("Menú").click();
     h.run();
     for text in ["Copia de seguridad…", "Restaurar…", "Carpeta de notas…", "Importar archivos…", "Registrar tipos de archivo", "Sincronizar con git…", "Ajustes…", "Ayuda…", "Acerca de syspad…"] {
-        h.get_by_label(text);
+        assert!(h.query_all_by_label(text).next().is_some(), "{text}");
     }
     let english = translated("menu-", crate::i18n::Lang::Es);
     assert!(english.len() > 10, "{english:?}");
@@ -4758,7 +4754,7 @@ fn spanish_status_bar() {
     h.get_by_label_contains("Nota nueva");
     type_text(&mut h, "a b\nc");
     h.run();
-    for text in ["Nota sin clasificar", "2 líneas", "3 palabras", "5 caracteres"] {
+    for text in ["Nota sin clasificar", "2 líneas", "• Sin guardar"] {
         h.get_by_label(text);
     }
     h.get_by_label_contains("Lín ");
@@ -5777,18 +5773,17 @@ fn status_bar_sums_up_the_note() {
     type_text(&mut h, "---\nCategory: Record\nWorkType: Incident\n---\n\n# Disk full");
     h.get_by_label("Incident");
     h.get_by_label("6 lines");
-    h.get_by_label("9 words");
-    h.get_by_label(&format!("{} characters", h.state().session.text.chars().count()));
+    h.get_by_label("6 lines").hover();
+    h.run();
+    h.get_by_label(&format!("9 words\n{} characters", h.state().session.text.chars().count()));
 }
 
 #[test]
 fn summary_names_the_kind_or_says_it_has_none() {
-    assert_eq!(super::summary(""), ["Note not classified yet", "0 lines", "0 words", "0 characters"]);
-    assert_eq!(super::summary("one word\n")[..3], ["Note not classified yet", "1 line", "2 words"]);
-    assert_eq!(super::summary("---\nCategory: Procedure\nWorkType: Knowledge\n---\n")[0], "Procedure");
-    assert_eq!(super::summary("---\nCategory: Runbook\n---\n")[0], "Runbook");
-    assert_eq!(super::summary("---\nAuthor: ana\n---\n")[0], "Note not classified yet");
-    assert_eq!(super::summary("x")[3], "1 character");
+    assert_eq!(super::kind_name(""), "Note not classified yet");
+    assert_eq!(super::kind_name("---\nCategory: Procedure\nWorkType: Knowledge\n---\n"), "Procedure");
+    assert_eq!(super::kind_name("---\nCategory: Runbook\n---\n"), "Runbook");
+    assert_eq!(super::kind_name("---\nAuthor: ana\n---\n"), "Note not classified yet");
 }
 
 /// Puts a file into the attachments folder.
@@ -7034,6 +7029,7 @@ fn recent_and_older(dir: &Path) {
 #[test]
 fn recent_is_the_default_period() {
     let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
     let dir = tmp.path().to_path_buf();
     let mut h = Harness::builder().with_size(eframe::egui::vec2(1000.0, 700.0)).build_eframe(move |_| SyspadApp::new(dir));
     h.run();
@@ -7155,6 +7151,7 @@ fn preview_button_shows_its_state() {
 #[test]
 fn top_bar_has_no_copy_paste_or_project_label() {
     let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
     let h = harness(tmp.path());
     assert!(h.query_by_label("Copy").is_none());
     assert!(h.query_by_label("Paste").is_none());
@@ -8045,16 +8042,16 @@ fn day_row_click_expands_and_collapses() {
 }
 
 #[test]
-fn day_and_note_rows_have_one_height() {
+fn rows_follow_each_other_without_holes() {
     let tmp = tempfile::tempdir().unwrap();
     notes_on_two_days(tmp.path());
     let h = harness(tmp.path());
-    let day = h.get_by_label(&day_label("2026-12-17", 2, true)).rect();
-    let first = h.get_by_label_contains("Bravo").rect();
-    let second = h.get_by_label_contains("Alpha").rect();
-    assert!((day.height() - first.height()).abs() < 0.5, "{} vs {}", day.height(), first.height());
-    // Rows sit at a fixed step, so the list can draw only those in view.
-    assert!(((first.top() - day.top()) - (second.top() - first.top())).abs() < 0.5);
+    let rects = [&day_label("2026-12-17", 2, true), "Bravo", "Alpha"].map(|t| h.get_by_label_contains(t).rect());
+    assert_eq!(rects[1].height(), rects[2].height());
+    for pair in rects.windows(2) {
+        let gap = pair[1].top() - pair[0].bottom();
+        assert!((0.0..=6.0).contains(&gap), "{gap} between {pair:?}");
+    }
 }
 
 #[test]
@@ -8973,7 +8970,7 @@ fn changed_timestamp_moves_the_note() {
     // The parked tab follows, so a later save writes the new name.
     press(&mut h, Modifiers::COMMAND, Key::Tab);
     assert_eq!(h.state().session.meta.as_ref().unwrap().path, new);
-    h.get_by_label("2026-11-30 08:00:00");
+    assert_eq!(h.state().session.timestamp.format("%Y-%m-%d %H:%M:%S").to_string(), "2026-11-30 08:00:00");
     h.state_mut().preview = false;
     h.run();
     press(&mut h, Modifiers::COMMAND, Key::End);
@@ -9594,9 +9591,9 @@ fn due_records_show_first_and_in_the_status_bar() {
     h.get_by_label("Due (3)");
     let row = |t: &str| h.get_all_by_label_contains(t).next().unwrap().rect().top();
     assert!(row("Renew certificates") < row("Patch web01") && row("Patch web01") < row("Plan upgrade"));
-    h.get_by_label_contains(&format!("Overdue since {}", day(-2)));
+    h.get_by_label_contains("2 days late");
     h.get_by_label_contains("Due today");
-    h.get_by_label_contains(&format!("Due {}", day(5)));
+    h.get_by_label_contains("Due in 5 days");
 }
 
 #[test]
@@ -9642,7 +9639,7 @@ fn tasks_rows_have_the_note_menu_and_show_in_notes() {
     let open = h.state().session.meta.as_ref().map(|m| m.path.clone());
     assert_eq!(open, Some(tmp.path().join("20250103_090000-db01.md")));
     // Its row is in the list, under its open day.
-    h.get_by_label("09:00 db01 # Disk full on db01");
+    h.get_by_label("09:00 db01 Disk full on db01");
 }
 
 #[test]
@@ -10491,4 +10488,361 @@ fn a_note_goes_to_the_agent_without_its_secrets() {
     let copy = fs::read_to_string(tmp.path().join("run/20261201_090000-infra.md")).unwrap();
     assert!(copy.contains("password=[REDACTED]") && !copy.contains("hunter2"), "{copy}");
     assert!(h.state().agent_dialog.is_none());
+}
+
+// The list by day, the ticket at the top of a note, and the folded metadata.
+
+const LATE_CHANGE: &str = "---\nCategory: Record\nDueDate: 2026-12-27\nEnvironment: Production\nPriority: High\nProduct: RHEL\nStatus: Planned\nWorkType: Change\n---\n\n# Patch the web servers\n\n- [x] Snapshot\n- [ ] Drain\n- [ ] Reboot\n";
+
+#[test]
+fn a_new_user_sees_the_list_by_day() {
+    let tmp = tempfile::tempdir().unwrap();
+    notes_tree(tmp.path());
+    let dir = tmp.path().to_path_buf();
+    let mut h = Harness::builder().with_size(eframe::egui::vec2(1000.0, 700.0)).build_eframe(move |_| SyspadApp::new(dir).start(crate::import::Start::Plain));
+    h.state_mut().sidebar.period = crate::query::Period::All;
+    h.run();
+    let tops = ["Thu, Dec 17", "2026-12-17 10:00 db Bravo", "2026-12-17 09:05 web Alpha", "Tue, Dec 15", "2026-12-15 08:00 db Delta"].map(|t| h.get_all_by_label_contains(t).next().unwrap().rect().top());
+    assert!(tops.windows(2).all(|w| w[0] < w[1]), "{tops:?}");
+}
+
+#[test]
+fn days_are_named_from_today() {
+    let day = |t: &str| chrono::NaiveDate::parse_from_str(t, "%Y-%m-%d").unwrap();
+    let label = |t: &str| super::sidebar::day_label(day(t), day("2027-01-02"));
+    assert_eq!(label("2027-01-02"), "Today");
+    assert_eq!(label("2027-01-01"), "Yesterday");
+    assert_eq!(label("2027-01-09"), "Sat, Jan 9");
+    assert_eq!(label("2026-12-30"), "Wed, Dec 30, 2026");
+}
+
+/// Every text drawn on the screen.
+fn drawn(h: &Harness<'_, SyspadApp>) -> Vec<String> {
+    let text = |s: &eframe::egui::Shape| if let eframe::egui::Shape::Text(t) = s { Some(t.galley.job.text.clone()) } else { None };
+    h.output().shapes.iter().filter_map(|c| text(&c.shape)).collect()
+}
+
+#[test]
+fn a_row_shows_kind_status_and_how_late_it_is() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261230_090000-web.md"), LATE_CHANGE).unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().sidebar.browse_tree = false;
+    h.run();
+    let late = (super::now().date() - chrono::NaiveDate::from_ymd_opt(2026, 12, 27).unwrap()).num_days();
+    let texts = drawn(&h);
+    for want in ["Patch the web servers", " web Change, Planned", &format!("{late} days late")] {
+        assert!(texts.iter().any(|t| t == want), "{want:?} is not in {texts:?}");
+    }
+    // A search shows the line it found instead.
+    search_notes(&mut h, "snapshot");
+    assert!(drawn(&h).iter().any(|t| t.starts_with(" web ") && t.contains("Snapshot")), "{:?}", drawn(&h));
+}
+
+#[test]
+fn a_record_opens_with_its_ticket() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261230_090000-web.md"), LATE_CHANGE).unwrap();
+    fs::write(tmp.path().join("20261230_080000-web.md"), "# Plain note\n").unwrap();
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "Patch the web");
+    for text in ["Planned", "High priority", "Production", "RHEL", "1 of 3 steps done"] {
+        h.get_by_label(text);
+    }
+    assert!(h.get_by_label("Planned").rect().top() < h.get_by_label_contains("Drain").rect().top());
+    // A ticked box moves the bar at once.
+    h.get_all_by_role(Role::CheckBox).nth(1).unwrap().click();
+    h.run();
+    h.get_by_label("2 of 3 steps done");
+    open_note(&mut h, "Plain note");
+    assert!(h.query_by_label_contains("steps done").is_none());
+}
+
+#[test]
+fn metadata_folds_in_the_editor() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261230_090000-web.md"), LATE_CHANGE).unwrap();
+    let mut h = harness(tmp.path());
+    edit_note(&mut h, "Patch the web");
+    let height = |h: &Harness<'_, SyspadApp>| {
+        let job = |s: &eframe::egui::Shape| match s {
+            eframe::egui::Shape::Text(t) if t.galley.job.text.starts_with("---") => Some(t.galley.size().y),
+            _ => None,
+        };
+        h.output().shapes.iter().find_map(|c| job(&c.shape)).expect("the text of the editor")
+    };
+    let folded = height(&h);
+    h.get_by_label("9 lines of metadata").click();
+    h.run();
+    let open = height(&h);
+    assert!(open - folded > 9.0 * 10.0, "{folded} folded, {open} open");
+    h.get_by_label("9 lines of metadata").click();
+    h.run();
+    assert_eq!(height(&h), folded);
+    // Typing goes where the cursor is, and the text never changes by folding.
+    press(&mut h, Modifiers::COMMAND, Key::End);
+    type_text(&mut h, "x");
+    assert_eq!(h.state().session.text, format!("{LATE_CHANGE}x"));
+    assert_eq!(height(&h), folded);
+    // A cursor that goes to the top opens it.
+    press(&mut h, Modifiers::CTRL | Modifiers::COMMAND, Key::Home);
+    h.run();
+    assert!(height(&h) > folded + 90.0);
+}
+
+#[test]
+fn an_empty_folder_offers_a_first_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    h.get_by_label("This folder has no notes yet.");
+    assert!(h.query_by_label("Period:").is_none());
+    h.get_by_label("Write a note").click();
+    h.run();
+    type_text(&mut h, "First");
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert!(h.query_by_label("This folder has no notes yet.").is_none());
+    h.get_by_label("Period:");
+}
+
+#[test]
+fn only_a_note_with_text_asks_for_a_project() {
+    use super::editor::asks_for_project;
+    assert!(!asks_for_project("", ""));
+    assert!(asks_for_project("", "Disk full"));
+    assert!(!asks_for_project("db01", "Disk full"));
+}
+
+#[test]
+fn run_stands_apart_from_copy() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261230_090000-web.md"), "```bash\nreboot\n```\n").unwrap();
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "bash");
+    let copy = h.get_by_label("Copy").rect();
+    let run = h.get_all_by_label("Run").map(|n| n.rect()).find(|r| (r.center().y - copy.center().y).abs() < 2.0).unwrap();
+    assert!(copy.left() - run.right() >= 16.0, "{run:?} {copy:?}");
+}
+
+#[test]
+fn a_cut_title_shows_in_full_on_hover() {
+    let tmp = tempfile::tempdir().unwrap();
+    let long = "Restore a tablespace from the backup server for the payroll system";
+    fs::write(tmp.path().join("20261230_090000-db.md"), format!("# {long}\n")).unwrap();
+    let mut h = harness(tmp.path());
+    assert!(h.query_by_label(long).is_none());
+    h.get_by_label_contains("Restore a tablespace").hover();
+    h.run();
+    h.get_by_label(long);
+}
+
+#[test]
+fn a_ticket_keeps_its_words_whole_in_a_narrow_column() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261230_090000-web.md"), format!("{LATE_CHANGE}\n```bash\nsudo dnf update --security\n```\n")).unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().settings.metadata = true;
+    open_note(&mut h, "Patch the web");
+    // The metadata panel also has these words, so the texts of the page are the leftmost ones.
+    let line = h.get_by_label("1 of 3 steps done").rect().height();
+    for text in ["Planned", "High priority", "Production"] {
+        let rects = h.get_all_by_label(text).map(|n| n.rect());
+        let r = rects.min_by(|a, b| a.left().total_cmp(&b.left())).unwrap();
+        assert!(r.height() < 1.8 * line, "{text} is broken: {r:?}");
+    }
+    let run = h.get_all_by_label("Run").map(|n| n.rect()).max_by(|a, b| a.top().total_cmp(&b.top())).unwrap();
+    let code = h.get_all_by_label_contains("sudo dnf").map(|n| n.rect()).max_by(|a, b| a.top().total_cmp(&b.top())).unwrap();
+    assert!(run.bottom() <= code.top() + 4.0, "Run {run:?} covers the code {code:?}");
+}
+
+/// ALPHA, BRAVO and CHARLIE open in tabs, used in this order.
+fn three_tabs(dir: &Path) -> Harness<'static, SyspadApp> {
+    two_notes(dir);
+    fs::write(dir.join("20261203_110000-ccc.md"), "CHARLIE").unwrap();
+    let mut h = harness(dir);
+    for title in ["ALPHA", "BRAVO", "CHARLIE"] {
+        open_note(&mut h, title);
+    }
+    h
+}
+
+#[test]
+fn open_notes_list_goes_back_to_the_last_used_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = three_tabs(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::E);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.text, "BRAVO");
+    assert!(h.state().switcher.is_none());
+    // Again: back to the one before, not on to the next tab.
+    press(&mut h, Modifiers::COMMAND, Key::E);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.text, "CHARLIE");
+    // The third one is two steps down.
+    press(&mut h, Modifiers::COMMAND, Key::E);
+    press(&mut h, Modifiers::COMMAND, Key::E);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.text, "ALPHA");
+}
+
+#[test]
+fn open_notes_list_finds_by_title_and_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = three_tabs(tmp.path());
+    h.get_by_label("3 open notes").click();
+    h.run();
+    type_text(&mut h, "alph");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.text, "ALPHA");
+    press(&mut h, Modifiers::COMMAND, Key::E);
+    type_text(&mut h, "ccc");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.text, "CHARLIE");
+    press(&mut h, Modifiers::COMMAND, Key::E);
+    type_text(&mut h, "zzzz");
+    h.get_by_label("No matching note");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.state().switcher.is_none());
+    assert_eq!(h.state().session.text, "CHARLIE");
+}
+
+#[test]
+fn open_notes_list_closes_notes_and_stays() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = three_tabs(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::E);
+    press(&mut h, Modifiers::COMMAND, Key::W);
+    assert_eq!(tabs(&h).0, ["ALPHA", "CHARLIE"]);
+    assert!(h.state().switcher.is_some());
+    press(&mut h, Modifiers::COMMAND, Key::W);
+    assert_eq!(tabs(&h).0, ["CHARLIE"]);
+    assert!(h.state().switcher.is_none());
+}
+
+#[test]
+fn open_notes_list_asks_before_it_closes_unsaved_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    edit_note(&mut h, "ALPHA");
+    type_text(&mut h, "more ");
+    open_note(&mut h, "BRAVO");
+    press(&mut h, Modifiers::COMMAND, Key::E);
+    press(&mut h, Modifiers::COMMAND, Key::W);
+    assert!(h.state().session.pending.is_some());
+    assert_eq!(h.state().tabs.len(), 2);
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert_eq!(h.state().tabs.len(), 2);
+    assert!(h.state().session.is_dirty());
+}
+
+#[test]
+fn open_notes_button_stays_in_sight_with_many_tabs() {
+    let tmp = tempfile::tempdir().unwrap();
+    for i in 0..14 {
+        fs::write(tmp.path().join(format!("20261203_09{i:02}00-aaa.md")), format!("Note number {i}")).unwrap();
+    }
+    let mut h = harness(tmp.path());
+    assert!(h.query_by_label("1 open notes").is_none());
+    let all = h.state().notes.clone();
+    h.state_mut().open_notes_all(&all);
+    h.run();
+    for at in [0, 13] {
+        h.state_mut().activate(at);
+        h.run();
+        let button = h.get_by_label("14 open notes").rect();
+        assert!(button.right() <= 1000.0 && button.left() > 900.0, "{button:?}");
+    }
+    // The list hangs from it, and has room for every note.
+    press(&mut h, Modifiers::COMMAND, Key::E);
+    let button = h.get_by_label("14 open notes").rect();
+    let rows: Vec<_> = h.get_all_by_label("×").map(|n| n.rect()).filter(|r| r.top() > button.bottom()).collect();
+    assert_eq!(rows.len(), 14);
+    assert!(rows.iter().all(|r| r.right() <= button.right() && r.right() > button.right() - 40.0 && r.bottom() < 700.0), "{rows:?}");
+}
+
+#[test]
+fn file_path_and_name_are_copied() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "ALPHA");
+    let (name, other) = ("20261203_090000-aaa.md", "20261203_100000-bbb.md");
+    let full = |n: &str| tmp.path().join(n).display().to_string();
+    h.event(Event::Key { key: Key::C, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND | Modifiers::SHIFT });
+    h.step();
+    assert_eq!(copied(&h), [full(name)]);
+    h.run();
+    assert_eq!(h.state().status, Some(format!("Copied: {}", full(name))));
+    // From the menu of a row, for a note that is not open.
+    for (item, want) in [("Copy file path", full(other)), ("Copy file name", other.to_string())] {
+        click_nth(&mut h, "•••", 0);
+        h.get_by_label(item).click();
+        h.step();
+        h.step();
+        assert_eq!(h.state().status, Some(format!("Copied: {want}")), "{item}");
+        h.run();
+    }
+}
+
+#[test]
+fn a_note_never_saved_has_no_path_to_copy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    type_text(&mut h, "a");
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::C);
+    assert_eq!(h.state().status, Some(crate::tr!("save-first")));
+}
+
+/// Presses the left button at the row or tab and moves away, without letting go.
+fn drag_from(h: &mut Harness<'_, SyspadApp>, from: eframe::egui::Pos2) {
+    h.event(Event::PointerMoved(from));
+    h.run();
+    h.event(Event::PointerButton { pos: from, button: eframe::egui::PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.run();
+    h.event(Event::PointerMoved(from + eframe::egui::vec2(30.0, 12.0)));
+    h.step();
+    h.step();
+}
+
+#[test]
+fn rows_and_tabs_can_be_dragged_out() {
+    let tmp = tempfile::tempdir().unwrap();
+    two_notes(tmp.path());
+    let (alpha, bravo) = (tmp.path().join("20261203_090000-aaa.md"), tmp.path().join("20261203_100000-bbb.md"));
+    let start = |able: bool| {
+        let mut h = harness(tmp.path());
+        h.state_mut().carry.able = able;
+        open_note(&mut h, "ALPHA");
+        h
+    };
+    let row = |h: &Harness<'_, SyspadApp>| h.get_by_label_contains("BRAVO").rect().center();
+    let mut h = start(true);
+    let at = row(&h);
+    drag_from(&mut h, at);
+    assert_eq!(h.state().carry.wanted, std::slice::from_ref(&bravo));
+    assert_eq!(h.state().session.text, "ALPHA", "a drag opens nothing");
+    let mut h = start(true);
+    let at = h.get_by_role_and_label(Role::Button, "ALPHA").rect().center();
+    drag_from(&mut h, at);
+    assert_eq!(h.state().carry.wanted, std::slice::from_ref(&alpha));
+    // Selected notes go together.
+    let mut h = start(true);
+    h.state_mut().sidebar.selection.paths = [alpha.clone(), bravo.clone()].into();
+    h.run();
+    let at = row(&h);
+    drag_from(&mut h, at);
+    assert_eq!(h.state().carry.wanted, [alpha, bravo]);
+    // A button held still for long drags nothing.
+    let mut h = start(true);
+    let at = row(&h);
+    h.event(Event::PointerMoved(at));
+    h.event(Event::PointerButton { pos: at, button: eframe::egui::PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.run_steps(80);
+    assert!(h.state().carry.wanted.is_empty());
+    // Where files can't leave the window, nothing starts.
+    let mut h = start(false);
+    let at = row(&h);
+    drag_from(&mut h, at);
+    assert!(h.state().carry.wanted.is_empty());
 }

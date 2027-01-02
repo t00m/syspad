@@ -10,16 +10,16 @@ It's one portable program for Linux and Windows.
 
 ## Features
 
-- **Fast notes**: one file per note, named by timestamp and project, saved with Ctrl+S. Tabs, drafts after a crash and undo per tab.
+- **Fast notes**: one file per note, named by timestamp and project, saved with Ctrl+S. Tabs with a list of open notes (Ctrl+E), drafts after a crash and undo per tab.
 - **Command line capture**: `journalctl -u nginx | syspad -p web01 -` saves a pipe as a note, also over ssh. `--run "df -h"` saves a command and its output. `FILE...` imports files. `--template Incident` starts from a template. `--list` and `--tasks` print notes and open work, also as JSON.
 - **Edit files in place**: `syspad --edit /etc/hosts` opens the file itself instead of a copy.
 - **Run commands from the editor**: Ctrl+R runs a command and inserts its output. Shell code blocks have a **Run** button in the preview.
 - **Hide secrets**: `--redact` and **Redact secrets** replace passwords, tokens and private keys with `[REDACTED]`.
-- **Browse and search**: a tree by year, month and day, or a plain list by date. Filter by words or a regular expression, project, period and metadata. Find and replace in a note, with regular expressions too. Quick open (Ctrl+O) and a command palette (Ctrl+Shift+P).
+- **Browse and search**: a list by day that shows the kind, the status and how late each record is, or a tree by year, month and day. Filter by words or a regular expression, project, period and metadata. Find and replace in a note, with regular expressions too. Quick open (Ctrl+O) and a command palette (Ctrl+Shift+P).
 - **Work on many notes at once**: select notes with Ctrl+click and Shift+click, then open them all, give them one project, bookmark, export, move or trash them together.
 - **Metadata filters**: in the preview, click a metadata value, such as Product RHEL, to filter the Notes view. Click more values to add up filters.
 - **KB4IT metadata**: a metadata editor that suggests values and checks the KB4IT rules, with fixes. It works in the editor and, with **Edit**, in the preview.
-- **Preview**: headings, tables, images, [Mermaid](https://mermaid.js.org) diagrams, task boxes you can tick, KB4IT admonitions, and a Copy button on code blocks. An outline panel lists the headings.
+- **Preview**: headings, tables, images, [Mermaid](https://mermaid.js.org) diagrams, task boxes you can tick, KB4IT admonitions, and a Copy button on code blocks. Records show their status, due date and progress under the title. An outline panel lists the headings.
 - **Formatting toolbar**: bold, lists, tables, code blocks, links and admonitions, with shortcuts.
 - **Links between notes**, with a **Linked from** section and links that follow renames.
 - **Tasks view**: open records (changes, incidents, tasks, meetings) and every unticked box of all notes. Records with a **DueDate** come first and the status bar reminds you of them.

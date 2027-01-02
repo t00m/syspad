@@ -27,6 +27,9 @@ unicode-normalization = "0.1.26"
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+raw-window-handle = "0.6"
+rustix = { version = "1", features = ["event"] }
+wayland-client = { version = "0.31", features = ["system", "dlopen"] }
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 
 [dev-dependencies]

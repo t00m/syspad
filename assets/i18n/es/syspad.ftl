@@ -120,6 +120,8 @@ tabs-close = Cerrar pestaña
 tabs-close-all = Cerrar todas las pestañas
 tabs-close-left = Cerrar pestañas a la izquierda
 tabs-close-right = Cerrar pestañas a la derecha
+switcher-button = { $n } notas abiertas
+copied-text = Copiado: { $text }
 cant-read = No se puede leer { $path }: { $error }
 note-gone = { $path } ya no existe. Ctrl+S lo vuelve a escribir
 cant-open = No se puede abrir { $path }: { $error }
@@ -319,6 +321,8 @@ note-duplicate = Duplicar
 note-retime = Cambiar marca de tiempo…
 note-bookmark = Añadir marcador
 note-unbookmark = Quitar marcador
+note-copy-path = Copiar ruta del archivo
+note-copy-name = Copiar nombre del archivo
 note-export = Exportar…
 note-export-mdzip = Exportar como MDZip…
 note-export-html = Exportar como HTML…
@@ -326,7 +330,6 @@ note-trash = Mover a la papelera
 note-move = Mover a otro repositorio
 tasks-filter = Filtrar tareas
 tasks-due = Vencimientos
-tasks-overdue = Vencido desde el { $day }
 tasks-due-today = Vence hoy
 tasks-due-on = Vence el { $day }
 tasks-due-count = { $n ->
@@ -385,6 +388,7 @@ retime-cant = No se puede cambiar la marca de tiempo de { $name }: { $error }
 retime-renamed = { $old } renombrada a { $new }
 retime-no-bookmarks = Marca de tiempo cambiada, pero no se pudieron actualizar los marcadores: { $error }
 sidebar-set-project = Asignar proyecto…
+sidebar-copy-paths = Copiar rutas de los archivos
 set-project-title = Asignar el proyecto de { $n } notas
 set-project-hint = Escribe un proyecto o elige uno
 set-project-help = Las notas conservan su texto y su fecha. Sus archivos llevan el nuevo proyecto en el nombre.
@@ -909,6 +913,7 @@ palette-export-html = Exportar como HTML…
 palette-close-tab = Cerrar pestaña
 palette-next-tab = Pestaña siguiente
 palette-previous-tab = Pestaña anterior
+palette-open-notes = Lista de notas abiertas
 palette-preview = Vista previa
 palette-find = Buscar en esta nota
 palette-replace = Reemplazar en esta nota
@@ -1051,3 +1056,31 @@ outside-not-a-file = no es un archivo normal
 outside-too-big = ocupa más de 5 MB
 outside-not-text = no es texto UTF-8
 outside-no-pictures = Las imágenes solo se pueden pegar en notas
+
+status-saved = Guardada
+status-unsaved = Sin guardar
+status-note-time = Hora de la nota: { $time }
+day-today = Hoy
+day-yesterday = Ayer
+day-other = { $weekday }, { $date }
+tasks-late = { $n ->
+    [one] 1 día de retraso
+   *[other] { $n } días de retraso
+}
+tasks-due-in = { $n ->
+    [one] Vence mañana
+   *[other] Vence en { $n } días
+}
+ticket-priority = Prioridad { $value }
+ticket-steps = { $n ->
+    [one] { $done } de 1 paso hecho
+   *[other] { $done } de { $n } pasos hechos
+}
+editor-fold = { $n ->
+    [one] 1 línea de metadatos
+   *[other] { $n } líneas de metadatos
+}
+editor-fold-hover = Mostrar u ocultar el bloque de metadatos en el editor
+empty-folder = Esta carpeta aún no tiene notas.
+empty-new = Escribir una nota
+empty-other = Elegir otra carpeta…
