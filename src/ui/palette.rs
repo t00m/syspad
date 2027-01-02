@@ -53,6 +53,7 @@ pub(super) enum Command {
     FileTypes,
     SyncWithGit,
     Settings,
+    Ai,
     Help,
     About,
     Rescan,
@@ -72,11 +73,11 @@ pub(super) enum Command {
 use Command::*;
 
 impl Command {
-    pub(super) const ALL: [Command; 55] = [
+    pub(super) const ALL: [Command; 56] = [
         Save, NewNote, CloseTab, CloseAllTabs, NextTab, PreviousTab, OpenNotes, Preview, FindInNote, ReplaceInNote, SearchNotes, GoToProject, GoToLine, RunShell,
         Metadata, Outline, Copy, CopyPath, CopyName, Paste, PasteAsCode, InsertTimestamp, InsertTimeline, RedactSecrets, LinkToNote, SelectAll, Sort, Unique,
         Reverse, Trim, Duplicate, DeleteLines, MoveUp, MoveDown, BackUp, Restore, NotesFolder, ImportFiles, FileTypes,
-        SyncWithGit, Settings, Help, About, Rescan, QuickOpen, ViewNotes, ViewBookmarks, ViewTemplates, ViewAttachments, ViewImages, ViewTasks, ViewSearches,
+        SyncWithGit, Settings, Ai, Help, About, Rescan, QuickOpen, ViewNotes, ViewBookmarks, ViewTemplates, ViewAttachments, ViewImages, ViewTasks, ViewSearches,
         ChangeTimestamp, ExportHtml, StartChange,
     ];
 
@@ -134,6 +135,7 @@ impl Command {
             FileTypes => crate::tr!("palette-file-types"),
             SyncWithGit => crate::tr!("palette-sync"),
             Settings => crate::tr!("palette-settings"),
+            Ai => crate::tr!("ai-title"),
             Help => crate::tr!("palette-help"),
             About => crate::tr!("palette-about"),
             Rescan => crate::tr!("palette-rescan"),
@@ -279,6 +281,7 @@ impl Command {
             }
             SyncWithGit => app.open_sync_window(ctx),
             Settings => app.show_settings = true,
+            Ai => super::ai::open(app),
             Help => app.help.open = true,
             About => app.show_about = true,
             Rescan => app.rescan(),

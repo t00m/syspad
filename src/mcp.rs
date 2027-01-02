@@ -645,7 +645,7 @@ mod tests {
             ("search_notes", json!({ "query": "" })),
             ("linked_notes", json!({ "file": "20261202_090000-sap.md" })),
             ("linked_notes", json!({ "file": "20261201_090000-sap.md" })),
-            ("similar_notes", json!({ "text": "oraarch bank vault customer" })),
+            ("similar_notes", json!({ "text": "oraarch vault customer" })),
             ("open_work", json!({})),
             ("list_projects", json!({})),
         ] {

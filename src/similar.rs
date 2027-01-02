@@ -13,6 +13,8 @@ const MIN_COPY: usize = 20;
 const COPY: f64 = 0.85;
 /// Below this score, two notes have little in common.
 const ALIKE: f64 = 0.08;
+/// Words two notes must share.
+const LEAST: usize = 3;
 /// What a shared system adds to the score.
 const SYSTEM: f64 = 0.15;
 /// Properties that name a system.
@@ -31,12 +33,17 @@ fn hash(word: &str) -> u64 {
     h.finish()
 }
 
-/// The words of the text without its metadata, lowercase and without accents. Plain numbers are left out.
+/// Numbers of errors and SAP Notes say a lot; years, counts and dates don't.
+fn telling(word: &str) -> bool {
+    !word.chars().all(|c| c.is_ascii_digit()) || (5..=7).contains(&word.len())
+}
+
+/// The words of the text without its metadata, lowercase and without accents.
 fn words(text: &str) -> HashSet<String> {
     let body = crate::metadata::find(text).map_or(text, |m| &text[m.range.end..]);
     fold(body)
         .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-        .filter(|w| w.chars().count() >= MIN_WORD && !w.chars().all(|c| c.is_ascii_digit()))
+        .filter(|w| w.chars().count() >= MIN_WORD && telling(w))
         .map(str::to_string)
         .collect()
 }
@@ -80,6 +87,8 @@ pub fn like(text: &str, props: &[(String, Vec<String>)], notes: &[&Words], max: 
     let weight = |w: u64| (1.0 + total / seen.get(&w).copied().unwrap_or(1) as f64).ln().powi(2);
     let norm = |n: &Words| n.all.iter().map(|w| weight(*w)).sum::<f64>().sqrt();
     let own = norm(&target);
+    // One common word is not enough, unless the text has no more.
+    let least = target.all.len().min(LEAST);
     let mut found: Vec<Like> = notes
         .iter()
         .enumerate()
@@ -90,8 +99,9 @@ pub fn like(text: &str, props: &[(String, Vec<String>)], notes: &[&Words], max: 
             let systems = target.systems.iter().filter(|s| n.systems.contains(s)).count();
             let score = if size > 0.0 { both / size } else { 0.0 } + SYSTEM * systems.min(2) as f64;
             shared.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let enough = shared.len() >= least || systems > 0;
             let shared = shared.iter().filter_map(|(_, w)| names.get(w).cloned()).take(5).collect();
-            (score >= ALIKE).then_some(Like { at, score, shared })
+            (score >= ALIKE && enough).then_some(Like { at, score, shared })
         })
         .collect();
     found.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.at.cmp(&b.at)));
@@ -116,6 +126,11 @@ pub fn copies(notes: &[&Words]) -> Vec<(usize, usize)> {
         near.sort_unstable();
         near.dedup();
         for j in near {
+            // Too different in length to share enough.
+            let (small, big) = (n.all.len().min(notes[j].all.len()), n.all.len().max(notes[j].all.len()));
+            if (small as f64) < COPY * big as f64 {
+                continue;
+            }
             let both = n.shared(notes[j]).count();
             if both as f64 >= COPY * (n.all.len() + notes[j].all.len() - both) as f64 {
                 pairs.push((j, i));
@@ -162,6 +177,13 @@ mod tests {
     }
 
     #[test]
+    fn an_error_number_finds_its_note() {
+        let notes = [note("# A\n\nORA-01555 in the report of 2026"), note("# B\n\nORA-00257 again, freed the area")];
+        let found = find("ORA-00257", &notes);
+        assert_eq!(found.iter().map(|l| l.at).collect::<Vec<_>>(), [1]);
+    }
+
+    #[test]
     fn empty_notes_are_like_nothing() {
         assert!(find("", &[note(""), note("# Words here")]).is_empty());
         assert!(like("text", &[], &[], 5).is_empty());
@@ -202,5 +224,26 @@ mod tests {
         }
         assert!(slow.len() > 5, "{}", slow.len());
         assert_eq!(copies(&all), slow);
+    }
+
+    /// Run by hand in release mode: `cargo test --release many_notes -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "measures time"]
+    fn many_notes_stay_fast() {
+// Few words are common and most are rare, as in real text.
+        let mut x = 3u64;
+        let mut next = || {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (x >> 33) as f64 / (1u64 << 31) as f64
+        };
+        let texts: Vec<String> = (0..3000).map(|_| (0..300).map(|_| format!("w{} ", 40_000f64.powf(next()) as u32)).collect()).collect();
+        let start = std::time::Instant::now();
+        let notes: Vec<Words> = texts.iter().map(|t| note(t)).collect();
+        let all: Vec<&Words> = notes.iter().collect();
+        let read = start.elapsed();
+        let pairs = copies(&all).len();
+        let copied = start.elapsed() - read;
+        let found = like(&texts[7], &[], &all, 5).len();
+        println!("words {read:?}, {pairs} copies {copied:?}, {found} alike {:?}", start.elapsed() - read - copied);
     }
 }

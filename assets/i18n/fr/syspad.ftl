@@ -1084,3 +1084,49 @@ editor-fold-hover = Afficher ou masquer le bloc de métadonnées dans l'éditeur
 empty-folder = Ce dossier n'a pas encore de notes.
 empty-new = Écrire une note
 empty-other = Choisir un autre dossier…
+
+menu-ai = IA et agents…
+menu-ai-hover = Quels projets une IA peut lire, et comment connecter un agent
+ai-title = IA et agents
+ai-about = Une IA ne lit rien tant que vous ne lui ouvrez pas un projet ici. Les secrets connus sont toujours masqués. Ces choix restent sur cet ordinateur et ne sont pas synchronisés.
+ai-projects = Projets
+ai-default = Projets sans choix
+ai-default-hover = Vaut aussi pour les nouveaux projets
+ai-closed = Fermé
+ai-local = IA sur cet ordinateur
+ai-remote = IA en ligne aussi
+ai-as-above = Comme ci-dessus ({ $level })
+ai-notes = { $n ->
+    [one] { $n } note
+   *[other] { $n } notes
+}
+ai-connect = Connecter un agent
+ai-connect-about = Un agent peut chercher et lire les notes des projets ouverts. Il ne peut pas les modifier. Copiez la commande et lancez-la une fois dans un terminal.
+ai-connect-local = L'IA de l'agent tourne sur cet ordinateur
+ai-connect-local-hover = Il lit alors aussi les projets ouverts seulement à une IA sur cet ordinateur
+ai-connect-other = un autre agent (JSON)
+ai-copy-for = Copier pour { $name }
+ai-copied-command = Copié. Lancez la commande dans un terminal, puis redémarrez l'agent.
+ai-copied-json = Copié. Collez-le dans les réglages MCP de l'agent.
+ai-guide = Écrire AGENTS.md
+ai-guide-hover = Un fichier dans le dossier de notes qui explique les notes aux agents
+ai-guide-done = AGENTS.md est dans le dossier de notes
+ai-guide-yours = Le dossier de notes contient votre propre AGENTS.md. Il n'a pas été modifié.
+ai-cant-save = Impossible d'enregistrer : { $error }
+ai-limits = Un agent qui peut lire des fichiers ou lancer des commandes sur cet ordinateur peut aussi lire les notes sans Syspad. Ces choix ne l'empêchent pas.
+ai-log = Ce que les agents ont lu
+ai-log-empty = Rien pour l'instant.
+preview-similar = Incidents similaires
+tasks-care = À vérifier
+tasks-care-drafts = Anciens brouillons
+tasks-care-draft = { $n ->
+    [one] Brouillon depuis { $n } jour
+   *[other] Brouillon depuis { $n } jours
+}
+tasks-care-records = Ouverts depuis longtemps
+tasks-care-record = { $n ->
+    [one] Ouvert depuis { $n } jour
+   *[other] Ouvert depuis { $n } jours
+}
+tasks-care-copies = Presque des copies
+tasks-care-copy = Presque identique à : { $title }

@@ -1084,3 +1084,49 @@ editor-fold-hover = Show or hide the metadata block in the editor
 empty-folder = This folder has no notes yet.
 empty-new = Write a note
 empty-other = Choose another folder…
+
+menu-ai = AI and agents…
+menu-ai-hover = Which projects an AI may read, and how to connect an agent
+ai-title = AI and agents
+ai-about = An AI reads nothing until you open a project to it here. Known secrets are always hidden. These choices stay on this computer and are not synced.
+ai-projects = Projects
+ai-default = Projects without a choice
+ai-default-hover = New projects get this too
+ai-closed = Closed
+ai-local = AI on this computer
+ai-remote = Online AI too
+ai-as-above = As above ({ $level })
+ai-notes = { $n ->
+    [one] { $n } note
+   *[other] { $n } notes
+}
+ai-connect = Connect an agent
+ai-connect-about = An agent can search and read the notes of open projects. It can't change them. Copy the command and run it once in a terminal.
+ai-connect-local = The agent's AI runs on this computer
+ai-connect-local-hover = Then it also reads the projects open only to an AI on this computer
+ai-connect-other = another agent (JSON)
+ai-copy-for = Copy for { $name }
+ai-copied-command = Copied. Run the command in a terminal, then start the agent again.
+ai-copied-json = Copied. Paste it into the MCP settings of the agent.
+ai-guide = Write AGENTS.md
+ai-guide-hover = A file in the notes folder that tells agents how the notes work
+ai-guide-done = AGENTS.md is in the notes folder
+ai-guide-yours = The notes folder has an AGENTS.md of your own. It was not changed.
+ai-cant-save = Can't save: { $error }
+ai-limits = An agent that may read files or run commands on this computer can also read notes without Syspad. These choices don't stop that.
+ai-log = What agents read
+ai-log-empty = Nothing yet.
+preview-similar = Similar incidents
+tasks-care = Needs care
+tasks-care-drafts = Old drafts
+tasks-care-draft = { $n ->
+    [one] Draft for { $n } day
+   *[other] Draft for { $n } days
+}
+tasks-care-records = Open for long
+tasks-care-record = { $n ->
+    [one] Open for { $n } day
+   *[other] Open for { $n } days
+}
+tasks-care-copies = Near copies
+tasks-care-copy = Nearly the same as: { $title }

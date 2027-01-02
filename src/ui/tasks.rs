@@ -1,5 +1,8 @@
 //! Tasks view of the left panel: a tree of open records, by type of work, and of task boxes not ticked yet, by note.
 
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, TryRecvError};
+
 use eframe::egui;
 
 use super::sidebar::RowAction;
@@ -12,6 +15,12 @@ use crate::tasks::OpenWork;
 #[derive(Default)]
 pub(super) struct TasksState {
     work: Option<(u64, OpenWork)>,
+    /// Notes that need care, for an index generation and a day.
+    care: Option<((u64, chrono::NaiveDate), crate::care::Care)>,
+    /// Near copies, the index generation they are for, and the search for newer ones.
+    copies: Vec<(PathBuf, PathBuf)>,
+    copies_gen: Option<u64>,
+    copies_job: Option<(u64, Receiver<Vec<(PathBuf, PathBuf)>>)>,
     pub query: String,
     pub focus: bool,
 }
@@ -78,6 +87,33 @@ pub(super) fn open_work(app: &mut SyspadApp) -> &OpenWork {
     &app.tasks.work.as_ref().expect("just set").1
 }
 
+/// Keeps the notes that need care up to date. Near copies are looked for in a thread, one search at a time.
+fn refresh_care(app: &mut SyspadApp, ctx: &egui::Context) {
+    let (generation, now) = (app.index_gen, super::now());
+    match app.tasks.copies_job.as_ref().map(|(g, job)| (*g, job.try_recv())) {
+        Some((g, Ok(found))) => {
+            app.tasks.copies = found;
+            app.tasks.copies_gen = Some(g);
+            (app.tasks.copies_job, app.tasks.care) = (None, None);
+        }
+        Some((g, Err(TryRecvError::Disconnected))) => (app.tasks.copies_job, app.tasks.copies_gen) = (None, Some(g)),
+        Some((_, Err(TryRecvError::Empty))) | None => {}
+    }
+    if app.tasks.copies_job.is_none() && app.tasks.copies_gen != Some(generation) {
+        let (send, job) = std::sync::mpsc::channel();
+        let (words, ctx) = (app.index.words(), ctx.clone());
+        std::thread::spawn(move || {
+            let _ = send.send(crate::care::copies(&words));
+            ctx.request_repaint();
+        });
+        app.tasks.copies_job = Some((generation, job));
+    }
+    let key = (generation, now.date());
+    if app.tasks.care.as_ref().is_none_or(|(k, _)| *k != key) {
+        app.tasks.care = Some((key, app.index.care(now, &app.tasks.copies)));
+    }
+}
+
 /// Open records due today or before.
 pub(super) fn due_count(app: &mut SyspadApp) -> usize {
     let today = super::now().date();
@@ -115,6 +151,7 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     open_work(app);
     let today = super::now().date();
+    refresh_care(app, &ctx);
     let edit = egui::TextEdit::singleline(&mut app.tasks.query).hint_text(crate::tr!("tasks-filter")).desired_width(f32::INFINITY);
     let resp = ui.add(edit);
     if std::mem::take(&mut app.tasks.focus) {
@@ -122,7 +159,7 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
     }
     let query = app.tasks.query.clone();
     let menus = Menus { bookmarks: &app.bookmarks, targets: super::transfer::targets(app), agent: app.desktop.agent.is_some() };
-    let Some((_, work)) = &app.tasks.work else { return };
+    let (Some((_, work)), Some((_, care))) = (&app.tasks.work, &app.tasks.care) else { return };
     let mut open: Option<(NoteMeta, Option<usize>)> = None;
     let mut action: Option<RowAction> = None;
     egui::ScrollArea::vertical().id_salt("tasks-list").show(ui, |ui| {
@@ -209,6 +246,37 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
                     }
                 });
                 menus.attach(&header, meta, &mut action);
+            }
+        });
+        if care.count() == 0 {
+            return;
+        }
+        // Each row: the note, and what is wrong with it.
+        let old = |list: &[(NoteMeta, i64)], text: &dyn Fn(i64) -> String| list.iter().map(|(m, d)| (m.clone(), text(*d))).collect::<Vec<_>>();
+        let groups = [
+            ("drafts", crate::tr!("tasks-care-drafts"), old(&care.drafts, &|days| crate::tr!("tasks-care-draft", n = days))),
+            ("records", crate::tr!("tasks-care-records"), old(&care.records, &|days| crate::tr!("tasks-care-record", n = days))),
+            (
+                "copies",
+                crate::tr!("tasks-care-copies"),
+                care.copies.iter().map(|(older, newer)| (newer.clone(), crate::tr!("tasks-care-copy", title = title(older)))).collect(),
+            ),
+        ];
+        let groups = groups.map(|(id, name, rows)| {
+            let rows: Vec<_> = rows.into_iter().filter(|(m, sub)| matches(&query, &[&title(m), &m.project, sub])).collect();
+            (id, name, rows)
+        });
+        node(ui, "tasks-care", &crate::tr!("tasks-care"), groups.iter().map(|(_, _, r)| r.len()).sum(), false, filtering, |ui| {
+            for (id, name, rows) in groups.iter().filter(|(_, _, rows)| !rows.is_empty()) {
+                node(ui, ("tasks-care", *id), name, rows.len(), false, filtering, |ui| {
+                    for (i, (meta, sub)) in rows.iter().enumerate() {
+                        let resp = ui.push_id(i, |ui| row(ui, &title(meta), &format!("{sub} · {}", meta.project), None)).inner;
+                        menus.attach(&resp, meta, &mut action);
+                        if resp.clicked() {
+                            open = Some((meta.clone(), None));
+                        }
+                    }
+                });
             }
         });
     });

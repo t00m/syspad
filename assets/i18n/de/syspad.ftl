@@ -1084,3 +1084,49 @@ editor-fold-hover = Metadatenblock im Editor ein- oder ausblenden
 empty-folder = Dieser Ordner enthält noch keine Notizen.
 empty-new = Notiz schreiben
 empty-other = Anderen Ordner wählen…
+
+menu-ai = KI und Agenten…
+menu-ai-hover = Welche Projekte eine KI lesen darf und wie du einen Agenten verbindest
+ai-title = KI und Agenten
+ai-about = Eine KI liest nichts, bis du hier ein Projekt für sie öffnest. Bekannte Geheimnisse werden immer verborgen. Diese Auswahl bleibt auf diesem Computer und wird nicht synchronisiert.
+ai-projects = Projekte
+ai-default = Projekte ohne Auswahl
+ai-default-hover = Gilt auch für neue Projekte
+ai-closed = Geschlossen
+ai-local = KI auf diesem Computer
+ai-remote = Auch Online-KI
+ai-as-above = Wie oben ({ $level })
+ai-notes = { $n ->
+    [one] { $n } Notiz
+   *[other] { $n } Notizen
+}
+ai-connect = Agenten verbinden
+ai-connect-about = Ein Agent kann die Notizen offener Projekte durchsuchen und lesen. Er kann sie nicht ändern. Kopiere den Befehl und führe ihn einmal in einem Terminal aus.
+ai-connect-local = Die KI des Agenten läuft auf diesem Computer
+ai-connect-local-hover = Dann liest er auch Projekte, die nur für eine KI auf diesem Computer offen sind
+ai-connect-other = einen anderen Agenten (JSON)
+ai-copy-for = Für { $name } kopieren
+ai-copied-command = Kopiert. Führe den Befehl in einem Terminal aus und starte den Agenten neu.
+ai-copied-json = Kopiert. Füge es in die MCP-Einstellungen des Agenten ein.
+ai-guide = AGENTS.md schreiben
+ai-guide-hover = Eine Datei im Notizordner, die Agenten die Notizen erklärt
+ai-guide-done = AGENTS.md ist im Notizordner
+ai-guide-yours = Im Notizordner liegt eine eigene AGENTS.md von dir. Sie wurde nicht geändert.
+ai-cant-save = Speichern nicht möglich: { $error }
+ai-limits = Ein Agent, der auf diesem Computer Dateien lesen oder Befehle ausführen darf, kann Notizen auch ohne Syspad lesen. Diese Auswahl verhindert das nicht.
+ai-log = Was Agenten gelesen haben
+ai-log-empty = Noch nichts.
+preview-similar = Ähnliche Störungen
+tasks-care = Braucht Aufmerksamkeit
+tasks-care-drafts = Alte Entwürfe
+tasks-care-draft = { $n ->
+    [one] Entwurf seit { $n } Tag
+   *[other] Entwurf seit { $n } Tagen
+}
+tasks-care-records = Lange offen
+tasks-care-record = { $n ->
+    [one] Offen seit { $n } Tag
+   *[other] Offen seit { $n } Tagen
+}
+tasks-care-copies = Fast gleiche Notizen
+tasks-care-copy = Fast gleich wie: { $title }

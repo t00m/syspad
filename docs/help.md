@@ -533,6 +533,9 @@ syspad [--notes DIR] --open NOTE                           open the window on a 
 syspad [--notes DIR] --edit FILE...                        edit files where they are
 syspad [--notes DIR] --list [--json]                       list the notes, newest first
 syspad [--notes DIR] --tasks [--json]                      list open records and open boxes
+syspad [--notes DIR] [-p PROJECT] --search TEXT [--json]   list the notes that hold every word
+syspad [--notes DIR] [--redact] --show NOTE [--json]       print the text of a note
+syspad [--notes DIR] --mcp [--local]                       let an agent read the notes, see **AI and agents**
 ```
 
 Examples:
@@ -544,7 +547,7 @@ syspad -p web01 --template Incident -t "nginx is down" --run "systemctl status n
 ```
 
 - `--template NAME` also works with `-` and `--run`: the note starts from that template, and the captured text goes where the template has `{{input}}`. Without that mark it goes in a section of its own before **References**.
-- `--list` prints the file name, project and title of each note, with a tab between them. `--tasks` prints the due date, type, status, file name and title. `--json` gives the same to other programs, with more fields.
+- `--list` prints the file name, project and title of each note, with a tab between them. `--tasks` prints the due date, type, status, file name and title. `--search` prints the file name, project, title and the line that matches. `--json` gives the same to other programs, with more fields.
 
 ### Edit files where they are
 
@@ -557,6 +560,38 @@ syspad -p web01 --template Incident -t "nginx is down" --run "systemctl status n
 - **Edit with syspad** in the file manager does the same. `syspad FILE`, without `--edit`, still copies the file into a new note.
 
 If a window is already open on the same notes folder, a new start hands its work to that window instead of opening a second one.
+
+## AI and agents
+
+An AI reads nothing until you open a project to it. **☰ > AI and agents…** is where you choose, for each project:
+
+- **Closed**: no AI gets its notes from syspad. This is how every project starts.
+- **AI on this computer**: only an AI that runs here, such as a local model.
+- **Online AI too**: also an AI on a remote service, such as Claude or Gemini. What it reads goes to that service.
+
+**Projects without a choice** sets the rest, new projects included. Set it to **Online AI too** to open everything but the projects you close.
+
+Known passwords, tokens and keys are always hidden. Host names, addresses and names of customers are not, so keep a project closed when its notes must not leave. The choices are in `.syspad.access` in the notes folder. They stay on this computer: sync leaves them out.
+
+### Connect an agent
+
+An agent such as Claude Code can use your notes as a source. Ask it "how did we fix the full archive area last time?" and it answers with the names of the notes.
+
+1. Open at least one project in **☰ > AI and agents…**.
+2. Press **Copy for Claude Code**, **Copy for Codex**, or the one for another agent, which gives JSON for its MCP settings.
+3. Run the command once in a terminal, and start the agent again.
+
+The agent can search, read a note, follow its links, find similar notes and list open work. It can't change anything. It also gets ready questions, such as a handover of the last days; Claude Code lists them when you type `/`.
+
+- Tick **The agent's AI runs on this computer** before you copy when the agent uses a local model.
+- **What agents read** lists each time an agent used the notes, and which ones. The text of the notes is not kept there.
+- **Write AGENTS.md** puts a guide in the notes folder, for agents that read its files themselves. It never replaces a file of your own.
+- An agent that may read files or run commands on your computer can also read the notes without syspad. Your choices here don't stop that.
+
+### Without any AI
+
+- **Similar incidents**: the preview of an incident that is still open lists past incidents that share its rare words or its systems.
+- **Needs care**, at the end of the Tasks view: drafts older than 30 days, records open for more than 60 days, and notes that say nearly the same.
 
 ## Omarchy
 

@@ -72,6 +72,13 @@ impl Facts {
     }
 }
 
+/// True for the text of an incident that is not solved yet.
+pub fn is_open_incident(text: &str) -> bool {
+    let props = crate::metadata::properties(text);
+    let is = |key: &str, list: &[&'static str]| value(&props, key).and_then(|v| known(v, list)).is_some();
+    is("WorkType", &["Incident"]) && is("Status", OPEN_STATUSES)
+}
+
 /// All open work of the notes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OpenWork {

@@ -256,7 +256,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         let mark = app.find.current.as_ref().map(|c| (byte_at(&app.session.text, c.start), scroll));
         let goto = app.goto.take();
         let base = app.session.outside().and_then(std::path::Path::parent).unwrap_or(app.store.dir()).to_path_buf();
-        let backlinks = app.backlinks().to_vec();
+        let lists = [(crate::tr!("preview-similar"), app.similar().to_vec()), (crate::tr!("preview-linked-from"), app.backlinks().to_vec())];
         let tab = app.tabs[app.active].editor;
         let ticket = super::metadata::applies(app).then(|| super::preview::Ticket::of(&app.session.text)).flatten();
         // The preview is a page of its own colour, with code on a tint that reads on it.
@@ -267,7 +267,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 let v = ui.visuals_mut();
                 v.faint_bg_color = code;
                 v.code.bg_color = code;
-                super::preview::show(ui, &app.session.text, tab, mark, goto, Some(&base), &backlinks, ticket.as_ref())
+                super::preview::show(ui, &app.session.text, tab, mark, goto, Some(&base), &lists, ticket.as_ref())
             })
             .inner;
         match clicked {

@@ -10846,3 +10846,98 @@ fn rows_and_tabs_can_be_dragged_out() {
     drag_from(&mut h, at);
     assert!(h.state().carry.wanted.is_empty());
 }
+
+// AI and agents, similar incidents and notes that need care.
+
+#[test]
+fn a_project_opens_to_ai_only_after_a_choice() {
+    use crate::access::{Access, Level};
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_090000-acme.md"), "# A\n").unwrap();
+    let mut h = harness(tmp.path());
+    super::ai::open(h.state_mut());
+    h.run();
+    assert!(!tmp.path().join(crate::access::FILE_NAME).exists());
+    h.get_by_role_and_label(Role::ComboBox, "acme").click();
+    h.run();
+    h.get_by_label("Online AI too").click();
+    h.run();
+    let access = Access::load(tmp.path());
+    assert!(access.allows("acme", Level::Remote) && !access.allows("other", Level::Local));
+    h.get_by_role_and_label(Role::ComboBox, "acme").click();
+    h.run();
+    h.get_by_label("As above (Closed)").click();
+    h.run();
+    assert_eq!(Access::load(tmp.path()), Access::default());
+    h.get_by_label("Close").click();
+    h.run();
+    assert!(h.state().ai_window.is_none());
+}
+
+#[test]
+fn a_closed_project_stays_closed_under_its_new_name() {
+    use crate::access::{Access, Level};
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_090000-acme.md"), "# A\n").unwrap();
+    fs::write(tmp.path().join(crate::access::FILE_NAME), "default = remote\nproject.acme = closed\n").unwrap();
+    let mut h = harness(tmp.path());
+    let notes = h.state().notes.clone();
+    super::project_dialog::apply(h.state_mut(), notes, "acme-new");
+    assert!(tmp.path().join("20261201_090000-acme-new.md").exists());
+    assert_eq!(Access::load(tmp.path()).level("acme-new"), Level::Closed);
+}
+
+#[test]
+fn an_open_incident_lists_past_ones_like_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let write = |name: &str, status: &str, text: &str| {
+        fs::write(tmp.path().join(name), format!("---\nStatus: {status}\nWorkType: Incident\n---\n\n{text}\n")).unwrap();
+    };
+    write("20261201_090000-a.md", "Completed", "# Archive area full\n\nThe archiver was stuck, oraarch had no space.");
+    write("20261202_090000-a.md", "Open", "# Database hangs\n\nThe archiver is stuck again, oraarch is full.");
+    let mut h = harness(tmp.path());
+    open_note(&mut h, "Database hangs");
+    h.get_by_label("Similar incidents");
+    h.get_by_role_and_label(Role::Link, "Archive area full · a · 2026-12-01").click();
+    h.run();
+    // A solved one lists nothing.
+    assert_eq!(h.state().session.meta.as_ref().map(|m| m.title.as_str()), Some("# Archive area full"));
+    assert!(h.query_by_label("Similar incidents").is_none());
+}
+
+#[test]
+fn the_tasks_view_lists_notes_that_need_care() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20200101_090000-a.md"), "---\nStatus: Draft\nWorkType: Knowledge\n---\n\n# Old plan\n").unwrap();
+    let mut h = harness(tmp.path());
+    super::sidebar::show_view(h.state_mut(), super::sidebar::Tab::Tasks);
+    h.run();
+    h.get_by_label("Needs care (1)").click();
+    h.run();
+    h.get_by_label("Old drafts (1)").click();
+    h.run();
+    h.get_by_label_contains("Old plan").click();
+    h.run();
+    assert_eq!(h.state().session.meta.as_ref().map(|m| m.title.as_str()), Some("# Old plan"));
+}
+
+#[test]
+fn near_copies_show_when_their_search_ends() {
+    let tmp = tempfile::tempdir().unwrap();
+    let steps: String = (0..40).map(|i| format!("step{i} ")).collect();
+    fs::write(tmp.path().join("20261201_090000-a.md"), format!("# First\n\n{steps}")).unwrap();
+    fs::write(tmp.path().join("20261202_090000-a.md"), format!("# Second\n\n{steps}")).unwrap();
+    let mut h = harness(tmp.path());
+    super::sidebar::show_view(h.state_mut(), super::sidebar::Tab::Tasks);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while h.query_by_label("Needs care (1)").is_none() {
+        assert!(std::time::Instant::now() < end, "no near copies");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        h.run();
+    }
+    h.get_by_label("Needs care (1)").click();
+    h.run();
+    h.get_by_label("Near copies (1)").click();
+    h.run();
+    h.get_by_label_contains("Nearly the same as: First");
+}

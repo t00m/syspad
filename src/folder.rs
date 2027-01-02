@@ -112,6 +112,12 @@ impl FolderConfig {
     }
 }
 
+/// The file that starts this program again. An AppImage runs from a temporary folder, so its own file is used.
+pub fn program() -> Option<PathBuf> {
+    let image = std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_absolute());
+    image.or_else(|| std::env::current_exe().ok())
+}
+
 /// True if `scripts/install.sh` or a package put the program there. They leave this file in `share`, next to `bin`.
 fn is_installed(program_dir: &Path) -> bool {
     program_dir.parent().is_some_and(|prefix| prefix.join("share/syspad/installed").is_file())

@@ -1084,3 +1084,49 @@ editor-fold-hover = Mostra o nascondi il blocco dei metadati nell'editor
 empty-folder = Questa cartella non ha ancora note.
 empty-new = Scrivi una nota
 empty-other = Scegli un'altra cartella…
+
+menu-ai = IA e agenti…
+menu-ai-hover = Quali progetti può leggere un'IA e come collegare un agente
+ai-title = IA e agenti
+ai-about = Un'IA non legge nulla finché non le apri qui un progetto. I segreti noti sono sempre nascosti. Queste scelte restano su questo computer e non vengono sincronizzate.
+ai-projects = Progetti
+ai-default = Progetti senza scelta
+ai-default-hover = Vale anche per i nuovi progetti
+ai-closed = Chiuso
+ai-local = IA su questo computer
+ai-remote = Anche IA online
+ai-as-above = Come sopra ({ $level })
+ai-notes = { $n ->
+    [one] { $n } nota
+   *[other] { $n } note
+}
+ai-connect = Collega un agente
+ai-connect-about = Un agente può cercare e leggere le note dei progetti aperti. Non può modificarle. Copia il comando ed eseguilo una volta in un terminale.
+ai-connect-local = L'IA dell'agente gira su questo computer
+ai-connect-local-hover = Così legge anche i progetti aperti solo a un'IA su questo computer
+ai-connect-other = un altro agente (JSON)
+ai-copy-for = Copia per { $name }
+ai-copied-command = Copiato. Esegui il comando in un terminale e riavvia l'agente.
+ai-copied-json = Copiato. Incollalo nelle impostazioni MCP dell'agente.
+ai-guide = Scrivi AGENTS.md
+ai-guide-hover = Un file nella cartella delle note che spiega agli agenti come sono fatte le note
+ai-guide-done = AGENTS.md è nella cartella delle note
+ai-guide-yours = La cartella delle note contiene un tuo AGENTS.md. Non è stato modificato.
+ai-cant-save = Impossibile salvare: { $error }
+ai-limits = Un agente che può leggere file o eseguire comandi su questo computer può leggere le note anche senza Syspad. Queste scelte non lo impediscono.
+ai-log = Cosa hanno letto gli agenti
+ai-log-empty = Ancora nulla.
+preview-similar = Incidenti simili
+tasks-care = Da controllare
+tasks-care-drafts = Vecchie bozze
+tasks-care-draft = { $n ->
+    [one] Bozza da { $n } giorno
+   *[other] Bozza da { $n } giorni
+}
+tasks-care-records = Aperti da molto
+tasks-care-record = { $n ->
+    [one] Aperto da { $n } giorno
+   *[other] Aperto da { $n } giorni
+}
+tasks-care-copies = Quasi copie
+tasks-care-copy = Quasi uguale a: { $title }

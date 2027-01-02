@@ -462,6 +462,10 @@ fn menu(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 app.show_settings = true;
                 ui.close();
             }
+            if ui.button(crate::tr!("menu-ai")).on_hover_text(crate::tr!("menu-ai-hover")).clicked() {
+                super::ai::open(app);
+                ui.close();
+            }
             ui.separator();
             if ui.button(help).on_hover_text(help_hover).clicked() {
                 app.help.open = true;

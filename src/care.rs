@@ -1,13 +1,23 @@
 //! Notes that need care: old drafts, records open for a long time and near copies.
 
+use std::path::PathBuf;
+use std::sync::Arc;
+
 use chrono::NaiveDateTime;
 
+use crate::similar::Words;
 use crate::store::NoteMeta;
 use crate::tasks::{Facts, OPEN_STATUSES};
 
 /// Days until a draft counts as old, and an open record as open for long.
 pub const DRAFT_DAYS: i64 = 30;
 pub const OPEN_DAYS: i64 = 60;
+
+/// Near copies among all notes, as pairs of paths. With thousands of notes this takes seconds.
+pub fn copies(notes: &[(PathBuf, Arc<Words>)]) -> Vec<(PathBuf, PathBuf)> {
+    let words: Vec<&Words> = notes.iter().map(|(_, w)| w.as_ref()).collect();
+    crate::similar::copies(&words).into_iter().map(|(a, b)| (notes[a].0.clone(), notes[b].0.clone())).collect()
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Care {
@@ -67,7 +77,7 @@ mod tests {
         let mut index = SearchIndex::default();
         index.update(&store.scan().unwrap(), |p| store.load_lossy(p));
         let now = chrono::NaiveDate::from_ymd_opt(2027, 1, 2).unwrap().and_hms_opt(9, 0, 0).unwrap();
-        let care = index.care(now);
+        let care = index.care(now, &super::copies(&index.words()));
         let titles = |list: &[(crate::store::NoteMeta, i64)]| list.iter().map(|(m, _)| m.title.clone()).collect::<Vec<_>>();
         assert_eq!(titles(&care.drafts), ["# Old draft"]);
         assert_eq!(titles(&care.records), ["# Forgotten"]);

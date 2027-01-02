@@ -130,7 +130,7 @@ impl egui::Plugin for PlainCopy {
 /// `mark` is the source byte of a match, and whether to scroll to it: its block gets a tint.
 /// `goto` is the source byte of a block to scroll to the top, such as a heading.
 /// `base` is the notes folder, against which images are found. Without it, images stay links.
-/// `backlinks` are the notes that link to this one, as label and file name: they show at the end.
+/// `lists` show at the end: a heading, and notes as label and file name. An empty list leaves its heading out.
 /// `ticket` is what the metadata says about the work: it shows under the title.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn show(
@@ -140,7 +140,7 @@ pub(super) fn show(
     mark: Option<(usize, bool)>,
     goto: Option<usize>,
     base: Option<&Path>,
-    backlinks: &[(String, String)],
+    lists: &[(String, Vec<(String, String)>)],
     ticket: Option<&Ticket>,
 ) -> (egui::Rect, Option<Click>) {
     if base.is_some() {
@@ -180,14 +180,14 @@ pub(super) fn show(
             };
             blocks_ui(ui, blocks, &mut d);
             clicked = d.clicked.take();
-            if !backlinks.is_empty() {
-                // A section of its own, drawn as a `## Linked from` heading of the note would be, in the window language.
+            for (title, notes) in lists.iter().filter(|(_, notes)| !notes.is_empty()) {
+                // A section of its own, drawn as a `##` heading of the note would be, in the window language.
                 ui.add_space(body);
-                let heading = parse(&format!("## {}", crate::tr!("preview-linked-from")));
-                let mut h = Draw { mark: None, marked: None, target: None, clicked: None, ticket: None, ..d };
+                let heading = parse(&format!("## {title}"));
+                let mut h = Draw { mark: None, marked: None, target: None, clicked: None, ticket: None, theme: d.theme, body: d.body, text: d.text, base: d.base };
                 blocks_ui(ui, heading, &mut h);
                 ui.add_space(GAP * body);
-                for (label, name) in backlinks {
+                for (label, name) in notes {
                     ui.horizontal(|ui| {
                         ui.label("•");
                         note_link(ui, label, name);

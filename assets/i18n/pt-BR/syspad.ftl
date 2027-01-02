@@ -1084,3 +1084,49 @@ editor-fold-hover = Mostrar ou ocultar o bloco de metadados no editor
 empty-folder = Esta pasta ainda não tem notas.
 empty-new = Escrever uma nota
 empty-other = Escolher outra pasta…
+
+menu-ai = IA e agentes…
+menu-ai-hover = Quais projetos uma IA pode ler e como conectar um agente
+ai-title = IA e agentes
+ai-about = Uma IA não lê nada até você abrir um projeto para ela aqui. Segredos conhecidos sempre ficam ocultos. Estas escolhas ficam neste computador e não são sincronizadas.
+ai-projects = Projetos
+ai-default = Projetos sem escolha
+ai-default-hover = Vale também para projetos novos
+ai-closed = Fechado
+ai-local = IA neste computador
+ai-remote = Também IA online
+ai-as-above = Como acima ({ $level })
+ai-notes = { $n ->
+    [one] { $n } nota
+   *[other] { $n } notas
+}
+ai-connect = Conectar um agente
+ai-connect-about = Um agente pode buscar e ler as notas dos projetos abertos. Ele não pode alterá-las. Copie o comando e execute-o uma vez em um terminal.
+ai-connect-local = A IA do agente roda neste computador
+ai-connect-local-hover = Assim ele lê também os projetos abertos só para uma IA neste computador
+ai-connect-other = outro agente (JSON)
+ai-copy-for = Copiar para { $name }
+ai-copied-command = Copiado. Execute o comando em um terminal e reinicie o agente.
+ai-copied-json = Copiado. Cole nas configurações de MCP do agente.
+ai-guide = Gravar AGENTS.md
+ai-guide-hover = Um arquivo na pasta de notas que explica as notas aos agentes
+ai-guide-done = AGENTS.md está na pasta de notas
+ai-guide-yours = A pasta de notas tem um AGENTS.md seu. Ele não foi alterado.
+ai-cant-save = Não foi possível salvar: { $error }
+ai-limits = Um agente que pode ler arquivos ou executar comandos neste computador também pode ler as notas sem o Syspad. Estas escolhas não impedem isso.
+ai-log = O que os agentes leram
+ai-log-empty = Nada ainda.
+preview-similar = Incidentes parecidos
+tasks-care = Precisam de atenção
+tasks-care-drafts = Rascunhos antigos
+tasks-care-draft = { $n ->
+    [one] Rascunho há { $n } dia
+   *[other] Rascunho há { $n } dias
+}
+tasks-care-records = Abertos há muito tempo
+tasks-care-record = { $n ->
+    [one] Aberto há { $n } dia
+   *[other] Aberto há { $n } dias
+}
+tasks-care-copies = Quase cópias
+tasks-care-copy = Quase igual a: { $title }

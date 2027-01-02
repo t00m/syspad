@@ -1,5 +1,6 @@
 //! The syspad window.
 
+mod ai;
 mod carry;
 mod command;
 mod dialog;
@@ -207,6 +208,9 @@ pub struct SyspadApp {
     palette: Option<palette::Palette>,
     /// The open list of open notes, and the corner of its button that it hangs from.
     switcher: Option<switcher::Switcher>,
+    ai_window: Option<ai::AiWindow>,
+    /// Past incidents like the open one of the active tab.
+    similar: Backlinks,
     switcher_at: Option<egui::Pos2>,
     /// Files on their way to another program.
     carry: carry::Carry,
@@ -320,6 +324,8 @@ impl SyspadApp {
             table: None,
             palette: None,
             switcher: None,
+            ai_window: None,
+            similar: (None, Vec::new()),
             switcher_at: None,
             carry: Default::default(),
         };
@@ -809,12 +815,22 @@ impl SyspadApp {
 
     /// Notes that link to the note with this file name, as label and file name.
     fn backlink_rows(&self, name: &str) -> Vec<(String, String)> {
-        let label = |m: &NoteMeta| {
-            let title = crate::links::plain_title(&m.title);
-            let title = if title.is_empty() { note_name(&m.path) } else { title.to_string() };
-            format!("{title} · {}", m.project)
-        };
-        self.index.linking_to(name).into_iter().map(|m| (label(m), note_name(&m.path))).collect()
+        self.index.linking_to(name).into_iter().map(|m| (note_label(m), note_name(&m.path))).collect()
+    }
+
+    /// For an open incident, the past incidents most like it, as label and file name.
+    fn similar(&mut self) -> &[(String, String)] {
+        let path = self.session.meta.as_ref().map(|m| m.path.clone());
+        let key = path.map(|p| (p, self.index_gen));
+        if self.similar.0 != key {
+            let text = &self.session.text;
+            let rows = key.as_ref().filter(|_| crate::tasks::is_open_incident(text)).map(|(path, _)| {
+                let found = self.index.similar(text, Some(&note_name(path)), Some("Incident"), 5);
+                found.into_iter().map(|(m, _)| (format!("{} · {}", note_label(m), m.timestamp.format("%Y-%m-%d")), note_name(&m.path))).collect()
+            });
+            self.similar = (key, rows.unwrap_or_default());
+        }
+        &self.similar.1
     }
 
     /// Notes that link to the note of the active tab, as label and file name.
@@ -1152,6 +1168,7 @@ impl eframe::App for SyspadApp {
             || !self.found_drafts.is_empty()
             || self.palette.is_some()
             || self.switcher.is_some()
+            || self.ai_window.is_some()
             || self.repo_manager.is_some();
         if !asking && !dialog {
             self.shortcuts(&ctx);
@@ -1214,6 +1231,7 @@ impl eframe::App for SyspadApp {
         import::show_file_types(self, &ctx);
         command::show(self, &ctx);
         agent::show(self, &ctx);
+        ai::show(self, &ctx);
         sync::show(self, &ctx);
         sync::show_secret(self, &ctx);
         drafts::show(self, &ctx);
@@ -1285,6 +1303,13 @@ mod tests;
 
 /// The note and index generation backlinks were found for, and the backlinks as label and file name.
 type Backlinks = (Option<(PathBuf, u64)>, Vec<(String, String)>);
+
+/// Title and project of a note, for lists of links.
+fn note_label(m: &NoteMeta) -> String {
+    let title = crate::links::plain_title(&m.title);
+    let title = if title.is_empty() { note_name(&m.path) } else { title.to_string() };
+    format!("{title} · {}", m.project)
+}
 
 /// File name of a note, for links and labels.
 fn note_name(path: &std::path::Path) -> String {

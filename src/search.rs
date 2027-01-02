@@ -74,12 +74,12 @@ struct Entry {
     /// The note's metadata: each property and its values.
     props: Vec<(String, Vec<String>)>,
     /// Its words, read the first time notes are compared.
-    words: std::cell::OnceCell<crate::similar::Words>,
+    words: std::cell::OnceCell<std::sync::Arc<crate::similar::Words>>,
 }
 
 impl Entry {
-    fn words(&self) -> &crate::similar::Words {
-        self.words.get_or_init(|| crate::similar::Words::new(&self.text, &self.props))
+    fn words(&self) -> &std::sync::Arc<crate::similar::Words> {
+        self.words.get_or_init(|| crate::similar::Words::new(&self.text, &self.props).into())
     }
 
     fn new(meta: NoteMeta, text: String, stamp: Stamp) -> Self {
@@ -166,16 +166,21 @@ impl SearchIndex {
         };
         let other = |e: &&Entry| own.is_none_or(|own| e.meta.path.file_name().is_none_or(|n| n != own));
         let entries: Vec<&Entry> = self.entries.iter().filter(other).filter(of_kind).collect();
-        let words: Vec<_> = entries.iter().map(|e| e.words()).collect();
+        let words: Vec<_> = entries.iter().map(|e| e.words().as_ref()).collect();
         let props = crate::metadata::properties(text);
         crate::similar::like(text, &props, &words, max).into_iter().map(|l| (&entries[l.at].meta, l)).collect()
     }
 
-    /// Old drafts, records open for long and near copies.
-    pub fn care(&self, now: chrono::NaiveDateTime) -> crate::care::Care {
-        let words: Vec<_> = self.entries.iter().map(Entry::words).collect();
-        let pairs = crate::similar::copies(&words).into_iter();
-        let copies = pairs.map(|(a, b)| (self.entries[a].meta.clone(), self.entries[b].meta.clone())).collect();
+    /// The words of every note, for `care::copies` in another thread.
+    pub fn words(&self) -> Vec<(PathBuf, std::sync::Arc<crate::similar::Words>)> {
+        self.entries.iter().map(|e| (e.meta.path.clone(), e.words().clone())).collect()
+    }
+
+    /// Old drafts, records open for long, and these near copies.
+    pub fn care(&self, now: chrono::NaiveDateTime, copies: &[(PathBuf, PathBuf)]) -> crate::care::Care {
+        let metas: HashMap<&Path, &NoteMeta> = self.entries.iter().map(|e| (e.meta.path.as_path(), &e.meta)).collect();
+        let meta = |p: &PathBuf| metas.get(p.as_path()).map(|m| (*m).clone());
+        let copies = copies.iter().filter_map(|(a, b)| Some((meta(a)?, meta(b)?))).collect();
         crate::care::Care::of(self.entries.iter().map(|e| (&e.meta, crate::tasks::Facts::of(&e.props))), copies, now)
     }
 
