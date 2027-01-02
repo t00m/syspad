@@ -41,6 +41,8 @@ mod contract;
 pub mod dictionary;
 pub mod searches;
 pub mod runbook;
+pub mod omarchy;
+pub mod appearance;
 pub mod layout;
 #[cfg(target_os = "linux")]
 pub mod desktop;

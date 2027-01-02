@@ -181,7 +181,7 @@ fn window(dir: PathBuf, folders: FolderConfig, start: Start, server: Option<Serv
         };
         let app = |cc: &eframe::CreationContext| {
             opened.set(true);
-            let mut app = SyspadApp::with_folders(dir.clone(), folders.clone());
+            let mut app = SyspadApp::with_folders(dir.clone(), folders.clone()).follow_desktop(&cc.egui_ctx);
             if let Some(server) = server.take() {
                 app = app.listen(server, &cc.egui_ctx);
             }

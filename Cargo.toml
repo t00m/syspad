@@ -26,6 +26,9 @@ sys-locale = "0.3"
 unicode-normalization = "0.1.26"
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+
 [dev-dependencies]
 fluent-syntax = "0.12"
 egui_kittest = { version = "0.38", features = ["eframe"] }

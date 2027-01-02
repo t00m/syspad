@@ -13,6 +13,7 @@ mod mdzip;
 mod metadata;
 mod palette;
 mod theme;
+mod look;
 mod preview;
 mod diagrams;
 mod repos;
@@ -82,6 +83,8 @@ pub struct SyspadApp {
     /// Window size, panel widths and open tabs, kept between runs.
     layout: crate::layout::Layout,
     settings: Settings,
+    /// The look of the desktop, for the System theme.
+    desktop: look::Desktop,
     style_ready: bool,
     /// Pass in which the editor font families were installed.
     fonts_pass: u64,
@@ -236,6 +239,7 @@ impl SyspadApp {
             layout: crate::layout::Layout::load(&notes_dir_for_searches),
             searches: crate::searches::Searches::load(&notes_dir_for_searches),
             settings,
+            desktop: look::Desktop::default(),
             style_ready: false,
             fonts_pass: 0,
             system_fonts: None,
@@ -466,6 +470,7 @@ impl SyspadApp {
             if folder_stamp(self.store.dir()) != self.folder_stamp {
                 self.rescan();
             }
+            self.reload_colours(ctx);
         }
         ctx.request_repaint_after_secs((self.next_watch - now) as f32);
     }
@@ -586,8 +591,8 @@ impl SyspadApp {
 
     /// Uses and saves the theme of the window.
     fn set_theme(&mut self, theme: crate::settings::Theme, ctx: &egui::Context) {
-        ctx.set_theme(theme_preference(theme));
         self.settings.theme = theme;
+        self.apply_theme(ctx);
         self.save_settings();
     }
 
@@ -596,9 +601,7 @@ impl SyspadApp {
         if std::mem::replace(&mut self.style_ready, true) {
             return;
         }
-        ctx.set_visuals_of(egui::Theme::Dark, theme::visuals(true));
-        ctx.set_visuals_of(egui::Theme::Light, theme::visuals(false));
-        ctx.set_theme(theme_preference(self.settings.theme));
+        self.apply_theme(ctx);
         let mut data = None;
         if let Some(family) = self.settings.font_family.clone() {
             self.font_families();
@@ -1087,6 +1090,7 @@ impl eframe::App for SyspadApp {
         ctx.add_plugin(preview::PlainCopy);
         self.refresh_texts();
         self.setup_style(&ctx);
+        self.poll_mode(&ctx);
         self.handle_close(&ctx);
         if let Some(r) = ctx.input(|i| i.viewport().inner_rect) {
             self.layout.window = Some([r.width(), r.height()]);
@@ -1208,14 +1212,6 @@ fn summary(text: &str) -> [String; 4] {
         crate::tr!("status-words", n = text.split_whitespace().count()),
         crate::tr!("status-characters", n = text.chars().count()),
     ]
-}
-
-fn theme_preference(theme: crate::settings::Theme) -> egui::ThemePreference {
-    match theme {
-        crate::settings::Theme::System => egui::ThemePreference::System,
-        crate::settings::Theme::Light => egui::ThemePreference::Light,
-        crate::settings::Theme::Dark => egui::ThemePreference::Dark,
-    }
 }
 
 /// Last change of the folder. Adding, removing or renaming a file in it changes this.

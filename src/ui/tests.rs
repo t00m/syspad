@@ -201,6 +201,35 @@ fn changing_project_of_opened_note_renames_file() {
 }
 
 #[test]
+fn system_theme_follows_omarchy_live() {
+    use crate::settings::Theme;
+    let tmp = tempfile::tempdir().unwrap();
+    let colours = tmp.path().join("colors.toml");
+    fs::write(&colours, "background = \"#1a1b26\"\nforeground = \"#a9b1d6\"\n").unwrap();
+    let mut h = harness(tmp.path());
+    let editor = |h: &Harness<'_, SyspadApp>| h.ctx.global_style().visuals.extreme_bg_color.to_array()[..3].to_vec();
+    h.state_mut().desktop.files = vec![colours.clone()];
+    let ctx = h.ctx.clone();
+    h.state_mut().reload_colours(&ctx);
+    h.run();
+    assert_eq!(editor(&h), [0x1a, 0x1b, 0x26]);
+    // A light theme replaces it while the window is open.
+    fs::write(&colours, "mode = \"light\"\nbackground = \"#eff1f5\"\nforeground = \"#4c4f69\"\n").unwrap();
+    h.state_mut().reload_colours(&ctx);
+    h.run();
+    assert_eq!(editor(&h), [0xef, 0xf1, 0xf5]);
+    // The moment without a file keeps the look.
+    fs::remove_file(&colours).unwrap();
+    h.state_mut().reload_colours(&ctx);
+    h.run();
+    assert_eq!(editor(&h), [0xef, 0xf1, 0xf5]);
+    // Dark is syspad's own dark.
+    h.state_mut().set_theme(Theme::Dark, &ctx);
+    h.run();
+    assert_eq!(editor(&h), [0x17, 0x18, 0x1a]);
+}
+
+#[test]
 fn f5_picks_up_new_files() {
     let tmp = tempfile::tempdir().unwrap();
     seed(tmp.path());
@@ -3788,8 +3817,8 @@ fn sync_on_from_the_window() {
     let mut h = git_harness(&r);
     sync_window(&mut h);
     h.get_by_label("Turn on sync").click();
-    h.run();
-    assert!(h.state().settings.git_sync);
+    // A spinner turns while git works, so the window has no still frame until it ends.
+    settle(&mut h, |a| a.settings.git_sync && !a.sync.starting);
     assert!(conf(&r.notes).contains("git_sync = true"));
     h.get_by_label("Sync is on");
     h.get_by_label("Turn off sync");
