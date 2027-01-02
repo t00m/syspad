@@ -59,6 +59,12 @@ sed -e "s|\${VERSION}|$VERSION|" -e "s|\${NFPM_ARCH}|$NFPM_ARCH|" -e "s|\${GLIBC
 target/tools/nfpm package -f "$config" -p deb -t dist/
 # No distro with .rpm packages supports 32-bit ARM any more.
 [ "$1" = armv7 ] || target/tools/nfpm package -f "$config" -p rpm -t dist/
+# Arch Linux itself is only for x86_64.
+if [ "$1" = x86_64 ]; then
+    # nfpm gives the folders of a tree modes that pacman warns about.
+    sed '/^ *type: tree$/d' "$config" >"$STAGE-arch.yaml"
+    target/tools/nfpm package -f "$STAGE-arch.yaml" -p archlinux -t dist/
+fi
 
 # An AppImage is a small program followed by a disk image with the files.
 # AppImage tools find the program through PATH, so Exec has no folder.

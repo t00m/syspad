@@ -56,7 +56,7 @@ Download a file for your system from the [Releases](https://github.com/t00m/sysp
 | Windows | `syspad-windows-x86_64.exe`: copy it to any folder and run it |
 | Debian, Ubuntu, Raspberry Pi OS | `.deb` package: `sudo apt install ./syspad_*.deb` |
 | Fedora, RHEL, openSUSE | `.rpm` package: `sudo dnf install ./syspad-*.rpm` |
-| Arch Linux, Omarchy | [PKGBUILD](packaging/arch/PKGBUILD): download it to an empty folder and run `makepkg -si` there |
+| Arch Linux, Omarchy | `.pkg.tar.zst` package: `sudo pacman -U ./syspad-*.pkg.tar.zst`. Or build it with the [PKGBUILD](packaging/arch/PKGBUILD) |
 | Any Linux distro | `.AppImage`: `chmod +x` it and run it |
 | Portable Linux | `syspad-linux-*`: `chmod +x` it and run it from any folder |
 

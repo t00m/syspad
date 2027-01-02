@@ -106,6 +106,7 @@ jobs:
           - { arch: x86_64, file: "*.deb", image: "ubuntu:24.04" }
           - { arch: x86_64, file: "*.rpm", image: "fedora:latest" }
           - { arch: x86_64, file: "*.rpm", image: "opensuse/tumbleweed" }
+          - { arch: x86_64, file: "*.pkg.tar.zst", image: "archlinux:latest" }
           - { arch: x86_64, file: "*.AppImage", image: "ubuntu:22.04" }
           - { arch: aarch64, file: "*.deb", image: "debian:11" }
           - { arch: aarch64, file: "*.deb", image: "debian:12" }
