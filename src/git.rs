@@ -486,14 +486,15 @@ impl Git {
     }
 }
 
-/// Lines syspad needs in `.gitignore`: per-machine settings and layout, deleted notes and the metadata dictionary stay home,
+/// Lines syspad needs in `.gitignore`: per-machine settings and layout, deleted notes, the metadata dictionary and what AI may read stay home,
 /// then temporary files of office programs, systems, editors and syspad's own save (`\#` keeps `#` from starting a comment).
 pub const IGNORE: &[&str] = &[
     ".syspad.conf", crate::layout::FILE_NAME, ".trash/", crate::dictionary::FILE_NAME,
+    crate::access::FILE_NAME, crate::access::LOG_NAME,
     "~$*", "~*.tmp", ".~lock.*#", "Thumbs.db", "desktop.ini", ".DS_Store", "*~", ".*.swp", ".*.swo", ".*.kate-swp", "\\#*#", ".#*", ".directory", ".Trash-*", ".nfs*", ".fuse_hidden*", ".*.tmp",
 ];
 /// The temporary file lines of `IGNORE`: a tracked file that matches one is untracked.
-pub const TEMP: &[&str] = IGNORE.split_at(4).1;
+pub const TEMP: &[&str] = IGNORE.split_at(6).1;
 /// Lines syspad needs in `.gitattributes`: bookmarks of two machines merge, notes keep LF.
 pub const ATTRIBUTES: &[&str] = &[".bookmarks merge=union", "*.md text eol=lf"];
 
@@ -1266,7 +1267,7 @@ pub(crate) mod tests {
             want.push_str(line);
             want.push('\n');
         }
-        assert!(want.starts_with("*.bak\n.syspad.conf\n.syspad.layout\n.trash/\n.syspad-metadata.json\n"), "{want}");
+        assert!(want.starts_with("*.bak\n.syspad.conf\n.syspad.layout\n.trash/\n.syspad-metadata.json\n.syspad.access\n.syspad-agents.log\n"), "{want}");
         for line in ["~$*", "~*.tmp", ".~lock.*#", "Thumbs.db", "desktop.ini", ".DS_Store", "*~", ".*.swp", ".*.swo", ".*.kate-swp", "\\#*#", ".#*", ".directory", ".Trash-*", ".nfs*", ".fuse_hidden*", ".*.tmp"] {
             assert!(IGNORE.contains(&line), "{line}");
         }

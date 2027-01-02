@@ -1,3 +1,8 @@
+pub mod access;
+pub mod care;
+pub mod mcp;
+pub mod guide;
+pub mod similar;
 pub mod naming;
 pub mod store;
 pub mod query;

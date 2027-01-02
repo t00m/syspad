@@ -73,15 +73,21 @@ struct Entry {
     stamp: Stamp,
     /// The note's metadata: each property and its values.
     props: Vec<(String, Vec<String>)>,
+    /// Its words, read the first time notes are compared.
+    words: std::cell::OnceCell<crate::similar::Words>,
 }
 
 impl Entry {
+    fn words(&self) -> &crate::similar::Words {
+        self.words.get_or_init(|| crate::similar::Words::new(&self.text, &self.props))
+    }
+
     fn new(meta: NoteMeta, text: String, stamp: Stamp) -> Self {
         let name = meta.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         // Whitespace is collapsed so phrases match across line breaks and double spaces.
         let folded = collapse(&fold(&format!("{} {} {}", meta.project, name, text)));
         let props = crate::metadata::properties(&text);
-        Self { meta, text, folded, stamp, props }
+        Self { meta, text, folded, stamp, props, words: Default::default() }
     }
 }
 
@@ -146,6 +152,31 @@ impl SearchIndex {
             .collect();
         found.sort_by_key(|m| std::cmp::Reverse(m.timestamp));
         found
+    }
+
+    /// The text of the note with this file name.
+    pub fn note(&self, name: &str) -> Option<(&NoteMeta, &str)> {
+        self.entries.iter().find(|e| e.meta.path.file_name().is_some_and(|n| n == name)).map(|e| (&e.meta, e.text.as_str()))
+    }
+
+    /// The notes most like this text, best first, without the note `own`. With a kind, only notes of that `WorkType`.
+    pub fn similar(&self, text: &str, own: Option<&str>, kind: Option<&str>, max: usize) -> Vec<(&NoteMeta, crate::similar::Like)> {
+        let of_kind = |e: &&Entry| {
+            kind.is_none_or(|kind| e.props.iter().any(|(k, vs)| k == "WorkType" && vs.iter().any(|v| v.trim().eq_ignore_ascii_case(kind))))
+        };
+        let other = |e: &&Entry| own.is_none_or(|own| e.meta.path.file_name().is_none_or(|n| n != own));
+        let entries: Vec<&Entry> = self.entries.iter().filter(other).filter(of_kind).collect();
+        let words: Vec<_> = entries.iter().map(|e| e.words()).collect();
+        let props = crate::metadata::properties(text);
+        crate::similar::like(text, &props, &words, max).into_iter().map(|l| (&entries[l.at].meta, l)).collect()
+    }
+
+    /// Old drafts, records open for long and near copies.
+    pub fn care(&self, now: chrono::NaiveDateTime) -> crate::care::Care {
+        let words: Vec<_> = self.entries.iter().map(Entry::words).collect();
+        let pairs = crate::similar::copies(&words).into_iter();
+        let copies = pairs.map(|(a, b)| (self.entries[a].meta.clone(), self.entries[b].meta.clone())).collect();
+        crate::care::Care::of(self.entries.iter().map(|e| (&e.meta, crate::tasks::Facts::of(&e.props))), copies, now)
     }
 
     /// Open records and unticked task boxes of all notes.
