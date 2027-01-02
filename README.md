@@ -6,7 +6,7 @@ Syspad is a Markdown editor built for system administrators. Write changes, proc
 
 It's one portable program for Linux and Windows.
 
-![A procedure in the preview, with the Notes tree on the left and the outline on the right](docs/screenshots/note-preview.png)
+![A change in the preview with its status and progress, the notes by day on the left and the outline on the right](docs/screenshots/note-preview.png)
 
 ## Features
 
@@ -37,9 +37,13 @@ The full guide is built into the program: press F1, or read [docs/help.md](docs/
 
 ## Screenshots
 
-| Notes tree, filtered by Product RHEL | Tasks view |
+| Notes by day | Tasks view |
 |---|---|
-| ![Notes tree by year, month and day, with a metadata filter](docs/screenshots/notes-tree.png) | ![Tasks view with a due change, open records and open boxes](docs/screenshots/tasks-view.png) |
+| ![Notes list by day, with the kind, the status and the due date of each record](docs/screenshots/notes-list.png) | ![Tasks view with due records, open records and open boxes](docs/screenshots/tasks-view.png) |
+
+Ctrl+E lists the open notes, the last used first:
+
+![List of open notes under the button at the right end of the tabs](docs/screenshots/open-notes.png)
 
 The metadata editor suggests values and checks the KB4IT rules:
 
