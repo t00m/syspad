@@ -515,7 +515,7 @@ syspad has a light and a dark theme, both with high-contrast text: near black on
 syspad [--notes DIR]                                       open the window
 syspad [--notes DIR] [-p PROJECT] [--redact] [-t TITLE] -  save standard input as a note
 syspad [--notes DIR] [-p PROJECT] [--redact] FILE...       copy files into new notes
-syspad [--notes DIR] [-p PROJECT] [--redact] --run CMD     run a command and save its output
+syspad [--notes DIR] [-p PROJECT] [--redact] [-t TITLE] --run CMD  run a command and save its output
 syspad [--notes DIR] [-p PROJECT] --import                 open the window and pick files
 syspad [--notes DIR] [-p PROJECT] [--template NAME] --new  open the window with a new note
 syspad [--notes DIR] --open NOTE                           open the window on a note, by file name

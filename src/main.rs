@@ -70,14 +70,19 @@ fn main() -> ExitCode {
                 Err(e) => say(&format!("syspad: can't save to {}: {e}\n", store.dir().display()), 1),
             }
         }
-        Ok(Command::Run { notes, project, command, redact }) => {
+        Ok(Command::Run { notes, project, command, redact, title, template }) => {
             let store = NoteStore::new(notes_dir(notes, &FolderConfig::of_program()));
+            // Before the command runs, so a wrong name loses no output.
+            let template = match template.map(|name| syspad::templates::read(store.dir(), &name)).transpose() {
+                Ok(template) => template,
+                Err(e) => return say(&format!("syspad: {e}\n"), 1),
+            };
             let ran = match syspad::run::execute(&command) {
                 Ok(ran) => ran,
                 Err(e) => return say(&format!("syspad: can't run the command: {e}\n"), 1),
             };
             let now = now();
-            let text = syspad::run::note_text(&command, &syspad::templates::Vars::here(now).host, now, &ran);
+            let text = syspad::run::note_from(&command, &syspad::templates::Vars::here(now), now, &ran, title.as_deref(), template.as_deref());
             let (text, hidden) = if redact { syspad::redact::redact(&text) } else { (text, 0) };
             let project = syspad::naming::sanitize_project(&project);
             match store.save_new(now, &project, &text) {

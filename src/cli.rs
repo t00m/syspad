@@ -30,8 +30,8 @@ Options:
   --notes DIR            use this notes folder, for this run only
   -p, --project PROJECT  project of the new notes (default: unknown)
   --redact               hide passwords, tokens and private keys in the new notes
-  -t, --title TITLE      with -: the note gets this heading and keeps the input in a code block
-  --template NAME        with --new or -: start the note from this template
+  -t, --title TITLE      with - or --run: the note gets this heading
+  --template NAME        with --new, --run or -: start the note from this template
   --json                 with --list or --tasks: print JSON
   --run CMD              run CMD in the shell; the note holds the command, host, exit code and output
   -h, --help             show this help
@@ -55,7 +55,7 @@ pub enum Command {
     Capture { notes: Option<PathBuf>, project: String, redact: bool, title: Option<String>, template: Option<String> },
     Import { notes: Option<PathBuf>, project: String, files: Vec<PathBuf>, redact: bool },
     Pick { notes: Option<PathBuf>, project: String },
-    Run { notes: Option<PathBuf>, project: String, command: String, redact: bool },
+    Run { notes: Option<PathBuf>, project: String, command: String, redact: bool, title: Option<String>, template: Option<String> },
     New { notes: Option<PathBuf>, project: String, template: Option<String> },
     Open { notes: Option<PathBuf>, note: String },
     Edit { notes: Option<PathBuf>, files: Vec<PathBuf> },
@@ -143,7 +143,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
             return Err(format!("{mode} takes no project"));
         }
         if template.is_some() && mode != "--new" {
-            return Err("--template only works with --new or -".into());
+            return Err("--template only works with --new, --run or -".into());
         }
         if json && mode != "--list" && mode != "--tasks" {
             return Err("--json only works with --list or --tasks".into());
@@ -160,17 +160,17 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
     if json {
         return Err("--json only works with --list or --tasks".into());
     }
-    if template.is_some() && !capture {
-        return Err("--template only works with --new or -".into());
+    if template.is_some() && !capture && command.is_none() {
+        return Err("--template only works with --new, --run or -".into());
     }
-    if title.is_some() && !capture {
-        return Err("-t only works with -".into());
+    if title.is_some() && !capture && command.is_none() {
+        return Err("-t only works with - or --run".into());
     }
     if let Some(command) = command {
         if capture || pick || !files.is_empty() {
             return Err("--run can't be used with -, files or --import".into());
         }
-        return Ok(Command::Run { notes, project: project.unwrap_or_default(), command, redact });
+        return Ok(Command::Run { notes, project: project.unwrap_or_default(), command, redact, title, template });
     }
     if redact && !capture && files.is_empty() {
         return Err("--redact only works with -, files or --run".into());
@@ -374,11 +374,22 @@ mod tests {
     fn run_takes_a_command() {
         assert_eq!(
             run(&["-p", "web01", "--run", "df -h; free -m", "--redact"]),
-            Ok(Command::Run { notes: None, project: "web01".into(), command: "df -h; free -m".into(), redact: true })
+            Ok(Command::Run { notes: None, project: "web01".into(), command: "df -h; free -m".into(), redact: true, title: None, template: None })
         );
         assert_eq!(
             run(&["--run=uptime"]),
-            Ok(Command::Run { notes: None, project: String::new(), command: "uptime".into(), redact: false })
+            Ok(Command::Run { notes: None, project: String::new(), command: "uptime".into(), redact: false, title: None, template: None })
+        );
+        assert_eq!(
+            run(&["--template", "Incident", "-t", "nginx is down", "--run", "uptime"]),
+            Ok(Command::Run {
+                notes: None,
+                project: String::new(),
+                command: "uptime".into(),
+                redact: false,
+                title: Some("nginx is down".into()),
+                template: Some("Incident".into()),
+            })
         );
         assert!(run(&["--run"]).unwrap_err().contains("needs a value"));
         for args in [&["--run", "x", "-"][..], &["--run", "x", "a.txt"], &["--import", "--run", "x"]] {
@@ -387,13 +398,12 @@ mod tests {
     }
 
     #[test]
-    fn title_needs_stdin() {
+    fn title_needs_stdin_or_a_command() {
         assert_eq!(
             run(&["-t", "nginx errors", "-"]),
             Ok(Command::Capture { notes: None, project: String::new(), redact: false, title: Some("nginx errors".into()), template: None })
         );
-        assert_eq!(run(&["--title=x", "a.txt"]).unwrap_err(), "-t only works with -");
-        assert_eq!(run(&["-t", "x", "--run", "uptime"]).unwrap_err(), "-t only works with -");
+        assert_eq!(run(&["--title=x", "a.txt"]).unwrap_err(), "-t only works with - or --run");
     }
 
     #[test]

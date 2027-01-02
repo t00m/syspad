@@ -239,6 +239,16 @@ pub fn note_text(command: &str, host: &str, now: NaiveDateTime, ran: &Ran) -> St
     format!("# {}\n{}", escape_heading(title), output_text(command, host, now, ran))
 }
 
+/// Like `note_text`, with a title of its own and from a template, if they are given.
+pub fn note_from(command: &str, vars: &crate::templates::Vars, now: NaiveDateTime, ran: &Ran, title: Option<&str>, template: Option<&str>) -> String {
+    let output = output_text(command, &vars.host, now, ran);
+    match (title, template) {
+        (_, Some(template)) => crate::templates::with_input(template, vars, title, &output),
+        (Some(title), None) => format!("{}\n{output}", heading(title)),
+        (None, None) => note_text(command, &vars.host, now, ran),
+    }
+}
+
 /// Where and when the command ran and how it ended, then its output: what the editor inserts.
 pub fn output_text(command: &str, host: &str, now: NaiveDateTime, ran: &Ran) -> String {
     let place = if host.is_empty() { String::new() } else { format!(" on {}", code_span(host)) };
