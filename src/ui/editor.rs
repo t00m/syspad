@@ -187,9 +187,11 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 app.settings.outline = !app.settings.outline;
                 app.save_settings();
             }
-            let metadata = bar_button(ui, ph::TAG, &crate::tr!("editor-metadata"), Some(app.settings.metadata), compact);
-            if metadata.on_hover_text(crate::tr!("editor-metadata-hover")).clicked() {
-                super::metadata::toggle(app);
+            if super::metadata::applies(app) {
+                let metadata = bar_button(ui, ph::TAG, &crate::tr!("editor-metadata"), Some(app.settings.metadata), compact);
+                if metadata.on_hover_text(crate::tr!("editor-metadata-hover")).clicked() {
+                    super::metadata::toggle(app);
+                }
             }
             let used = start - ui.cursor().right();
             ui.data_mut(|d| d.insert_temp(right_id, used));

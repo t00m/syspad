@@ -59,9 +59,14 @@ fn has_metadata(text: &str) -> bool {
     meta::find(text).is_some_and(|m| !m.fields.is_empty())
 }
 
+/// Whether the open text can have metadata: any note, and a Markdown file elsewhere.
+pub(super) fn applies(app: &SyspadApp) -> bool {
+    app.session.outside().is_none_or(super::outside::is_markdown)
+}
+
 /// Whether the pane shows: the setting is on, and the note has metadata or the pane was asked for on this note.
 fn visible(app: &SyspadApp) -> bool {
-    app.settings.metadata && (has_metadata(&app.session.text) || app.meta_panel.forced.as_ref() == Some(&note_key(app)))
+    app.settings.metadata && applies(app) && (has_metadata(&app.session.text) || app.meta_panel.forced.as_ref() == Some(&note_key(app)))
 }
 
 /// The key that stands for the Add property box in `Panel::focus` and the Tab order.
@@ -122,6 +127,9 @@ fn arrow_keys(app: &mut SyspadApp, ui: &egui::Ui, key: &str, len: usize, start: 
 /// The Metadata button and Ctrl+M. A shown pane closes, which turns the setting off. A hidden one shows for this note,
 /// with Add metadata when the note has none, and the setting goes on.
 pub(super) fn toggle(app: &mut SyspadApp) {
+    if !applies(app) {
+        return;
+    }
     if visible(app) {
         app.settings.metadata = false;
         app.meta_panel.forced = None;

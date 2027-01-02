@@ -10341,6 +10341,11 @@ fn a_file_outside_is_edited_in_place() {
     assert_eq!(h.state().tab_titles(), ["nginx.conf"]);
     assert!(!h.state().preview);
     h.get_by_label("Outside file");
+    // A configuration file has no note's metadata.
+    assert!(h.query_by_label("Note not classified yet").is_none());
+    let shown = h.state().settings.metadata;
+    press(&mut h, Modifiers::COMMAND, Key::M);
+    assert_eq!(h.state().settings.metadata, shown);
     type_text(&mut h, "x");
     press(&mut h, Modifiers::COMMAND, Key::S);
     let text = h.state().session.text.clone();

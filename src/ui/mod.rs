@@ -1138,7 +1138,9 @@ impl eframe::App for SyspadApp {
                     ui.separator();
                 }
                 let parts = summary(&self.session.text);
-                for (i, part) in parts.iter().enumerate() {
+                // The kind comes first. A file that is no note has none.
+                let skip = usize::from(!metadata::applies(self));
+                for (i, part) in parts.iter().skip(skip).enumerate() {
                     if i > 0 {
                         ui.separator();
                     }
