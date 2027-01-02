@@ -278,6 +278,8 @@ pub(super) struct OpenNotes {
     pub active: Option<PathBuf>,
     /// Repositories a note can move to, as index and name.
     pub targets: Vec<(usize, String)>,
+    /// The desktop has a coding agent to send notes to.
+    pub agent: bool,
 }
 
 /// What the user did on a row of the note list.
@@ -293,6 +295,7 @@ pub(super) enum RowAction {
     ExportMdzip(NoteMeta),
     ExportHtml(NoteMeta),
     ShowInNotes(NoteMeta),
+    Agent(NoteMeta),
 }
 
 const TIME_FORMAT: &str = "%Y-%m-%d %H:%M";
@@ -377,6 +380,7 @@ pub(super) fn run_row_action(app: &mut SyspadApp, action: RowAction, ctx: &egui:
         RowAction::Export(meta) => app.open_export(vec![meta.path]),
         RowAction::ExportMdzip(meta) => app.open_export_mdzip(vec![meta.path]),
         RowAction::ExportHtml(meta) => app.open_export_html(meta.path),
+        RowAction::Agent(meta) => app.open_agent(&meta),
         RowAction::ShowInNotes(meta) => show_in_notes(app, meta, ctx),
     }
 }
@@ -1051,6 +1055,7 @@ pub(super) fn note_menu(
     marked: bool,
     targets: &[(usize, String)],
     in_notes: bool,
+    agent: bool,
     clicked: &mut Option<RowAction>,
 ) {
     let mut item = |label: String, action: fn(NoteMeta) -> RowAction| {
@@ -1070,6 +1075,9 @@ pub(super) fn note_menu(
     item(crate::tr!("note-export"), RowAction::Export);
     item(crate::tr!("note-export-mdzip"), RowAction::ExportMdzip);
     item(crate::tr!("note-export-html"), RowAction::ExportHtml);
+    if agent {
+        item(crate::tr!("note-agent"), RowAction::Agent);
+    }
     item(crate::tr!("note-trash"), RowAction::Delete);
     if let Some(target) = move_menu(ui, targets) {
         *clicked = Some(RowAction::MoveTo(note.clone(), target));
@@ -1174,7 +1182,7 @@ fn note_list(
                     ui.add_space(3.0 * DAY_INDENT);
                 }
                 let dots = egui::Button::new("•••").small().frame(false);
-                egui::containers::menu::MenuButton::from_button(dots).ui(ui, |ui| note_menu(ui, n, marked, &open.targets, in_notes, &mut clicked));
+                egui::containers::menu::MenuButton::from_button(dots).ui(ui, |ui| note_menu(ui, n, marked, &open.targets, in_notes, open.agent, &mut clicked));
                 let selected = selection.paths.contains(&n.path);
                 let label = row_text(ui, n, text, marked, selected, time_format);
                 // Painted behind the row afterwards, so the hover effect still shows on top.
@@ -1192,7 +1200,7 @@ fn note_list(
                     let shape = egui::epaint::RectShape::new(resp.rect, radius, fill, stroke, egui::StrokeKind::Inside);
                     ui.painter().set(behind, shape);
                 }
-                resp.context_menu(|ui| note_menu(ui, n, marked, &open.targets, in_notes, &mut clicked));
+                resp.context_menu(|ui| note_menu(ui, n, marked, &open.targets, in_notes, open.agent, &mut clicked));
                 if resp.clicked() {
                     let modifiers = ui.input(|i| i.modifiers);
                     if modifiers.command || modifiers.shift {

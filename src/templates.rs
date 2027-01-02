@@ -21,6 +21,16 @@ pub fn path(notes_dir: &Path, name: &str) -> PathBuf {
     folder(notes_dir).join(format!("{name}.md"))
 }
 
+/// Text of the template with this name, whatever its case. A new notes folder has the default ones.
+pub fn read(notes_dir: &Path, name: &str) -> io::Result<String> {
+    let same = |n: &str| n.to_lowercase() == name.to_lowercase();
+    if let Some(found) = list(notes_dir)?.into_iter().find(|n| same(n)) {
+        return fs::read_to_string(path(notes_dir, &found));
+    }
+    let default = DEFAULTS.iter().find(|(n, _)| same(n) && !folder(notes_dir).exists());
+    default.map(|(_, text)| text.to_string()).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no template named {name}")))
+}
+
 /// Template names, sorted without looking at case. A missing folder means none.
 pub fn list(notes_dir: &Path) -> io::Result<Vec<String>> {
     let entries = match fs::read_dir(folder(notes_dir)) {
@@ -131,6 +141,9 @@ impl Vars {
     }
 }
 
+/// Where captured text goes in a template.
+const INPUT: &str = "{{input}}";
+
 /// Placeholders a template can hold, with what they become.
 pub const PLACEHOLDERS: &[(&str, &str)] = &[
     ("{{date}}", "date, such as 2026-12-08"),
@@ -139,6 +152,7 @@ pub const PLACEHOLDERS: &[(&str, &str)] = &[
     ("{{hostname}}", "name of this computer"),
     ("{{user}}", "your user name"),
     ("{{os}}", "linux or windows"),
+    (INPUT, "text captured with --template, or nothing"),
 ];
 
 /// The template text with each known placeholder replaced. Others, such as Jinja `{{ var }}`, stay.
@@ -153,12 +167,49 @@ pub fn fill(text: &str, vars: &Vars) -> String {
         vars.host.clone(),
         vars.user.clone(),
         std::env::consts::OS.to_string(),
+        String::new(),
     ];
     let mut out = text.to_string();
     for ((name, _), value) in PLACEHOLDERS.iter().zip(values) {
         out = out.replace(name, &value);
     }
     out
+}
+
+/// The filled template with captured text in it: at `{{input}}`, or in a section of its own before the references.
+/// A title replaces the first level-1 heading.
+pub fn with_input(template: &str, vars: &Vars, title: Option<&str>, input: &str) -> String {
+    let (before, after) = match template.split_once(INPUT) {
+        Some((before, after)) => (fill(before, vars), fill(after, vars)),
+        None => {
+            let text = fill(template, vars);
+            let at = outside_code(&text).find(|(_, l)| l.trim_end() == "## References").map_or(text.len(), |(at, _)| at);
+            let gap = if at == 0 || text[..at].ends_with("\n\n") { "" } else if text[..at].ends_with('\n') { "\n" } else { "\n\n" };
+            (format!("{}{gap}## Captured text\n\n", &text[..at]), format!("\n{}", &text[at..]))
+        }
+    };
+    let Some(title) = title else { return format!("{before}{input}{after}").trim_end().to_string() + "\n" };
+    let heading = crate::run::heading(title);
+    let start = crate::metadata::find(&before).map_or(0, |m| m.range.end);
+    let line = outside_code(&before).find(|(at, l)| *at >= start && l.starts_with("# "));
+    let before = match line {
+        Some((at, l)) => format!("{}{heading}\n{}", &before[..at], &before[at + l.len()..]),
+        None => format!("{}\n{heading}\n\n{}", &before[..start], before[start..].trim_start_matches('\n')).trim_start_matches('\n').to_string(),
+    };
+    format!("{before}{input}{after}").trim_end().to_string() + "\n"
+}
+
+/// The lines outside fenced code blocks, each with the byte it starts at.
+fn outside_code(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let (mut at, mut code) = (0, false);
+    text.split_inclusive('\n').filter_map(move |line| {
+        let start = at;
+        at += line.len();
+        let fence = line.trim_start().starts_with("```");
+        let shown = !code && !fence;
+        code ^= fence;
+        shown.then_some((start, line))
+    })
 }
 
 /// Name of this computer, or an empty string.
@@ -187,6 +238,26 @@ mod tests {
         let text = "# {{hostname}} {{date}}\n{{user}}@{{hostname}} at {{time}}, {{datetime}} on {{os}}\n";
         let want = format!("# web01 2026-12-08\nroot@web01 at 09:05, 2026-12-08 09:05 on {}\n", std::env::consts::OS);
         assert_eq!(fill(text, &vars()), want);
+    }
+
+    #[test]
+    fn input_goes_to_its_place() {
+        let text = with_input("# T\n\n## Log\n\n{{input}}\n## End {{date}}\n", &vars(), None, "{{date}}\n");
+        assert_eq!(text, "# T\n\n## Log\n\n{{date}}\n\n## End 2026-12-08\n");
+        // A new note from the same template has nothing there.
+        assert_eq!(fill("a{{input}}b", &vars()), "ab");
+    }
+
+    #[test]
+    fn input_without_a_place_goes_before_the_references() {
+        let text = with_input("# T\n\n```\n## References\n```\n\n## References\n\n- x\n", &vars(), Some("New"), "IN\n");
+        assert_eq!(text, "# New\n\n```\n## References\n```\n\n## Captured text\n\nIN\n\n## References\n\n- x\n");
+        assert_eq!(with_input("", &vars(), Some("New"), "IN\n"), "# New\n\n## Captured text\n\nIN\n");
+        for (name, template) in DEFAULTS {
+            let text = with_input(template, &vars(), Some("Crash of foot"), "IN\n");
+            assert!(text.contains("\n# Crash of foot\n") && text.contains("\nIN\n"), "{name}: {text}");
+            assert_eq!(text.lines().filter(|l| l.starts_with("# ")).count(), 1, "{name}");
+        }
     }
 
     #[test]

@@ -73,7 +73,7 @@ impl SyspadApp {
     pub(super) fn open_notes(&self) -> super::sidebar::OpenNotes {
         let path = |i: usize| self.tab_session(i).meta.as_ref().map(|m| m.path.clone());
         let targets = super::transfer::targets(self);
-        super::sidebar::OpenNotes { paths: (0..self.tabs.len()).filter_map(path).collect(), active: path(self.active), targets }
+        super::sidebar::OpenNotes { paths: (0..self.tabs.len()).filter_map(path).collect(), active: path(self.active), targets, agent: self.desktop.agent.is_some() }
     }
 
     /// Tab that shows the note at this path.
@@ -90,7 +90,7 @@ impl SyspadApp {
     }
 
     /// Drops what belongs to the text that was on screen.
-    fn entered(&mut self) {
+    pub(super) fn entered(&mut self) {
         self.save_failed = false;
         self.preview_menu = None;
         self.kept_cursor = None;
@@ -104,7 +104,7 @@ impl SyspadApp {
     }
 
     /// Gives the active tab a new text box, so nothing of its old text can come back.
-    fn renew_editor(&mut self) {
+    pub(super) fn renew_editor(&mut self) {
         let id = self.next_id();
         let old = std::mem::replace(&mut self.tabs[self.active].editor, id);
         self.dead_editors.push(old);
@@ -122,6 +122,9 @@ impl SyspadApp {
 
     /// Loads the note again if another program changed it while it had no unsaved text.
     pub(super) fn reload_active(&mut self) {
+        if let Some(path) = self.session.outside().map(Path::to_path_buf) {
+            return self.reload_outside(path);
+        }
         let Some(meta) = self.session.meta.clone().filter(|_| !self.session.is_dirty()) else { return };
         match self.store.load(&meta.path) {
             Ok(text) if text != self.session.text => self.show_note(meta, text),
@@ -316,6 +319,9 @@ fn close_menu(ui: &mut egui::Ui, ids: &[u64], i: usize) -> Option<Vec<u64>> {
 }
 
 fn title(s: &Session) -> String {
+    if let Some(name) = s.outside().and_then(Path::file_name) {
+        return name.to_string_lossy().into_owned();
+    }
     let line = crate::store::title_in(&s.text);
     let line = line.trim_start_matches('#').trim();
     if line.is_empty() { crate::tr!("tabs-new-note") } else { line.into() }
@@ -358,7 +364,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
             ui.horizontal(|ui| {
                 for (i, tab) in app.tabs.iter().enumerate() {
                     let session = app.tab_session(i);
-                    let name = session.meta.as_ref().and_then(|m| m.path.file_name());
+                    let name = session.meta.as_ref().and_then(|m| m.path.file_name()).or(session.outside().map(Path::as_os_str));
                     let dirty = session.is_dirty();
                     let hint = match name {
                         None => crate::tr!("tabs-not-saved-yet"),
@@ -401,7 +407,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                             if let Some(meta) = &session.meta {
                                 ui.separator();
                                 let marked = app.bookmarks.contains(&meta.path);
-                                super::sidebar::note_menu(ui, meta, marked, &targets, false, &mut menu_action);
+                                super::sidebar::note_menu(ui, meta, marked, &targets, false, app.desktop.agent.is_some(), &mut menu_action);
                             }
                         });
                         if resp.clicked() {

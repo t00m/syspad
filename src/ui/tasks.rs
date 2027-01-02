@@ -46,13 +46,14 @@ fn node(
 struct Menus<'a> {
     bookmarks: &'a crate::bookmarks::Bookmarks,
     targets: Vec<(usize, String)>,
+    agent: bool,
 }
 
 impl Menus<'_> {
     /// The note menu on a right click, as in the Notes view, with Show in Notes.
     fn attach(&self, resp: &egui::Response, meta: &NoteMeta, clicked: &mut Option<RowAction>) {
         let marked = self.bookmarks.contains(&meta.path);
-        resp.context_menu(|ui| super::sidebar::note_menu(ui, meta, marked, &self.targets, false, clicked));
+        resp.context_menu(|ui| super::sidebar::note_menu(ui, meta, marked, &self.targets, false, self.agent, clicked));
     }
 }
 
@@ -117,7 +118,7 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
         resp.request_focus();
     }
     let query = app.tasks.query.clone();
-    let menus = Menus { bookmarks: &app.bookmarks, targets: super::transfer::targets(app) };
+    let menus = Menus { bookmarks: &app.bookmarks, targets: super::transfer::targets(app), agent: app.desktop.agent.is_some() };
     let Some((_, work)) = &app.tasks.work else { return };
     let mut open: Option<(NoteMeta, Option<usize>)> = None;
     let mut action: Option<RowAction> = None;

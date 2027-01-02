@@ -36,6 +36,8 @@ pub(super) struct Look {
     pub(super) link: egui::Color32,
     pub(super) weak: egui::Color32,
     pub(super) code_bg: egui::Color32,
+    /// The text is not Markdown, so nothing in it is styled.
+    pub(super) plain: bool,
 }
 
 impl Look {
@@ -56,6 +58,7 @@ impl Look {
             link: v.hyperlink_color,
             weak: v.weak_text_color(),
             code_bg: v.faint_bg_color,
+            plain: false,
         }
     }
 }
@@ -64,6 +67,10 @@ impl Look {
 pub(super) fn highlight_job(text: &str, look: &Look) -> egui::text::LayoutJob {
     use crate::highlight::Style;
     let mut job = egui::text::LayoutJob::default();
+    if look.plain {
+        job.append(text, 0.0, egui::TextFormat::simple(look.font.clone(), look.text));
+        return job;
+    }
     for (range, style) in crate::highlight::spans(text) {
         let mut format = egui::TextFormat::simple(look.font.clone(), look.text);
         match style {
@@ -140,7 +147,14 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 need += r.rect.width() + gap;
                 r
             };
-            picker(app, ui);
+            match app.session.outside().map(|p| p.display().to_string()) {
+                // A file outside the notes folder has no project: its place shows instead.
+                Some(path) => {
+                    let size = egui::vec2(PICKER_WIDTH, ui.spacing().interact_size.y);
+                    ui.add_sized(size, egui::Label::new(egui::RichText::new(crate::tr!("outside-file")).weak()).truncate()).on_hover_text(path);
+                }
+                None => picker(app, ui),
+            }
             let save = count(bar_button(ui, ph::FLOPPY_DISK, &crate::tr!("editor-save"), None, compact));
             if save.on_hover_text(crate::tr!("editor-save-hover")).clicked() {
                 app.save();
@@ -201,7 +215,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         let scroll = std::mem::take(&mut app.find.scroll);
         let mark = app.find.current.as_ref().map(|c| (byte_at(&app.session.text, c.start), scroll));
         let goto = app.goto.take();
-        let base = app.store.dir().to_path_buf();
+        let base = app.session.outside().and_then(std::path::Path::parent).unwrap_or(app.store.dir()).to_path_buf();
         let backlinks = app.backlinks().to_vec();
         let tab = app.tabs[app.active].editor;
         // The preview is a page of its own colour, with code on a tint that reads on it.
@@ -254,7 +268,8 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         line_keys(app, ui.ctx());
         super::format::format_keys(app, ui.ctx());
     }
-    let look = Look::of(ui.style());
+    let mut look = Look::of(ui.style());
+    look.plain = app.session.outside().is_some_and(|p| !super::outside::is_markdown(p));
     let gutter = gutter_width(app, ui);
     let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
         let mut job = ui.ctx().memory_mut(|m| m.caches.cache::<HighlightCache>().get((buf.as_str(), &look)).clone());

@@ -253,9 +253,18 @@ pub fn output_text(command: &str, host: &str, now: NaiveDateTime, ran: &Ran) -> 
 
 /// A note of text read from standard input: the title as heading, where and when, then the text.
 pub fn captured_text(title: &str, host: &str, now: NaiveDateTime, text: &str) -> String {
+    format!("{}\n{}", heading(title), captured_block(host, now, text))
+}
+
+/// A title as a level-1 heading.
+pub fn heading(title: &str) -> String {
+    format!("# {}", escape_heading(title.lines().next().unwrap_or_default().trim()))
+}
+
+/// Text from elsewhere in a code block, after a line that says where and when it came.
+pub fn captured_block(host: &str, now: NaiveDateTime, text: &str) -> String {
     let place = if host.is_empty() { String::new() } else { format!(" on {}", code_span(host)) };
-    let heading = escape_heading(title.lines().next().unwrap_or_default().trim());
-    format!("# {heading}\nCaptured{place} at {}.\n\n{}", now.format("%Y-%m-%d %H:%M:%S"), block("", text))
+    format!("Captured{place} at {}.\n\n{}", now.format("%Y-%m-%d %H:%M:%S"), block("", text))
 }
 
 /// A fenced code block that the text can't close.

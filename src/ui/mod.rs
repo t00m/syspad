@@ -14,6 +14,8 @@ mod metadata;
 mod palette;
 mod theme;
 mod look;
+mod outside;
+mod agent;
 mod preview;
 mod diagrams;
 mod repos;
@@ -181,6 +183,8 @@ pub struct SyspadApp {
     /// Open `Run a command` dialog, and the last command it ran.
     command: Option<command::CommandDialog>,
     last_command: String,
+    /// The open window that sends a note to the agent of the desktop.
+    agent_dialog: Option<agent::AgentDialog>,
     /// How git is started; tests isolate it from the user's git config.
     git_options: crate::git::Options,
     sync: sync::SyncState,
@@ -295,6 +299,7 @@ impl SyspadApp {
             messages: None,
             command: None,
             last_command: String::new(),
+            agent_dialog: None,
             git_options: crate::git::Options::default(),
             sync: sync::SyncState::default(),
             drafts_root: None,
@@ -629,7 +634,7 @@ impl SyspadApp {
                 self.conflict = true;
                 crate::tr!("save-changed")
             }
-            SaveError::Io(_) => crate::tr!("save-cant", path = self.store.dir().display().to_string(), error = e.to_string()),
+            SaveError::Io(_) => crate::tr!("save-cant", path = self.session.outside().unwrap_or(self.store.dir()).display().to_string(), error = e.to_string()),
         });
     }
 
@@ -655,6 +660,10 @@ impl SyspadApp {
     fn after_save(&mut self, old: Option<PathBuf>) {
         self.save_failed = false;
         self.picker = picker_for(&self.session.project);
+        if let Some(path) = self.session.outside() {
+            self.status = Some(crate::tr!("saved", name = path.display().to_string()));
+            return;
+        }
         let new = self.session.meta.as_ref().map(|m| m.path.clone());
         self.list_saved_note(old.as_ref());
         if let (Some(old), Some(new)) = (&old, &new) {
@@ -1112,6 +1121,7 @@ impl eframe::App for SyspadApp {
             || self.mdzip.is_some()
             || self.file_types_result.is_some()
             || self.command.is_some()
+            || self.agent_dialog.is_some()
             || self.sync.window.open
             || !self.sync.secrets.is_empty()
             || !self.found_drafts.is_empty()
@@ -1178,6 +1188,7 @@ impl eframe::App for SyspadApp {
         import::show(self, &ctx);
         import::show_file_types(self, &ctx);
         command::show(self, &ctx);
+        agent::show(self, &ctx);
         sync::show(self, &ctx);
         sync::show_secret(self, &ctx);
         drafts::show(self, &ctx);

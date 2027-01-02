@@ -70,6 +70,18 @@ impl SyspadApp {
             Start::Imported(outcome) => self.show_imported(outcome),
             Start::Pick(project) => self.pick_on_start = Some(project),
             Start::Plain => self.restore_tabs(),
+            Start::New { project, template } => {
+                self.restore_tabs();
+                self.start_note(project, template.as_deref());
+            }
+            Start::Note(name) => {
+                self.restore_tabs();
+                self.show_note_named(&name);
+            }
+            Start::Edit(files) => {
+                self.restore_tabs();
+                self.edit_files(&files);
+            }
         }
         self
     }
@@ -97,11 +109,47 @@ impl SyspadApp {
         for message in messages {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            // Wayland has no focus call for programs. A request for attention asks the desktop to show the window.
+            if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
+            }
             match message {
                 Message::Show => {}
                 Message::Pick(project) => self.pick_import(project, ctx),
                 Message::Open { notes, reports } => self.open_sent(&notes, reports),
+                Message::New { project, template } => self.start_note(project, template.as_deref()),
+                Message::Note(name) => self.show_note_named(&name),
+                Message::Edit(files) => self.edit_files(&files),
             }
+        }
+    }
+
+    /// Starts a note with this project, from a template if one is named. Unsaved text stays in its tab.
+    fn start_note(&mut self, project: String, template: Option<&str>) {
+        self.sync_project();
+        match template.map(|t| self.templates.iter().find(|n| n.to_lowercase() == t.to_lowercase()).cloned().ok_or(t)) {
+            None => self.new_note(),
+            Some(Ok(name)) => self.new_from_template(&name),
+            Some(Err(name)) => {
+                self.new_note();
+                self.status = Some(crate::tr!("templates-not-found", name = name.to_string()));
+            }
+        }
+        if !project.trim().is_empty() {
+            self.picker = super::picker_for(&crate::naming::sanitize_project(&project));
+            self.sync_project();
+        }
+        self.preview = false;
+    }
+
+    /// Opens the note with this file name.
+    fn show_note_named(&mut self, name: &str) {
+        self.sync_project();
+        // Another program may have written it a moment ago.
+        self.rescan();
+        match self.notes.iter().find(|m| super::note_name(&m.path) == name).cloned() {
+            Some(meta) => self.open_note(meta),
+            None => self.status = Some(crate::tr!("note-not-found", name = name.to_string())),
         }
     }
 

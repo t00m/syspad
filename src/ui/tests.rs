@@ -10285,3 +10285,205 @@ fn open_selected_reports_an_unreadable_note() {
     let status = h.state().status.clone().unwrap();
     assert!(status.contains(LOGS), "{status}");
 }
+
+/// A harness that takes messages, as from later starts.
+fn with_messages(dir: &Path) -> (Harness<'static, SyspadApp>, std::sync::mpsc::Sender<crate::instance::Message>) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let dir = dir.to_path_buf();
+    let mut h = Harness::builder()
+        .with_size(eframe::egui::vec2(1000.0, 700.0))
+        .with_max_steps(20)
+        .build_eframe(move |_| SyspadApp::new(dir).listen_to(rx));
+    h.run();
+    (h, tx)
+}
+
+#[test]
+fn another_start_makes_a_new_note() {
+    use crate::instance::Message;
+    let tmp = tempfile::tempdir().unwrap();
+    seed(tmp.path());
+    crate::templates::add_defaults(tmp.path()).unwrap();
+    let (mut h, tx) = with_messages(tmp.path());
+    type_text(&mut h, "unsaved");
+    tx.send(Message::New { project: "Web 01".into(), template: Some("incident".into()) }).unwrap();
+    h.run();
+    // The unsaved text stays in its own tab.
+    assert_eq!(h.state().tabs.len(), 2);
+    assert!(h.state().session.text.contains("# Title of the incident"));
+    assert_eq!(h.state().session.project, "web-01");
+    tx.send(Message::New { project: String::new(), template: Some("Nope".into()) }).unwrap();
+    h.run();
+    assert_eq!(h.state().status.as_deref(), Some("No template named Nope"));
+    // A note another program just wrote.
+    fs::write(tmp.path().join("20261205_080000-late.md"), "# Late note").unwrap();
+    tx.send(Message::Note("20261205_080000-late.md".into())).unwrap();
+    h.run();
+    assert_eq!(h.state().session.text, "# Late note");
+    tx.send(Message::Note("../secret.md".into())).unwrap();
+    h.run();
+    assert!(h.state().status.as_deref().unwrap().contains("../secret.md"));
+}
+
+#[test]
+fn a_file_outside_is_edited_in_place() {
+    use crate::instance::Message;
+    let tmp = tempfile::tempdir().unwrap();
+    let notes = tmp.path().join("notes");
+    fs::create_dir(&notes).unwrap();
+    seed(&notes);
+    let file = tmp.path().join("nginx.conf");
+    fs::write(&file, "# main\nuser www;\n").unwrap();
+    let (mut h, tx) = with_messages(&notes);
+    let edit = |f: &Path| Message::Edit(vec![f.to_string_lossy().into_owned()]);
+    tx.send(edit(&file)).unwrap();
+    h.run();
+    assert_eq!(h.state().tab_titles(), ["nginx.conf"]);
+    assert!(!h.state().preview);
+    h.get_by_label("Outside file");
+    type_text(&mut h, "x");
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    let text = h.state().session.text.clone();
+    assert_eq!(fs::read_to_string(&file).unwrap(), text);
+    assert!(text.contains('x') && !h.state().session.is_dirty());
+    // No note came from it.
+    assert_eq!(names(&notes).iter().filter(|n| n.ends_with(".md")).count(), 3);
+    // The same file goes back to its tab; a note opens as a note.
+    tx.send(edit(&file)).unwrap();
+    h.run();
+    assert_eq!(h.state().tabs.len(), 1);
+    tx.send(edit(&notes.join("20261201_100000-ops.md"))).unwrap();
+    h.run();
+    assert!(h.state().session.meta.is_some());
+    assert_eq!(h.state().tabs.len(), 2);
+    // Tabs of outside files are not remembered as notes.
+    h.state_mut().write_layout().unwrap();
+    assert_eq!(h.state().layout.tabs, ["20261201_100000-ops.md"]);
+}
+
+#[test]
+fn files_that_cannot_be_edited_are_named() {
+    use crate::instance::Message;
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, tx) = with_messages(tmp.path());
+    let bad = tmp.path().join("image.bin");
+    fs::write(&bad, [0xff, 0xfe, 0x00]).unwrap();
+    for (file, want) in [(bad.clone(), "not UTF-8"), (tmp.path().to_path_buf(), "not a regular file"), (tmp.path().join("no/such/file"), "no/such/file")] {
+        tx.send(Message::Edit(vec![file.to_string_lossy().into_owned()])).unwrap();
+        h.run();
+        let status = h.state().status.clone().unwrap();
+        assert!(status.contains(want), "{status}");
+        assert!(h.state().session.is_blank());
+    }
+    assert_eq!(fs::read(&bad).unwrap(), [0xff, 0xfe, 0x00]);
+}
+
+#[test]
+fn an_outside_file_changed_elsewhere_asks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("hosts");
+    fs::write(&file, "one\n").unwrap();
+    let mut h = harness(tmp.path());
+    h.state_mut().edit_files(&[file.to_string_lossy().into_owned()]);
+    h.run();
+    h.state_mut().session.text.push_str("mine\n");
+    fs::write(&file, "theirs\n").unwrap();
+    press(&mut h, Modifiers::COMMAND, Key::S);
+    assert!(h.state().conflict);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "theirs\n");
+    h.get_by_label("Load the file").click();
+    h.run();
+    assert_eq!(h.state().session.text, "theirs\n");
+    assert!(h.state().session.outside().is_some() && !h.state().session.is_dirty());
+}
+
+#[test]
+fn a_draft_of_an_outside_file_goes_back_to_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (notes, drafts) = (tmp.path().join("notes"), tmp.path().join("drafts"));
+    fs::create_dir(&notes).unwrap();
+    let file = tmp.path().join("hosts");
+    fs::write(&file, "one\n").unwrap();
+    let mut h = harness(&notes);
+    h.state_mut().use_drafts(drafts.clone());
+    h.state_mut().edit_files(&[file.to_string_lossy().into_owned()]);
+    h.state_mut().session.text.push_str("two\n");
+    h.state_mut().draft_tick(0.0);
+    h.state_mut().draft_tick(100.0);
+    let mut again = harness(&notes);
+    again.state_mut().use_drafts(drafts);
+    again.run();
+    again.get_by_label("Restore").click();
+    again.run();
+    assert_eq!(again.state().session.outside().map(|p| p.file_name().unwrap().to_owned()), Some("hosts".into()));
+    assert_eq!(again.state().session.text, "one\ntwo\n");
+    assert!(again.state().session.is_dirty());
+}
+
+/// A program that writes its arguments, one per line, to a file.
+#[cfg(unix)]
+fn recorder(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let (program, log) = (dir.join("recorder"), dir.join("args"));
+    fs::write(&program, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{0}.tmp'\nmv '{0}.tmp' '{0}'\n", log.display())).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    (program, log)
+}
+
+#[cfg(unix)]
+fn recorded(log: &Path) -> String {
+    for _ in 0..500 {
+        if let Ok(text) = fs::read_to_string(log) {
+            return text;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the program did not run");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_command_runs_in_the_terminal() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    press(&mut h, Modifiers::COMMAND, Key::R);
+    assert!(h.query_by_label("Run in terminal").is_none(), "no terminal on this desktop");
+    let (program, log) = recorder(tmp.path());
+    h.state_mut().desktop.terminal = Some(program);
+    h.state_mut().command.as_mut().unwrap().command = "sudo dmesg 'x y'".into();
+    h.run();
+    h.get_by_label("Run in terminal").click();
+    h.run();
+    let args = recorded(&log);
+    assert!(args.starts_with("sh\n-c\n"), "{args}");
+    assert!(args.ends_with("\nsudo dmesg 'x y'\n"), "{args}");
+    assert!(h.state().command.is_none());
+    assert_eq!(h.state().last_command, "sudo dmesg 'x y'");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_note_goes_to_the_agent_without_its_secrets() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("20261201_090000-infra.md"), "# DB\n\npassword=hunter2\n").unwrap();
+    let (program, log) = recorder(tmp.path());
+    let mut h = harness(tmp.path());
+    h.state_mut().desktop.agent = Some(program);
+    h.state_mut().desktop.agent_dir = Some(tmp.path().join("run"));
+    let meta = h.state().notes[0].clone();
+    h.state_mut().open_agent(&meta);
+    h.run();
+    h.get_by_label("1 secret is hidden in the copy. Read the note before you send it.");
+    // Nothing leaves without a request.
+    h.get_by_label("Send").click();
+    h.run();
+    assert!(h.state().agent_dialog.is_some() && !log.exists());
+    h.state_mut().agent_dialog.as_mut().unwrap().request = "Explain it".into();
+    h.run();
+    h.get_by_label("Send").click();
+    h.run();
+    assert!(recorded(&log).starts_with("Explain it\n"));
+    let copy = fs::read_to_string(tmp.path().join("run/20261201_090000-infra.md")).unwrap();
+    assert!(copy.contains("password=[REDACTED]") && !copy.contains("hunter2"), "{copy}");
+    assert!(h.state().agent_dialog.is_none());
+}

@@ -18,6 +18,11 @@ pub(super) struct Desktop {
     /// Light or dark mode as the desktop portal tells it, now and on each change.
     modes: Option<Receiver<Option<bool>>>,
     dark: Option<bool>,
+    /// Starts a terminal with a command, if the desktop has a default one.
+    pub(super) terminal: Option<PathBuf>,
+    /// Starts the coding agent of Omarchy with a prompt, and the folder for the copies it reads.
+    pub(super) agent: Option<PathBuf>,
+    pub(super) agent_dir: Option<PathBuf>,
 }
 
 impl SyspadApp {
@@ -26,6 +31,11 @@ impl SyspadApp {
         if cfg!(target_os = "linux") {
             self.desktop.files = omarchy::theme_files(|k| std::env::var_os(k));
             self.desktop.colours = omarchy::load(&self.desktop.files);
+            let env = |k: &str| std::env::var_os(k);
+            self.desktop.terminal = omarchy::program("xdg-terminal-exec", env);
+            // A folder of this user that goes away with the session.
+            self.desktop.agent_dir = env("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_absolute()).map(|d| d.join("syspad/agent"));
+            self.desktop.agent = omarchy::program("omarchy-agent-prompt", env).filter(|_| self.desktop.agent_dir.is_some());
             let woke = ctx.clone();
             self.desktop.modes = Some(crate::appearance::watch(move || woke.request_repaint()));
         }

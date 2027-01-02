@@ -11,6 +11,7 @@ pub mod ui;
 pub mod markdown;
 pub mod links;
 pub mod tasks;
+pub mod listing;
 pub mod html;
 pub mod mermaid;
 pub mod search;

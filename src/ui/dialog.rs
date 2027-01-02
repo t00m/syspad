@@ -50,11 +50,12 @@ pub(super) fn show_conflict(app: &mut SyspadApp, ctx: &egui::Context) {
     if !app.conflict {
         return;
     }
-    let Some(meta) = app.session.meta.clone() else {
+    let file = app.session.meta.as_ref().map(|m| m.path.clone()).or(app.session.outside().map(std::path::Path::to_path_buf));
+    let Some(path) = file else {
         app.conflict = false;
         return;
     };
-    let name = meta.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let (mut mine, mut load, mut both) = (false, false, false);
     egui::Modal::new(egui::Id::unique("conflict")).show(ctx, |ui| {
         ui.heading(crate::tr!("conflict-title"));
@@ -67,8 +68,12 @@ pub(super) fn show_conflict(app: &mut SyspadApp, ctx: &egui::Context) {
     });
     if load {
         let next = app.session.pending.take();
-        match app.store.load(&meta.path) {
-            Ok(text) => app.show_note(meta, text),
+        let loaded = match app.session.meta.clone() {
+            Some(meta) => app.store.load(&meta.path).map(|text| app.show_note(meta, text)),
+            None => app.load_outside(path),
+        };
+        match loaded {
+            Ok(()) => {}
             Err(e) => {
                 app.status = Some(crate::tr!("cant-open", path = name.clone(), error = e.to_string()));
                 app.session.pending = next;

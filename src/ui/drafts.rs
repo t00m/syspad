@@ -23,6 +23,13 @@ impl SyspadApp {
 
     /// Opens a draft in the editor as unsaved text, in its note if that still exists.
     fn restore_draft(&mut self, draft: Draft) {
+        // A draft of a file outside the notes folder holds its full path.
+        if let Some(file) = draft.note.as_deref().map(std::path::Path::new).filter(|p| p.is_absolute())
+            && self.open_outside(file.to_path_buf()).is_ok()
+        {
+            self.session.text = draft.text;
+            return;
+        }
         let path = draft.note.as_ref().map(|n| self.store.dir().join(n));
         let meta = path.and_then(|p| self.notes.iter().find(|n| n.path == p).cloned());
         match meta {
@@ -55,7 +62,8 @@ impl SyspadApp {
         for i in 0..self.tabs.len() {
             let session = self.tab_session(i);
             let draft = session.needs_save().then(|| Draft {
-                note: session.meta.as_ref().and_then(|m| m.path.file_name()).map(|n| n.to_string_lossy().into_owned()),
+                note: session.meta.as_ref().and_then(|m| m.path.file_name()).map(|n| n.to_string_lossy().into_owned())
+                    .or(session.outside().map(|p| p.to_string_lossy().into_owned())),
                 project: session.project.clone(),
                 time: super::now(),
                 text: session.text.clone(),

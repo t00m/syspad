@@ -1031,3 +1031,23 @@ meta-change-started = Change record started. Save it to keep it.
 # Mermaid diagrams in the preview
 preview-diagram = Diagram
 preview-diagram-error = Cannot draw this diagram: { $reason }
+
+run-terminal = Run in terminal
+run-terminal-hover = Run it in your terminal window, for commands that need a password or a screen. Its output stays there.
+note-agent = Send to agent…
+agent-title = Send to agent
+agent-about = Your coding agent opens with a copy of { $name }. The agent may send its text to an online service.
+agent-hidden = { $n ->
+    [0] No secrets were found. Read the note before you send it.
+    [one] 1 secret is hidden in the copy. Read the note before you send it.
+   *[other] { $n } secrets are hidden in the copy. Read the note before you send it.
+}
+agent-hint = What should the agent do? Such as: find the cause of this error
+agent-send = Send
+agent-sent = Sent { $name } to the agent
+templates-not-found = No template named { $name }
+outside-file = Outside file
+outside-not-a-file = it is not a regular file
+outside-too-big = it is larger than 5 MB
+outside-not-text = it is not UTF-8 text
+outside-no-pictures = Pictures can be pasted only into notes

@@ -338,6 +338,11 @@ impl SyspadApp {
     pub(super) fn paste_image(&mut self, ctx: &egui::Context) {
         let image = ctx.input(|i| i.events.iter().find_map(|e| if let egui::Event::PasteImage(img) = e { Some(img.clone()) } else { None }));
         let Some(image) = image else { return };
+        // Pictures go in the notes folder, where a file elsewhere can't link to them.
+        if self.session.outside().is_some() {
+            self.status = Some(crate::tr!("outside-no-pictures"));
+            return;
+        }
         let [w, h] = image.resolution();
         let rgba: Vec<u8> = image.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
         let png = attachments::png(w as u32, h as u32, rgba).and_then(|png| match png.len() as u64 {

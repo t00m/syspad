@@ -1031,3 +1031,23 @@ meta-change-started = Record di modifica avviato. Salvalo per conservarlo.
 # Mermaid diagrams in the preview
 preview-diagram = Diagramma
 preview-diagram-error = Impossibile disegnare questo diagramma: { $reason }
+
+run-terminal = Esegui nel terminale
+run-terminal-hover = Esegui nella finestra del terminale, per i comandi che chiedono una password o uno schermo. L'output resta lì.
+note-agent = Invia all'agente…
+agent-title = Invia all'agente
+agent-about = Il tuo agente di programmazione si apre con una copia di { $name }. L'agente può inviarne il testo a un servizio online.
+agent-hidden = { $n ->
+    [0] Nessun segreto trovato. Leggi la nota prima di inviarla.
+    [one] 1 segreto è nascosto nella copia. Leggi la nota prima di inviarla.
+   *[other] { $n } segreti sono nascosti nella copia. Leggi la nota prima di inviarla.
+}
+agent-hint = Che cosa deve fare l'agente? Per esempio: trovare la causa di questo errore
+agent-send = Invia
+agent-sent = { $name } inviata all'agente
+templates-not-found = Nessun modello chiamato { $name }
+outside-file = File esterno
+outside-not-a-file = non è un file normale
+outside-too-big = supera i 5 MB
+outside-not-text = non è testo UTF-8
+outside-no-pictures = Le immagini si possono incollare solo nelle note
