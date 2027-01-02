@@ -293,7 +293,7 @@ impl<T> Drop for Pending<T> {
 }
 
 /// Runs a program until it ends, the time is over or the user stops it.
-fn finish(command: Command, input: Option<String>, stop: &AtomicBool, limit: Duration) -> Result<Ran, Problem> {
+pub(crate) fn finish(command: Command, input: Option<String>, stop: &AtomicBool, limit: Duration) -> Result<Ran, Problem> {
     let name = command.get_program().to_string_lossy().into_owned();
     let mut job = Job::feed(command, input, || {}).map_err(|e| match e.kind() {
         io::ErrorKind::NotFound => Problem::NoProgram(name),

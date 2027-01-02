@@ -54,6 +54,11 @@ impl FolderConfig {
         self.base.join("drafts")
     }
 
+    /// The language model for the search by meaning, and the numbers it made.
+    pub fn model_dir(&self) -> PathBuf {
+        self.base.join("model")
+    }
+
     /// The text of the file read: the first place that has one.
     pub fn text(&self) -> Option<String> {
         self.files.iter().find_map(|f| fs::read_to_string(f).ok())

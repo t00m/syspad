@@ -654,6 +654,21 @@ The drafts of **Ask AI** wait here. A connected agent can also propose a new not
 - If the note changed since and the proposal no longer fits, discard it and ask again. Text that is not saved is never written over: save the note first.
 - Proposals are in `.syspad-proposals` in the notes folder. They stay on this computer: sync leaves them out.
 
+### Search by meaning
+
+Finds notes by what they say: "no space left" finds "Disk full". It uses a language model on this computer. Your notes and searches don't leave it, and it has nothing to do with the projects you open to an AI.
+
+1. Press **Download** under **Search by meaning** in **☰ > AI and agents…**. The model is 124 MB and comes once from huggingface.co, which needs `curl`.
+2. syspad reads the notes in the background, about a minute for every 70 notes. Later it reads only what changed.
+3. Press the brain next to the search box in the Notes view, and type a few words or a question.
+
+- The closest notes come first, at most 20, each with the line that fits best. The project, period and metadata filters still count.
+- It finds notes in another language too, but less well: the right one is often not the first.
+- There is always a closest note, even if none fits. To find an exact word, a host or an error code, press the brain again and search by words.
+- The model takes about 200 MB of memory while it works. After two minutes without use most of it is free again.
+- **Remove the model** deletes it and what it noted about your notes. Both are in the `model` folder next to the default notes folder, and are never synced.
+- The model is multilingual-e5-small by intfloat, under the MIT licence.
+
 ### Without any AI
 
 - **Similar incidents**: the preview of an incident that is still open lists past incidents that share its rare words or its systems.

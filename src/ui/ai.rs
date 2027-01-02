@@ -300,6 +300,7 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         ui.strong(crate::tr!("ai-yours"));
         ui.label(crate::tr!("ai-yours-about"));
         your_ai(ui, w, &keys);
+        app.meaning.settings(ui);
         ui.separator();
         egui::CollapsingHeader::new(crate::tr!("ai-connect")).id_salt("ai-connect").show(ui, |ui| {
         ui.label(crate::tr!("ai-connect-about"));

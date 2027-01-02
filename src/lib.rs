@@ -50,6 +50,7 @@ pub mod git;
 pub mod transfer;
 pub mod mdzip;
 pub mod problem;
+pub mod meaning;
 pub mod metadata;
 #[cfg(test)]
 mod contract;

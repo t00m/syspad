@@ -12,6 +12,7 @@ mod format;
 mod help;
 mod import;
 mod mdzip;
+mod meaning;
 mod metadata;
 mod palette;
 mod proposals;
@@ -197,6 +198,7 @@ pub struct SyspadApp {
     agent_dialog: Option<agent::AgentDialog>,
     /// The last question to the AI, and its answer.
     answer: Option<answer::AnswerPanel>,
+    meaning: meaning::Meaning,
     /// How git is started; tests isolate it from the user's git config.
     git_options: crate::git::Options,
     sync: sync::SyncState,
@@ -328,6 +330,7 @@ impl SyspadApp {
             keys: Default::default(),
             agent_dialog: None,
             answer: None,
+            meaning: Default::default(),
             git_options: crate::git::Options::default(),
             sync: sync::SyncState::default(),
             drafts_root: None,
@@ -367,6 +370,7 @@ impl SyspadApp {
         app.use_drafts(folders.drafts_dir());
         app.repos = folders.repos();
         app.assistant = crate::assistant::Choice::parse(&folders.text().unwrap_or_default());
+        app.meaning = meaning::Meaning::of(&folders);
         app.folders = Some(folders);
         app.load_look();
         app.remember_repo();
@@ -1233,6 +1237,7 @@ impl eframe::App for SyspadApp {
             });
         });
         answer::poll(self);
+        self.watch_meaning(ui.ctx());
         let max = ui.available_width() / 3.0;
         let wide = self.layout.sidebar.unwrap_or(300.0).min(max);
         let side = egui::Panel::left("sidebar").resizable(true).default_size(wide).max_size(max).show(ui, |ui| sidebar::show(self, ui));

@@ -80,6 +80,7 @@ pub(super) fn apply(app: &mut SyspadApp, search: &Saved) {
     let s = &mut app.sidebar;
     s.query = search.query.clone();
     s.regex = search.regex;
+    s.meaning = false;
     s.project = search.project.clone();
     s.period = search.period.on(chrono::Local::now().date_naive());
     s.meta_filters = search.filters.clone();

@@ -11331,3 +11331,47 @@ fn own_requests_are_kept_by_name() {
     click(&mut h, "Remove request");
     assert!(saved().is_empty());
 }
+
+// Search by meaning.
+
+#[test]
+fn a_search_by_meaning_puts_the_closest_note_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, folders) = harness_machine(tmp.path());
+    let notes = tmp.path().join("notes");
+    fs::write(notes.join("20261201_090000-infra.md"), "# Disk full\n\nNo space left on db01\n").unwrap();
+    fs::write(notes.join("20261202_090000-mail.md"), "# Mail queue\n\nThe relay is down\n").unwrap();
+    h.state_mut().rescan();
+    h.state_mut().sidebar.period = crate::query::Period::All;
+    h.run();
+    assert!(h.query_by_label("Search by meaning").is_none());
+    super::ai::open(h.state_mut());
+    h.run();
+    // Nothing is downloaded without a click.
+    h.get_by_label_contains("one download of 124 MB");
+    h.state_mut().meaning.loader = Some(crate::meaning::tests::by_words);
+    h.run();
+    h.get_by_label("Use search by meaning").scroll_to_me();
+    h.run();
+    click(&mut h, "Use search by meaning");
+    click(&mut h, "Close");
+    assert!(folders.text().unwrap().contains("meaning = on\n"));
+    click(&mut h, "Search by meaning");
+    search_notes(&mut h, "what space is left");
+    let titles = |h: &Harness<'_, SyspadApp>| drawn(h).into_iter().filter(|t| t == "Disk full" || t == "Mail queue").collect::<Vec<_>>();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while titles(&h).len() < 2 || h.query_by_label_contains("Reading the notes").is_some() {
+        assert!(std::time::Instant::now() < end, "nothing found");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        h.run_steps(1);
+    }
+    h.run_steps(3);
+    h.get_by_label("Closest in meaning first");
+    assert_eq!(titles(&h), ["Disk full", "Mail queue"]);
+    // The other filters still count, and the pattern search takes over.
+    h.state_mut().sidebar.project = Some("mail".into());
+    h.run();
+    assert_eq!(titles(&h), ["Mail queue"]);
+    click(&mut h, ".*");
+    assert!(!h.state().sidebar.meaning && titles(&h).is_empty());
+}

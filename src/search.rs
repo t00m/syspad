@@ -194,6 +194,11 @@ impl SearchIndex {
         self.entries.iter().map(|e| (e.meta.path.clone(), crate::tasks::Facts::of(&e.props))).collect()
     }
 
+    /// The path and the text of each note.
+    pub fn texts(&self) -> Vec<(PathBuf, String)> {
+        self.entries.iter().map(|e| (e.meta.path.clone(), e.text.clone())).collect()
+    }
+
     /// The metadata of each note.
     pub fn properties(&self) -> impl Iterator<Item = (&NoteMeta, &[(String, Vec<String>)])> {
         self.entries.iter().map(|e| (&e.meta, e.props.as_slice()))
