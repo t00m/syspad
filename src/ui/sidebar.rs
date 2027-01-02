@@ -31,8 +31,8 @@ pub(super) struct SidebarState {
     pub query: String,
     /// The search is a regular expression.
     pub regex: bool,
-    /// The notes show as a list while browsing, and as a tree in a search. Off is the default layout.
-    pub browse_list: bool,
+    /// The notes show as a tree while browsing, or in a search. Off is the default layout, a list by day.
+    pub browse_tree: bool,
     pub search_tree: bool,
     pub project: Option<String>,
     pub period: Period,
@@ -58,7 +58,12 @@ pub(super) struct SidebarState {
     pub save_focus: bool,
     /// A search to save, once the panel is drawn.
     pub to_save: Option<crate::searches::Saved>,
+    /// What the metadata of each note says, read again when the notes changed.
+    pub facts: Option<(u64, Facts)>,
 }
+
+/// What the metadata of each note says about its work.
+pub(super) type Facts = std::collections::HashMap<PathBuf, crate::tasks::Facts>;
 
 /// Selected rows of the note list. Only notes the list shows can be selected.
 #[derive(Default)]
@@ -75,7 +80,7 @@ impl Default for SidebarState {
             open_repos: false,
             query: String::new(),
             regex: false,
-            browse_list: false,
+            browse_tree: false,
             search_tree: false,
             project: None,
             period: Period::recent(Local::now().date_naive()),
@@ -93,6 +98,7 @@ impl Default for SidebarState {
             save_name: None,
             save_focus: false,
             to_save: None,
+            facts: None,
         }
     }
 }
@@ -100,12 +106,12 @@ impl Default for SidebarState {
 impl SidebarState {
     /// True if the notes show as a tree. Browsing and searching each keep their own choice.
     fn as_tree(&self) -> bool {
-        if self.query.trim().is_empty() { !self.browse_list } else { self.search_tree }
+        if self.query.trim().is_empty() { self.browse_tree } else { self.search_tree }
     }
 
     /// Switches between tree and list, for browsing or for searching, whichever is on.
     fn switch_layout(&mut self) {
-        let choice = if self.query.trim().is_empty() { &mut self.browse_list } else { &mut self.search_tree };
+        let choice = if self.query.trim().is_empty() { &mut self.browse_tree } else { &mut self.search_tree };
         *choice = !*choice;
     }
 
@@ -510,6 +516,9 @@ fn bookmark_label(marked: bool) -> String {
 fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     let open = app.open_notes();
     let s = &mut app.sidebar;
+    if s.facts.as_ref().is_none_or(|(g, _)| *g != app.index_gen) {
+        s.facts = Some((app.index_gen, app.index.facts()));
+    }
     // Right to left: the regex toggle at the right end, then the box in the width left.
     let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
     let resp = ui
@@ -528,6 +537,10 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
         let mut state = egui::TextEdit::load_state(ui.ctx(), resp.id).unwrap_or_default();
         state.cursor.set_char_range(Some(egui::text::CCursorRange::select_all_str(&s.query)));
         state.store(ui.ctx(), resp.id);
+    }
+    if app.notes.is_empty() {
+        empty_folder(app, ui);
+        return None;
     }
     // Both filters on one row, a separator between them. A narrow panel wraps it.
     ui.horizontal_wrapped(|ui| {
@@ -577,7 +590,7 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     let switch = picked == Some(ListButton::Switch);
     let shape = if tree { Shape::Tree(&mut s.days, &s.query) } else { Shape::List };
     if hidden == 0 {
-        let action = note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open, shape, &mut s.scroll_to);
+        let action = note_list(ui, &rows, &app.bookmarks, s.facts.as_ref().map(|f| &f.1), &mut s.selection, &open, shape, &mut s.scroll_to);
         if switch {
             s.switch_layout();
         }
@@ -587,7 +600,7 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     let spacing = ui.spacing();
     let reserve = spacing.interact_size.y + 3.0 * spacing.item_spacing.y + 1.0;
     let size = egui::vec2(ui.available_width(), (ui.available_height() - reserve).max(0.0));
-    let action = ui.allocate_ui(size, |ui| note_list(ui, &rows, &app.bookmarks, &mut s.selection, &open, shape, &mut s.scroll_to)).inner;
+    let action = ui.allocate_ui(size, |ui| note_list(ui, &rows, &app.bookmarks, s.facts.as_ref().map(|f| &f.1), &mut s.selection, &open, shape, &mut s.scroll_to)).inner;
     if switch {
         s.switch_layout();
     }
@@ -595,6 +608,24 @@ fn notes(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
         s.period = Period::All;
     }
     action
+}
+
+/// What a folder without notes shows instead of filters and a list: how to get the first notes.
+fn empty_folder(app: &mut SyspadApp, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
+    ui.add_space(DAY_GAP);
+    ui.add(egui::Label::new(crate::tr!("empty-folder")).wrap());
+    ui.add_space(DAY_GAP);
+    let button = |ui: &mut egui::Ui, text: String| ui.add(egui::Button::new(text).min_size(egui::vec2(ui.available_width(), 0.0))).clicked();
+    if button(ui, crate::tr!("empty-new")) {
+        app.ask_new_note(&ctx);
+    }
+    if button(ui, crate::tr!("menu-import")) {
+        app.pick_import(String::new(), &ctx);
+    }
+    if app.folders.is_some() && button(ui, crate::tr!("empty-other")) {
+        app.open_files(files::Kind::Folder);
+    }
 }
 
 /// A button of the note count line.
@@ -733,7 +764,11 @@ fn bookmarks(app: &mut SyspadApp, ui: &mut egui::Ui) -> Option<RowAction> {
     note_count(ui, list.len());
     let rows: Vec<_> = list.iter().map(|n| (*n, n.title.as_str())).collect();
     let open = app.open_notes();
-    note_list(ui, &rows, &app.bookmarks, &mut app.sidebar.selection, &open, Shape::Bookmarks, &mut None)
+    if app.sidebar.facts.as_ref().is_none_or(|(g, _)| *g != app.index_gen) {
+        app.sidebar.facts = Some((app.index_gen, app.index.facts()));
+    }
+    let facts = app.sidebar.facts.as_ref().map(|f| &f.1);
+    note_list(ui, &rows, &app.bookmarks, facts, &mut app.sidebar.selection, &open, Shape::Bookmarks, &mut None)
 }
 
 pub(super) fn period_kind(p: Period) -> String {
@@ -830,29 +865,124 @@ fn note_count(ui: &mut egui::Ui, n: usize) {
     }
 }
 
-/// Row text: a star if bookmarked, weak timestamp in `time_format`, the project as a tinted chip, then the title.
-fn row_text(ui: &egui::Ui, meta: &NoteMeta, text: &str, marked: bool, selected: bool, time_format: &str) -> egui::text::LayoutJob {
-    let font = egui::TextStyle::Body.resolve(ui.style());
-    let visuals = ui.visuals();
-    // Weak text can't be read on the color of a selected row.
-    let (weak, normal) = match selected {
-        true => (visuals.selection.stroke.color, visuals.selection.stroke.color),
-        false => (visuals.weak_text_color(), visuals.text_color()),
-    };
-    let mut job = egui::text::LayoutJob::default();
-    let time = egui::TextFormat::simple(font.clone(), weak);
-    if marked {
-        job.append("★ ", 0.0, egui::TextFormat::simple(font.clone(), normal));
+/// Space above a day of the list.
+const DAY_GAP: f32 = 8.0;
+
+/// Height of a note in a list: its title, then a line in small text.
+fn note_row_height(ui: &egui::Ui) -> f32 {
+    let lines = ui.text_style_height(&egui::TextStyle::Body) + ui.fonts_mut(|f| f.row_height(&second_font(ui)));
+    (lines + 2.0 + 2.0 * ROW_PADDING).round()
+}
+
+/// Font of the second line of a row: smaller than the title, still easy to read.
+pub(super) fn second_font(ui: &egui::Ui) -> egui::FontId {
+    let body = egui::TextStyle::Body.resolve(ui.style());
+    egui::FontId::new((body.size * 0.85).round(), body.family)
+}
+
+/// Space above and below the text of a note row.
+const ROW_PADDING: f32 = 3.0;
+
+/// How a note row is drawn.
+#[derive(Clone, Copy)]
+struct RowLook {
+    marked: bool,
+    selected: bool,
+    open: bool,
+    active: bool,
+    time_format: &'static str,
+    day_shown: bool,
+}
+
+/// Today, Yesterday, or the day with its weekday, and its year if that is another one.
+pub(super) fn day_label(date: NaiveDate, today: NaiveDate) -> String {
+    match (today - date).num_days() {
+        0 => crate::tr!("day-today"),
+        1 => crate::tr!("day-yesterday"),
+        _ => crate::tr!("day-other", weekday = weekday_name(date, "weekday-short"), date = short_date(date, date.year() != today.year())),
     }
-    job.append(&meta.timestamp.format(time_format).to_string(), 0.0, time);
-    // A tinted chip in both themes, so the project never reads as part of the title.
-    let chip = egui::TextFormat {
-        background: visuals.selection.bg_fill.gamma_multiply(0.45),
-        ..egui::TextFormat::simple(font.clone(), visuals.strong_text_color())
+}
+
+/// A note in a list: its title and time, then its project, kind and status, and how late it is.
+/// In a search the line that was found takes the place of kind and status.
+fn note_row(ui: &mut egui::Ui, n: &NoteMeta, text: &str, facts: Option<&crate::tasks::Facts>, look: RowLook, today: NaiveDate) -> egui::Response {
+    let title = crate::links::plain_title(&n.title);
+    let title = if title.is_empty() { super::note_name(&n.path) } else { title.to_string() };
+    let found = crate::links::plain_title(text);
+    let size = egui::vec2(ui.available_width(), note_row_height(ui));
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    let star = if look.marked { "★ " } else { "" };
+    let name = format!("{star}{} {} {found}", n.timestamp.format(look.time_format), n.project);
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, look.selected, &name));
+    if !ui.is_rect_visible(rect) {
+        return resp;
+    }
+    let v = ui.visuals().clone();
+    let radius = v.widgets.inactive.corner_radius;
+    let fill = match (look.selected, look.open) {
+        (true, _) => v.selection.bg_fill,
+        // A light tint for every open note, plus an outline for the one being edited.
+        (_, true) => v.selection.bg_fill.gamma_multiply(0.3),
+        _ => egui::Color32::TRANSPARENT,
     };
-    job.append(&format!(" {} ", meta.project), 6.0, chip);
-    job.append(text, 6.0, egui::TextFormat::simple(font, normal));
-    job
+    if resp.hovered() && !look.selected {
+        ui.painter().rect_filled(rect, radius, v.widgets.hovered.weak_bg_fill);
+    }
+    let stroke = match (look.active, resp.has_focus()) {
+        (true, _) => v.selection.stroke,
+        // Where the keyboard is.
+        (_, true) => egui::Stroke::new(1.0, v.hyperlink_color),
+        _ => egui::Stroke::NONE,
+    };
+    ui.painter().rect(rect, radius, fill, stroke, egui::StrokeKind::Inside);
+    // Weak text can't be read on the color of a selected row.
+    let on = |color: egui::Color32| if look.selected { v.selection.stroke.color } else { color };
+    let (body, small) = (egui::TextStyle::Body.resolve(ui.style()), second_font(ui));
+    let inner = rect.shrink2(egui::vec2(6.0, ROW_PADDING));
+    let side = |ui: &egui::Ui, text: String, color: egui::Color32| ui.painter().layout_no_wrap(text, small.clone(), on(color));
+    let line = |ui: &egui::Ui, mut job: egui::text::LayoutJob, width: f32| {
+        job.wrap = egui::text::TextWrapping { max_width: width.max(0.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+        ui.fonts_mut(|f| f.layout_job(job))
+    };
+    // First line: the title, then the time at the right end.
+    let time = side(ui, n.timestamp.format(look.time_format_shown()).to_string(), v.weak_text_color());
+    let mut job = egui::text::LayoutJob::default();
+    job.append(&format!("{star}{title}"), 0.0, egui::TextFormat::simple(body, on(v.text_color())));
+    let first = line(ui, job, inner.width() - time.size().x - 8.0);
+    let base = inner.top() + (first.size().y - time.size().y) / 2.0;
+    ui.painter().galley(egui::pos2(inner.right() - time.size().x, base), time, v.text_color());
+    let second = inner.top() + first.size().y + 2.0;
+    let cut = first.elided;
+    ui.painter().galley(inner.min, first, v.text_color());
+    // Second line: the project, what kind of note it is and its status, then when it is due.
+    let due = facts.and_then(|f| f.due).map(|d| super::tasks::due_text(ui, d, today));
+    let due = due.map(|(text, color)| side(ui, text, color.unwrap_or(v.weak_text_color())));
+    let mut job = egui::text::LayoutJob::default();
+    let chip = egui::TextFormat {
+        background: if look.selected { egui::Color32::TRANSPARENT } else { v.selection.bg_fill.gamma_multiply(if v.dark_mode { 0.45 } else { 0.2 }) },
+        ..egui::TextFormat::simple(small.clone(), on(v.strong_text_color()))
+    };
+    job.append(&format!(" {} ", n.project), 0.0, chip);
+    let about = if found == title || found.is_empty() {
+        facts.map(|f| [f.kind.as_deref(), f.status.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(", ")).unwrap_or_default()
+    } else {
+        found.to_string()
+    };
+    job.append(&about, 6.0, egui::TextFormat::simple(small.clone(), on(v.weak_text_color())));
+    let used = due.as_ref().map_or(0.0, |g| g.size().x + 8.0);
+    let galley = line(ui, job, inner.width() - used);
+    ui.painter().galley(egui::pos2(inner.left(), second), galley, v.text_color());
+    if let Some(due) = due {
+        ui.painter().galley(egui::pos2(inner.right() - due.size().x, second), due, v.text_color());
+    }
+    if cut { resp.on_hover_text(title) } else { resp }
+}
+
+impl RowLook {
+    /// The time on the row: without the day when a line above has it.
+    fn time_format_shown(&self) -> &'static str {
+        if self.day_shown { DAY_TIME_FORMAT } else { self.time_format }
+    }
 }
 
 /// The views of the left panel: icon, name and key.
@@ -1105,6 +1235,8 @@ fn move_menu(ui: &mut egui::Ui, targets: &[(usize, String)]) -> Option<usize> {
 enum Row {
     /// A year, month or day, its number of notes in the list, and whether it is open.
     Group(Node, usize, bool),
+    /// The day of the notes below it, in the list.
+    Day(NaiveDate),
     Note(usize),
 }
 
@@ -1112,7 +1244,7 @@ enum Row {
 enum Shape<'a> {
     /// A flat list outside the Notes view.
     Bookmarks,
-    /// A flat list in the Notes view.
+    /// A list in the Notes view, under a line per day.
     List,
     /// Under year, month and day rows, with the rows that are open and the search text.
     Tree(&'a mut Days, &'a str),
@@ -1120,10 +1252,12 @@ enum Shape<'a> {
 
 /// One row per note with a menu. Notes open in tabs are tinted. In a tree, the year, month and day rows open and
 /// close on a click. Updates the selection; returns any other action.
+#[allow(clippy::too_many_arguments)]
 fn note_list(
     ui: &mut egui::Ui,
     list: &[(&NoteMeta, &str)],
     bookmarks: &Bookmarks,
+    facts: Option<&Facts>,
     selection: &mut Selection,
     open: &OpenNotes,
     mut shape: Shape<'_>,
@@ -1136,7 +1270,19 @@ fn note_list(
     }
     let newest = list[0].0.timestamp.date();
     let rows: Vec<Row> = match &mut shape {
-        Shape::Bookmarks | Shape::List => (0..list.len()).map(Row::Note).collect(),
+        Shape::Bookmarks => (0..list.len()).map(Row::Note).collect(),
+        Shape::List => {
+            let mut rows = Vec::new();
+            let mut day = None;
+            for (i, (n, _)) in list.iter().enumerate() {
+                let date = n.timestamp.date();
+                if day.replace(date) != Some(date) {
+                    rows.push(Row::Day(date));
+                }
+                rows.push(Row::Note(i));
+            }
+            rows
+        }
         Shape::Tree(days, query) => {
             let mut rows = Vec::new();
             tree_rows(list, 0, days, newest, query, &mut rows);
@@ -1155,21 +1301,49 @@ fn note_list(
     let mut clicked = None;
     let mut toggled = None;
     let row_height = ui.spacing().interact_size.y.max(ui.text_style_height(&egui::TextStyle::Body));
+    let gap = ui.spacing().item_spacing.y;
+    let note_height = note_row_height(ui);
+    // Where each row starts, and where the last one ends.
+    let mut tops = Vec::with_capacity(rows.len() + 1);
+    let mut y = 0.0;
+    for (i, row) in rows.iter().enumerate() {
+        tops.push(y);
+        y += gap + match row {
+            Row::Note(_) => note_height,
+            // Room above a day, so its notes read as one group.
+            Row::Day(_) if i > 0 => row_height + DAY_GAP,
+            _ => row_height,
+        };
+    }
+    tops.push(y);
     let mut area = egui::ScrollArea::vertical().id_salt(if grouped { "note-tree" } else { "note-list" });
     // Show in Notes: the row of the note comes into view, a third down the list.
     if let Some(path) = scroll_to.take()
         && let Some(at) = rows.iter().position(|r| matches!(r, Row::Note(i) if list[*i].0.path == path))
     {
-        let step = row_height + ui.spacing().item_spacing.y;
-        area = area.vertical_scroll_offset((at as f32 * step - ui.available_height() / 3.0).max(0.0));
+        area = area.vertical_scroll_offset((tops[at] - ui.available_height() / 3.0).max(0.0));
     }
+    let today = super::now().date();
     // Only the rows in view are laid out, so long lists stay fast.
-    area.show_rows(ui, row_height, rows.len(), |ui, range| {
-        for row in &rows[range] {
+    area.show_viewport(ui, |ui, view| {
+        ui.set_width(ui.available_width());
+        ui.set_height(y);
+        let origin = ui.max_rect().min;
+        let first = tops.partition_point(|t| *t <= view.top()).saturating_sub(1);
+        for (at, row) in rows.iter().enumerate().skip(first).take_while(|(at, _)| tops[*at] < view.bottom()) {
+            let size = egui::vec2(ui.max_rect().width(), tops[at + 1] - tops[at] - gap);
+            let place = egui::Rect::from_min_size(origin + egui::vec2(0.0, tops[at]), size);
             let (n, text) = match *row {
                 Row::Note(i) => list[i],
+                Row::Day(date) => {
+                    let text = egui::RichText::new(day_label(date, today)).strong();
+                    let builder = egui::UiBuilder::new().max_rect(place).layout(egui::Layout::left_to_right(egui::Align::Max));
+                    ui.scope_builder(builder, |ui| ui.add(egui::Label::new(text).truncate().selectable(false)));
+                    continue;
+                }
                 Row::Group(node, count, is_open) => {
-                    if group_row(ui, node, count, is_open, row_height) {
+                    let builder = egui::UiBuilder::new().max_rect(place);
+                    if ui.scope_builder(builder, |ui| group_row(ui, node, count, is_open, row_height)).inner {
                         toggled = Some(node);
                     }
                     continue;
@@ -1183,23 +1357,16 @@ fn note_list(
                 }
                 let dots = egui::Button::new("•••").small().frame(false);
                 egui::containers::menu::MenuButton::from_button(dots).ui(ui, |ui| note_menu(ui, n, marked, &open.targets, in_notes, open.agent, &mut clicked));
-                let selected = selection.paths.contains(&n.path);
-                let label = row_text(ui, n, text, marked, selected, time_format);
-                // Painted behind the row afterwards, so the hover effect still shows on top.
-                let behind = ui.painter().add(egui::Shape::Noop);
-                let resp = ui.add(egui::Button::selectable(selected, label).truncate());
-                if !selected && open.paths.contains(&n.path) {
-                    // A light tint for every open note, plus an outline for the one being edited.
-                    let visuals = ui.visuals();
-                    let radius = visuals.widgets.inactive.corner_radius;
-                    let stroke = match open.active.as_ref() == Some(&n.path) {
-                        true => visuals.selection.stroke,
-                        false => egui::Stroke::NONE,
-                    };
-                    let fill = visuals.selection.bg_fill.gamma_multiply(0.3);
-                    let shape = egui::epaint::RectShape::new(resp.rect, radius, fill, stroke, egui::StrokeKind::Inside);
-                    ui.painter().set(behind, shape);
-                }
+                let look = RowLook {
+                    marked,
+                    selected: selection.paths.contains(&n.path),
+                    open: open.paths.contains(&n.path),
+                    active: open.active.as_ref() == Some(&n.path),
+                    time_format,
+                    // The day is above it, or in front of its time.
+                    day_shown: !matches!(shape, Shape::Bookmarks),
+                };
+                let resp = note_row(ui, n, text, facts.and_then(|f| f.get(&n.path)), look, today);
                 resp.context_menu(|ui| note_menu(ui, n, marked, &open.targets, in_notes, open.agent, &mut clicked));
                 if resp.clicked() {
                     let modifiers = ui.input(|i| i.modifiers);
@@ -1212,7 +1379,8 @@ fn note_list(
             };
             // The id comes from the file, so an open menu stays with its note when rows move.
             let id = egui::Id::unique(("note-row", &n.path));
-            ui.scope_builder(egui::UiBuilder::new().scope_id(id), |ui| ui.horizontal(row));
+            let layout = egui::Layout::left_to_right(egui::Align::Center);
+            ui.scope_builder(egui::UiBuilder::new().scope_id(id).max_rect(place).layout(layout), row);
         }
     });
     if let (Some(node), Shape::Tree(days, query)) = (toggled, shape) {

@@ -43,7 +43,8 @@ pub(super) fn run(app: &mut SyspadApp, ctx: &egui::Context, action: Action) {
 /// A menu button with an icon, named for screen readers and tests.
 fn menu(ui: &mut egui::Ui, icon: &str, name: &str, add: impl FnOnce(&mut egui::Ui)) {
     let text = super::sidebar::icon_text(ui, icon, "");
-    let (resp, _) = egui::containers::menu::MenuButton::new(text).ui(ui, add);
+    let button = egui::Button::new(text).frame_when_inactive(false);
+    let (resp, _) = egui::containers::menu::MenuButton::from_button(button).ui(ui, add);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
     resp.on_hover_text(name);
 }

@@ -326,7 +326,6 @@ note-trash = Mover a la papelera
 note-move = Mover a otro repositorio
 tasks-filter = Filtrar tareas
 tasks-due = Vencimientos
-tasks-overdue = Vencido desde el { $day }
 tasks-due-today = Vence hoy
 tasks-due-on = Vence el { $day }
 tasks-due-count = { $n ->
@@ -1051,3 +1050,31 @@ outside-not-a-file = no es un archivo normal
 outside-too-big = ocupa más de 5 MB
 outside-not-text = no es texto UTF-8
 outside-no-pictures = Las imágenes solo se pueden pegar en notas
+
+status-saved = Guardada
+status-unsaved = Sin guardar
+status-note-time = Hora de la nota: { $time }
+day-today = Hoy
+day-yesterday = Ayer
+day-other = { $weekday }, { $date }
+tasks-late = { $n ->
+    [one] 1 día de retraso
+   *[other] { $n } días de retraso
+}
+tasks-due-in = { $n ->
+    [one] Vence mañana
+   *[other] Vence en { $n } días
+}
+ticket-priority = Prioridad { $value }
+ticket-steps = { $n ->
+    [one] { $done } de 1 paso hecho
+   *[other] { $done } de { $n } pasos hechos
+}
+editor-fold = { $n ->
+    [one] 1 línea de metadatos
+   *[other] { $n } líneas de metadatos
+}
+editor-fold-hover = Mostrar u ocultar el bloque de metadatos en el editor
+empty-folder = Esta carpeta aún no tiene notas.
+empty-new = Escribir una nota
+empty-other = Elegir otra carpeta…

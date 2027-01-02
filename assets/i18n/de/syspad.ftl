@@ -326,7 +326,6 @@ note-trash = In den Papierkorb
 note-move = In Repository verschieben
 tasks-filter = Aufgaben filtern
 tasks-due = Fällig
-tasks-overdue = Überfällig seit { $day }
 tasks-due-today = Heute fällig
 tasks-due-on = Fällig am { $day }
 tasks-due-count = { $n ->
@@ -1051,3 +1050,31 @@ outside-not-a-file = das ist keine normale Datei
 outside-too-big = sie ist größer als 5 MB
 outside-not-text = sie enthält keinen UTF-8-Text
 outside-no-pictures = Bilder lassen sich nur in Notizen einfügen
+
+status-saved = Gespeichert
+status-unsaved = Nicht gespeichert
+status-note-time = Zeit der Notiz: { $time }
+day-today = Heute
+day-yesterday = Gestern
+day-other = { $weekday }, { $date }
+tasks-late = { $n ->
+    [one] 1 Tag überfällig
+   *[other] { $n } Tage überfällig
+}
+tasks-due-in = { $n ->
+    [one] Morgen fällig
+   *[other] Fällig in { $n } Tagen
+}
+ticket-priority = Priorität { $value }
+ticket-steps = { $n ->
+    [one] { $done } von 1 Schritt erledigt
+   *[other] { $done } von { $n } Schritten erledigt
+}
+editor-fold = { $n ->
+    [one] 1 Zeile Metadaten
+   *[other] { $n } Zeilen Metadaten
+}
+editor-fold-hover = Metadatenblock im Editor ein- oder ausblenden
+empty-folder = Dieser Ordner enthält noch keine Notizen.
+empty-new = Notiz schreiben
+empty-other = Anderen Ordner wählen…

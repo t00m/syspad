@@ -326,7 +326,6 @@ note-trash = Mettre à la corbeille
 note-move = Déplacer vers un dépôt
 tasks-filter = Filtrer les tâches
 tasks-due = Échéances
-tasks-overdue = En retard depuis le { $day }
 tasks-due-today = Échéance aujourd'hui
 tasks-due-on = Échéance le { $day }
 tasks-due-count = { $n ->
@@ -1051,3 +1050,31 @@ outside-not-a-file = ce n'est pas un fichier normal
 outside-too-big = il dépasse 5 Mo
 outside-not-text = ce n'est pas du texte UTF-8
 outside-no-pictures = Les images ne peuvent être collées que dans les notes
+
+status-saved = Enregistrée
+status-unsaved = Non enregistrée
+status-note-time = Heure de la note : { $time }
+day-today = Aujourd'hui
+day-yesterday = Hier
+day-other = { $weekday } { $date }
+tasks-late = { $n ->
+    [one] 1 jour de retard
+   *[other] { $n } jours de retard
+}
+tasks-due-in = { $n ->
+    [one] Échéance demain
+   *[other] Échéance dans { $n } jours
+}
+ticket-priority = Priorité { $value }
+ticket-steps = { $n ->
+    [one] { $done } étape sur 1 terminée
+   *[other] { $done } étapes sur { $n } terminées
+}
+editor-fold = { $n ->
+    [one] 1 ligne de métadonnées
+   *[other] { $n } lignes de métadonnées
+}
+editor-fold-hover = Afficher ou masquer le bloc de métadonnées dans l'éditeur
+empty-folder = Ce dossier n'a pas encore de notes.
+empty-new = Écrire une note
+empty-other = Choisir un autre dossier…

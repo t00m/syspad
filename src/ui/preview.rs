@@ -24,6 +24,9 @@ const BAR: f32 = 4.0;
 /// Space around the text of a table cell.
 const CELL_PADDING: f32 = 6.0;
 
+/// Between the Run and the Copy button of a code block.
+const RUN_GAP: f32 = 20.0;
+
 fn copy_id() -> egui::Id {
     egui::Id::unique("preview-copy")
 }
@@ -128,6 +131,8 @@ impl egui::Plugin for PlainCopy {
 /// `goto` is the source byte of a block to scroll to the top, such as a heading.
 /// `base` is the notes folder, against which images are found. Without it, images stay links.
 /// `backlinks` are the notes that link to this one, as label and file name: they show at the end.
+/// `ticket` is what the metadata says about the work: it shows under the title.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn show(
     ui: &mut egui::Ui,
     text: &str,
@@ -136,6 +141,7 @@ pub(super) fn show(
     goto: Option<usize>,
     base: Option<&Path>,
     backlinks: &[(String, String)],
+    ticket: Option<&Ticket>,
 ) -> (egui::Rect, Option<Click>) {
     if base.is_some() {
         egui_extras::install_image_loaders(ui.ctx());
@@ -156,7 +162,13 @@ pub(super) fn show(
         ui.scope_builder(egui::UiBuilder::new().max_rect(column), |ui| {
             ui.set_width(width);
             let blocks = parse(text);
+            // Under the title, or first when the note does not start with one.
+            let titled = blocks.iter().find(|(b, _)| !matches!(b, Block::Properties(_))).is_some_and(|(b, _)| matches!(b, Block::Heading(1, _)));
+            if let Some(ticket) = ticket.filter(|_| !titled) {
+                ticket_ui(ui, ticket, body);
+            }
             let mut d = Draw {
+                ticket: ticket.filter(|_| titled),
                 theme: &theme,
                 body,
                 text,
@@ -172,7 +184,7 @@ pub(super) fn show(
                 // A section of its own, drawn as a `## Linked from` heading of the note would be, in the window language.
                 ui.add_space(body);
                 let heading = parse(&format!("## {}", crate::tr!("preview-linked-from")));
-                let mut h = Draw { mark: None, marked: None, target: None, clicked: None, ..d };
+                let mut h = Draw { mark: None, marked: None, target: None, clicked: None, ticket: None, ..d };
                 blocks_ui(ui, heading, &mut h);
                 ui.add_space(GAP * body);
                 for (label, name) in backlinks {
@@ -198,6 +210,74 @@ struct Draw<'a> {
     target: Option<usize>,
     clicked: Option<Click>,
     base: Option<&'a Path>,
+    /// Shown under the first heading, then taken.
+    ticket: Option<&'a Ticket>,
+}
+
+/// The state of the work a note is about, as at the top of a change ticket.
+pub(super) struct Ticket {
+    pub facts: crate::tasks::Facts,
+    /// Ticked boxes of the note, and all of them.
+    pub done: usize,
+    pub total: usize,
+}
+
+impl Ticket {
+    /// None for a note whose metadata names no kind.
+    pub fn of(text: &str) -> Option<Self> {
+        let facts = crate::tasks::Facts::of(&crate::metadata::properties(text));
+        facts.kind.as_ref()?;
+        let (done, total) = if facts.record { crate::markdown::task_count(text) } else { (0, 0) };
+        Some(Self { facts, done, total })
+    }
+}
+
+/// Kind and status, when it is due, priority, production and systems. Then how many steps are done.
+/// A copy of the note leaves it out.
+fn ticket_ui(ui: &mut egui::Ui, t: &Ticket, body: f32) {
+    let (strong, weak, warn) = (ui.visuals().strong_text_color(), ui.visuals().weak_text_color(), ui.visuals().warn_fg_color);
+    let loaded = has_bold(ui);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = body;
+        let show = |ui: &mut egui::Ui, text: egui::RichText| _ = ui.add(egui::Label::new(text).selectable(false));
+        if let Some(kind) = &t.facts.kind {
+            show(ui, bold(egui::RichText::new(kind), loaded, false).color(strong));
+        }
+        if let Some(status) = &t.facts.status {
+            show(ui, egui::RichText::new(status));
+        }
+        if let Some(due) = t.facts.due {
+            let (when, color) = super::tasks::due_text(ui, due, super::now().date());
+            let text = egui::RichText::new(when);
+            let text = if let Some(color) = color { bold(text, loaded, false).color(color) } else { text };
+            let day = due.format("%Y-%m-%d").to_string();
+            ui.add(egui::Label::new(text).selectable(false)).on_hover_text(crate::tr!("tasks-due-on", day = day));
+        }
+        // Normal is what every template says.
+        if let Some(p) = t.facts.priority.as_deref().filter(|p| !p.eq_ignore_ascii_case("normal")) {
+            show(ui, egui::RichText::new(crate::tr!("ticket-priority", value = p.to_string())));
+        }
+        if t.facts.production {
+            let margin = egui::Margin::symmetric(6, 0);
+            let frame = egui::Frame::new().stroke(egui::Stroke::new(1.0, warn)).corner_radius(4.0).inner_margin(margin);
+            frame.show(ui, |ui| show(ui, egui::RichText::new("Production").color(warn)));
+        }
+        if !t.facts.about.is_empty() {
+            show(ui, egui::RichText::new(t.facts.about.join(", ")).color(weak));
+        }
+    });
+    if t.total > 0 {
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2((ui.available_width() * 0.4).min(14.0 * body), 6.0), egui::Sense::hover());
+            ui.painter().rect_filled(rect, 3.0, ui.visuals().widgets.inactive.weak_bg_fill);
+            let part = rect.width() * t.done as f32 / t.total as f32;
+            ui.painter().rect_filled(rect.with_max_x(rect.left() + part), 3.0, ui.visuals().hyperlink_color);
+            ui.add_space(body / 2.0);
+            let text = crate::tr!("ticket-steps", done = t.done, n = t.total);
+            ui.add(egui::Label::new(egui::RichText::new(text).color(weak)).selectable(false));
+        });
+    }
+    ui.add_space(GAP * body);
 }
 
 /// What a click in the preview asks the note for.
@@ -229,13 +309,19 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
         match block {
             Block::Heading(level, spans) => {
                 if i > 0 {
-                    ui.add_space((1.0 - GAP) * body);
+                    // More room above a section than below it, so the heading belongs to its text.
+                    ui.add_space((if level <= 2 { 1.6 } else { 1.0 } - GAP) * body);
                 }
                 inline(ui, &spans, Some(heading_size(level, body)), base);
-                if level <= 2 {
+                // Only the title has a line: size and room are enough for the others.
+                if level == 1 {
                     let y = ui.min_rect().bottom() + 2.0;
                     ui.painter().hline(ui.max_rect().x_range(), y, ui.visuals().widgets.noninteractive.bg_stroke);
                     ui.add_space(4.0);
+                }
+                if let Some(ticket) = d.ticket.take() {
+                    ui.add_space(GAP * body);
+                    ticket_ui(ui, ticket, body);
                 }
             }
             Block::Paragraph(spans) => inline(ui, &spans, None, base),
@@ -296,21 +382,30 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
                             }
                         }
                     });
-                // A small button in the top right corner copies the code as it is, ready to paste in a shell.
-                let corner = frame.response.rect.right_top() + egui::vec2(-4.0, 4.0);
-                let button = egui::Button::new(egui::RichText::new(crate::tr!("preview-copy")).small()).small();
-                let size = egui::vec2(48.0, body);
-                let at = egui::Rect::from_min_size(corner - egui::vec2(size.x, 0.0), size);
+                // A button in the top right corner copies the code as it is, ready to paste in a shell.
+                let font = egui::TextStyle::Button.resolve(ui.style());
+                let width = |ui: &egui::Ui, text: &str| {
+                    let galley = ui.painter().layout_no_wrap(text.to_string(), font.clone(), egui::Color32::PLACEHOLDER);
+                    galley.size().x + 2.0 * ui.spacing().button_padding.x + 4.0
+                };
+                let (word, high) = (crate::tr!("preview-copy"), ui.spacing().interact_size.y + 2.0);
+                let right = frame.response.rect.right_top() + egui::vec2(-4.0, 4.0);
+                let at = egui::Rect::from_min_size(right - egui::vec2(width(ui, &word), 0.0), egui::vec2(width(ui, &word), high));
                 let copy = crate::markdown::code_to_copy(&lang, &text);
                 let tip = if copy == text { crate::tr!("preview-copy-block") } else { crate::tr!("preview-copy-commands") };
-                if ui.place(at, button).on_hover_text(tip).clicked() {
+                if ui.place(at, egui::Button::new(word)).on_hover_text(tip).clicked() {
                     ui.ctx().copy_text(copy.clone());
                 }
-                // Notes, not the help, get a Run button left of Copy for shell blocks.
+                // Notes, not the help, get a Run button for shell blocks. It has an icon and stands apart from Copy,
+                // as a slip between the two would matter.
                 if d.base.is_some() && runnable(&lang) {
-                    let run = egui::Button::new(egui::RichText::new(crate::tr!("preview-run")).small()).small();
-                    let left = egui::Rect::from_min_size(at.min - egui::vec2(size.x + 4.0, 0.0), size);
-                    if ui.place(left, run).on_hover_text(crate::tr!("preview-run-hover")).clicked() {
+                    let word = crate::tr!("preview-run");
+                    let text = format!("{} {word}", egui_phosphor::regular::TERMINAL_WINDOW);
+                    let size = egui::vec2(width(ui, &text), high);
+                    let left = egui::Rect::from_min_size(at.min - egui::vec2(size.x + RUN_GAP, 0.0), size);
+                    let run = ui.place(left, egui::Button::new(text));
+                    run.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &word));
+                    if run.on_hover_text(crate::tr!("preview-run-hover")).clicked() {
                         d.clicked = Some(Click::Run(copy, range.end));
                     }
                 }
@@ -331,7 +426,7 @@ fn blocks_ui(ui: &mut egui::Ui, blocks: Vec<(Block, std::ops::Range<usize>)>, d:
                             if let Some(title) = title {
                                 ui.label(bold(egui::RichText::new(title.to_uppercase()), has_bold(ui), false).color(title_color));
                             }
-                            let mut nested = Draw { theme: d.theme, body, text: d.text, mark: None, marked: None, target: None, clicked: None, base };
+                            let mut nested = Draw { theme: d.theme, body, text: d.text, mark: None, marked: None, target: None, clicked: None, base, ticket: None };
                             blocks_ui(ui, inner, &mut nested);
                             if d.clicked.is_none() {
                                 d.clicked = nested.clicked;
@@ -642,7 +737,7 @@ mod tests {
         let keep = out.clone();
         let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(width, 900.0)).build_ui(move |ui| {
             let body = ui.text_style_height(&egui::TextStyle::Body);
-            let (rect, _) = super::show(ui, &text, 1, None, None, None, &[]);
+            let (rect, _) = super::show(ui, &text, 1, None, None, None, &[], None);
             keep.set((body, rect));
         });
         h.run();
@@ -705,11 +800,11 @@ mod tests {
     }
 
     #[test]
-    fn rule_under_h1_and_h2_only() {
+    fn rule_under_the_title_only() {
         let (h, _, _) = shown("# Alpha\n\n## Bravo\n\n### Charlie\n\nText.\n", 700.0);
         let r: Vec<_> = ["Alpha", "Bravo", "Charlie", "Text."].into_iter().map(|t| label_rect(&h, t)).collect();
         assert_eq!(lines_between(&h, r[0].bottom(), r[1].top()), 1, "no line under H1");
-        assert_eq!(lines_between(&h, r[1].bottom(), r[2].top()), 1, "no line under H2");
+        assert_eq!(lines_between(&h, r[1].bottom(), r[2].top()), 0, "a line under H2");
         assert_eq!(lines_between(&h, r[2].bottom(), r[3].top()), 0, "a line under H3");
     }
 
@@ -803,7 +898,7 @@ mod tests {
         let lines: String = (1..=12).map(|n| format!("line {n}\n")).collect();
         let text = format!("```console\n{lines}```\n\nAfter the block.\n");
         let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(700.0, 900.0)).build_ui(move |ui| {
-            super::show(ui, &text, 1, None, None, None, &[]);
+            super::show(ui, &text, 1, None, None, None, &[], None);
         });
         h.run();
         let rect = |start: &str| {
@@ -852,7 +947,7 @@ mod tests {
             if ui.ctx().fonts(|f| f.families().contains(&crate::fonts::editor_family(false))) {
                 crate::fonts::editor_style(ui.style_mut(), 14.0);
             }
-            super::show(ui, &text, 1, None, None, None, &[]);
+            super::show(ui, &text, 1, None, None, None, &[], None);
         });
         h.ctx.set_fonts(crate::fonts::definitions(None, None));
         h.run();
@@ -877,7 +972,7 @@ mod tests {
     fn shown_in(text: &str, base: &std::path::Path) -> egui_kittest::Harness<'static> {
         let (text, base) = (text.to_string(), base.to_path_buf());
         let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(700.0, 900.0)).build_ui(move |ui| {
-            super::show(ui, &text, 1, None, None, Some(&base), &[]);
+            super::show(ui, &text, 1, None, None, Some(&base), &[], None);
         });
         for _ in 0..20 {
             h.run();
@@ -896,7 +991,7 @@ mod tests {
     fn shown_drawn(text: &str, width: f32) -> egui_kittest::Harness<'static> {
         let text = text.to_string();
         let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(width, 900.0)).build_ui(move |ui| {
-            super::show(ui, &text, 1, None, None, None, &[]);
+            super::show(ui, &text, 1, None, None, None, &[], None);
         });
         for _ in 0..100 {
             h.run();
@@ -917,7 +1012,7 @@ mod tests {
     fn shown_settled(text: &str, width: f32, dark: bool) -> egui_kittest::Harness<'static> {
         let text = text.to_string();
         let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(width, 900.0)).build_ui(move |ui| {
-            super::show(ui, &text, 1, None, None, None, &[]);
+            super::show(ui, &text, 1, None, None, None, &[], None);
         });
         if dark {
             h.ctx.set_theme(egui::Theme::Dark);
@@ -1028,7 +1123,7 @@ mod tests {
         let text = "```mermaid\nflowchart TD\n  Q[Only here] --> R[Once]\n```\n";
         super::super::diagrams::pause("flowchart TD\n  Q[Only here] --> R[Once]", true);
         let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(700.0, 900.0)).build_ui(move |ui| {
-            super::show(ui, text, 1, None, None, None, &[]);
+            super::show(ui, text, 1, None, None, None, &[], None);
         });
         h.run();
         assert!(has_label(&h, "flowchart TD"), "no source while drawing");

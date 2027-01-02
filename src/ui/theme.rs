@@ -144,19 +144,10 @@ pub(super) fn visuals(dark: bool) -> egui::Visuals {
     w.open.fg_stroke.color = p.text;
     w.hovered.fg_stroke.color = p.strong;
     w.active.fg_stroke.color = p.strong;
+    // Late work and errors, then what needs care. The pure red and orange of egui are hard to read as small text.
+    let rgb = Color32::from_rgb;
+    (v.error_fg_color, v.warn_fg_color) = if dark { (rgb(0xff, 0x7b, 0x72), rgb(0xf0, 0xa0, 0x30)) } else { (rgb(0xb4, 0x1c, 0x1c), rgb(0x92, 0x4c, 0x00)) };
     v
-}
-
-/// Fill and hover fill of a tab with unsaved text. One red reads on both panels, with white text on it.
-pub(super) fn unsaved(_dark: bool) -> (Color32, Color32) {
-    (Color32::from_rgb(0xd3, 0x2f, 0x2f), Color32::from_rgb(0xc6, 0x28, 0x28))
-}
-
-/// Fill and text of the project field: red while the note would be saved as `unknown`, green once a project is typed.
-/// Solid colours with white text, as the unsaved tab, so they read on both panels.
-pub(super) fn project_field(known: bool) -> (Color32, Color32) {
-    let fill = if known { Color32::from_rgb(0x2e, 0x7d, 0x32) } else { Color32::from_rgb(0xd3, 0x2f, 0x2f) };
-    (fill, Color32::WHITE)
 }
 
 /// Background of the note preview and of code in it: a page that stands out from the window.
@@ -207,17 +198,6 @@ mod tests {
     }
 
     #[test]
-    fn project_field_colours_read_with_white_text() {
-        let (red, fg) = project_field(false);
-        assert_eq!((red, fg), (hex(0xd32f2f), Color32::WHITE));
-        let (green, fg) = project_field(true);
-        assert_eq!((green, fg), (hex(0x2e7d32), Color32::WHITE));
-        for bg in [red, green] {
-            assert!(contrast(bg, fg) >= 4.5, "{bg:?}: {}", contrast(bg, fg));
-        }
-    }
-
-    #[test]
     fn colours_are_palette_a() {
         for (dark, text, weak, strong, panel, editor, button, accent, link) in [
             (true, 0xe3e3e3, 0xa0a0a0, 0xffffff, 0x202124, 0x17181a, 0x34363a, 0x2f6fb0, 0x7ab8ff),
@@ -260,15 +240,24 @@ mod tests {
     }
 
     #[test]
-    fn unsaved_red_reads_in_both_themes() {
+    fn warnings_read_as_small_text() {
         for dark in [true, false] {
-            let (fill, hover) = unsaved(dark);
-            for bg in [fill, hover] {
-                assert!(contrast(Color32::WHITE, bg) >= 4.5, "white on red, dark {dark}: {}", contrast(Color32::WHITE, bg));
+            let v = visuals(dark);
+            for color in [v.error_fg_color, v.warn_fg_color] {
+                for bg in [v.panel_fill, preview(dark).0] {
+                    assert!(contrast(color, bg) >= 4.5, "{color:?} on {bg:?}, dark {dark}: {}", contrast(color, bg));
+                }
             }
-            assert_ne!(fill, hover, "hover shows no change, dark {dark}");
-            let panel = visuals(dark).panel_fill;
-            assert!(contrast(fill, panel) >= 3.0, "red on the panel, dark {dark}: {}", contrast(fill, panel));
+        }
+    }
+
+    #[test]
+    fn unsaved_dot_shows_on_tabs() {
+        for dark in [true, false] {
+            let v = visuals(dark);
+            for bg in [v.panel_fill, v.widgets.hovered.weak_bg_fill] {
+                assert!(contrast(v.hyperlink_color, bg) >= 3.0, "dot, dark {dark}: {}", contrast(v.hyperlink_color, bg));
+            }
         }
     }
 

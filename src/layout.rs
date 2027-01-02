@@ -24,8 +24,8 @@ pub struct Layout {
     /// The regex toggles of the find bar and of the notes search.
     pub find_regex: bool,
     pub search_regex: bool,
-    /// The notes show as a list while browsing, and as a tree in a search. Off is the default layout.
-    pub browse_list: bool,
+    /// The notes show as a tree while browsing, or in a search. Off is the default layout, a list by day.
+    pub browse_tree: bool,
     pub search_tree: bool,
     /// Name of the last pasted picture, without `.png`, so the next one goes on with its series.
     pub last_picture: Option<String>,
@@ -75,7 +75,7 @@ impl Layout {
                 "active" => l.active = value.parse().unwrap_or(0),
                 "find_regex" => l.find_regex = value == "on",
                 "search_regex" => l.search_regex = value == "on",
-                "browse_list" => l.browse_list = value == "on",
+                "browse_tree" => l.browse_tree = value == "on",
                 "search_tree" => l.search_tree = value == "on",
                 "last_picture" if picture(value) => l.last_picture = Some(value.to_string()),
                 _ => {}
@@ -104,7 +104,7 @@ impl Layout {
         let toggles = [
             ("find_regex", self.find_regex),
             ("search_regex", self.search_regex),
-            ("browse_list", self.browse_list),
+            ("browse_tree", self.browse_tree),
             ("search_tree", self.search_tree),
         ];
         for (key, on) in toggles {
@@ -142,7 +142,7 @@ mod tests {
             active: 1,
             find_regex: true,
             search_regex: false,
-            browse_list: true,
+            browse_tree: true,
             search_tree: true,
             last_picture: Some("disk-02".into()),
         };
