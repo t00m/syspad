@@ -30,11 +30,38 @@ fn main() -> ExitCode {
             start(Some(dir), Message::Open { notes, reports }, Start::Imported(outcome))
         }
         Ok(Command::Pick { notes, project }) => start(notes, Message::Pick(project.clone()), Start::Pick(project)),
+        Ok(Command::New { notes, project, template }) => {
+            let message = Message::New { project: project.clone(), template: template.clone() };
+            start(notes, message, Start::New { project, template })
+        }
+        Ok(Command::Open { notes, note }) => {
+            let dir = notes_dir(notes, &FolderConfig::of_program());
+            // A full path works too, as `--list --json` prints it.
+            let name = std::path::Path::new(&note).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if !dir.join(&name).is_file() {
+                return say(&format!("syspad: no note {name} in {}\n", dir.display()), 1);
+            }
+            start(Some(dir), Message::Note(name.clone()), Start::Note(name))
+        }
+        Ok(Command::Edit { notes, files }) => {
+            let full = |f: &PathBuf| std::path::absolute(f).unwrap_or_else(|_| f.clone()).to_string_lossy().into_owned();
+            let files: Vec<String> = files.iter().map(full).collect();
+            start(notes, Message::Edit(files.clone()), Start::Edit(files))
+        }
+        Ok(Command::List { notes, json }) => listed(syspad::listing::notes(&NoteStore::new(notes_dir(notes, &FolderConfig::of_program())), json)),
+        Ok(Command::Tasks { notes, json }) => {
+            let store = NoteStore::new(notes_dir(notes, &FolderConfig::of_program()));
+            listed(syspad::listing::open_work(&store).map(|work| syspad::listing::tasks(&work, now().date(), json)))
+        }
         Ok(Command::Register) => registration(true),
         Ok(Command::Unregister) => registration(false),
-        Ok(Command::Capture { notes, project, redact, title }) => {
+        Ok(Command::Capture { notes, project, redact, title, template }) => {
             let store = NoteStore::new(notes_dir(notes, &FolderConfig::of_program()));
-            match cli::capture(&store, now(), &project, std::io::stdin().lock(), redact, title.as_deref()) {
+            let template = match template.map(|name| syspad::templates::read(store.dir(), &name)).transpose() {
+                Ok(text) => text,
+                Err(e) => return say(&format!("syspad: {e}\n"), 1),
+            };
+            match cli::capture(&store, now(), &project, std::io::stdin().lock(), redact, title.as_deref(), template.as_deref()) {
                 Ok((meta, hidden)) => {
                     let warn = if redact { format!("syspad: {}\n", import::hidden_line(hidden)) } else { String::new() };
                     print(&format!("{}\n", meta.path.display()), &warn);
@@ -43,14 +70,19 @@ fn main() -> ExitCode {
                 Err(e) => say(&format!("syspad: can't save to {}: {e}\n", store.dir().display()), 1),
             }
         }
-        Ok(Command::Run { notes, project, command, redact }) => {
+        Ok(Command::Run { notes, project, command, redact, title, template }) => {
             let store = NoteStore::new(notes_dir(notes, &FolderConfig::of_program()));
+            // Before the command runs, so a wrong name loses no output.
+            let template = match template.map(|name| syspad::templates::read(store.dir(), &name)).transpose() {
+                Ok(template) => template,
+                Err(e) => return say(&format!("syspad: {e}\n"), 1),
+            };
             let ran = match syspad::run::execute(&command) {
                 Ok(ran) => ran,
                 Err(e) => return say(&format!("syspad: can't run the command: {e}\n"), 1),
             };
             let now = now();
-            let text = syspad::run::note_text(&command, &syspad::templates::Vars::here(now).host, now, &ran);
+            let text = syspad::run::note_from(&command, &syspad::templates::Vars::here(now), now, &ran, title.as_deref(), template.as_deref());
             let (text, hidden) = if redact { syspad::redact::redact(&text) } else { (text, 0) };
             let project = syspad::naming::sanitize_project(&project);
             match store.save_new(now, &project, &text) {
@@ -69,6 +101,14 @@ fn main() -> ExitCode {
             }
         }
         Err(e) => say(&format!("syspad: {e}\nTry: syspad --help\n"), 2),
+    }
+}
+
+/// Prints a list, or why there is none.
+fn listed(text: std::io::Result<String>) -> ExitCode {
+    match text {
+        Ok(text) => say(&text, 0),
+        Err(e) => say(&format!("syspad: can't read the notes: {e}\n"), 1),
     }
 }
 
@@ -181,7 +221,7 @@ fn window(dir: PathBuf, folders: FolderConfig, start: Start, server: Option<Serv
         };
         let app = |cc: &eframe::CreationContext| {
             opened.set(true);
-            let mut app = SyspadApp::with_folders(dir.clone(), folders.clone());
+            let mut app = SyspadApp::with_folders(dir.clone(), folders.clone()).follow_desktop(&cc.egui_ctx);
             if let Some(server) = server.take() {
                 app = app.listen(server, &cc.egui_ctx);
             }

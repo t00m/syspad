@@ -154,7 +154,7 @@ impl SyspadApp {
     /// Saves the settings if they changed, and applies a new font, theme and git timing.
     pub(super) fn apply_settings(&mut self, before: &Settings, family: Option<Option<String>>, ctx: &egui::Context) {
         if self.settings.theme != before.theme {
-            ctx.set_theme(super::theme_preference(self.settings.theme));
+            self.apply_theme(ctx);
         }
         if let Some(family) = family.filter(|f| *f != self.settings.font_family) {
             // Saves the settings too; on an unknown font it keeps the old one.

@@ -1,0 +1,11 @@
+{
+  "due": {
+    "one": "%1 fiche à échéance",
+    "other": "%1 fiches à échéance"
+  },
+  "boxes": {
+    "one": "%1 case ouverte",
+    "other": "%1 cases ouvertes"
+  },
+  "failed": "Impossible de lire les notes de syspad"
+}

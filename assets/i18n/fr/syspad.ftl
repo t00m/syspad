@@ -120,6 +120,8 @@ tabs-close = Fermer l'onglet
 tabs-close-all = Fermer tous les onglets
 tabs-close-left = Fermer les onglets à gauche
 tabs-close-right = Fermer les onglets à droite
+switcher-button = { $n } notes ouvertes
+copied-text = Copié : { $text }
 cant-read = Impossible de lire { $path } : { $error }
 note-gone = { $path } n'existe plus. Ctrl+S l'écrit à nouveau
 cant-open = Impossible d'ouvrir { $path } : { $error }
@@ -319,6 +321,8 @@ note-duplicate = Dupliquer
 note-retime = Changer l'horodatage…
 note-bookmark = Ajouter un signet
 note-unbookmark = Retirer le signet
+note-copy-path = Copier le chemin du fichier
+note-copy-name = Copier le nom du fichier
 note-export = Exporter…
 note-export-mdzip = Exporter en MDZip…
 note-export-html = Exporter en HTML…
@@ -326,7 +330,6 @@ note-trash = Mettre à la corbeille
 note-move = Déplacer vers un dépôt
 tasks-filter = Filtrer les tâches
 tasks-due = Échéances
-tasks-overdue = En retard depuis le { $day }
 tasks-due-today = Échéance aujourd'hui
 tasks-due-on = Échéance le { $day }
 tasks-due-count = { $n ->
@@ -385,6 +388,7 @@ retime-cant = Impossible de changer l'horodatage de { $name } : { $error }
 retime-renamed = { $old } renommée en { $new }
 retime-no-bookmarks = Horodatage changé, mais impossible de mettre à jour les signets : { $error }
 sidebar-set-project = Définir le projet…
+sidebar-copy-paths = Copier les chemins des fichiers
 set-project-title = Définir le projet de { $n } notes
 set-project-hint = Saisissez un projet ou choisissez-en un
 set-project-help = Les notes gardent leur texte et leur horodatage. Leurs fichiers prennent le nouveau projet dans leur nom.
@@ -909,6 +913,7 @@ palette-export-html = Exporter en HTML…
 palette-close-tab = Fermer l'onglet
 palette-next-tab = Onglet suivant
 palette-previous-tab = Onglet précédent
+palette-open-notes = Liste des notes ouvertes
 palette-preview = Aperçu
 palette-find = Rechercher dans cette note
 palette-replace = Remplacer dans cette note
@@ -1031,3 +1036,51 @@ meta-change-started = Enregistrement de changement démarré. Enregistrez-le pou
 # Mermaid diagrams in the preview
 preview-diagram = Diagramme
 preview-diagram-error = Impossible de dessiner ce diagramme : { $reason }
+
+run-terminal = Exécuter dans le terminal
+run-terminal-hover = Exécuter dans la fenêtre du terminal, pour les commandes qui demandent un mot de passe ou un écran. La sortie y reste.
+note-agent = Envoyer à l'agent…
+agent-title = Envoyer à l'agent
+agent-about = Votre agent de code s'ouvre avec une copie de { $name }. L'agent peut envoyer son texte à un service en ligne.
+agent-hidden = { $n ->
+    [0] Aucun secret trouvé. Lisez la note avant de l'envoyer.
+    [one] 1 secret est masqué dans la copie. Lisez la note avant de l'envoyer.
+   *[other] { $n } secrets sont masqués dans la copie. Lisez la note avant de l'envoyer.
+}
+agent-hint = Que doit faire l'agent ? Par exemple : trouver la cause de cette erreur
+agent-send = Envoyer
+agent-sent = { $name } envoyée à l'agent
+templates-not-found = Aucun modèle nommé { $name }
+outside-file = Fichier externe
+outside-not-a-file = ce n'est pas un fichier normal
+outside-too-big = il dépasse 5 Mo
+outside-not-text = ce n'est pas du texte UTF-8
+outside-no-pictures = Les images ne peuvent être collées que dans les notes
+
+status-saved = Enregistrée
+status-unsaved = Non enregistrée
+status-note-time = Heure de la note : { $time }
+day-today = Aujourd'hui
+day-yesterday = Hier
+day-other = { $weekday } { $date }
+tasks-late = { $n ->
+    [one] 1 jour de retard
+   *[other] { $n } jours de retard
+}
+tasks-due-in = { $n ->
+    [one] Échéance demain
+   *[other] Échéance dans { $n } jours
+}
+ticket-priority = Priorité { $value }
+ticket-steps = { $n ->
+    [one] { $done } étape sur 1 terminée
+   *[other] { $done } étapes sur { $n } terminées
+}
+editor-fold = { $n ->
+    [one] 1 ligne de métadonnées
+   *[other] { $n } lignes de métadonnées
+}
+editor-fold-hover = Afficher ou masquer le bloc de métadonnées dans l'éditeur
+empty-folder = Ce dossier n'a pas encore de notes.
+empty-new = Écrire une note
+empty-other = Choisir un autre dossier…

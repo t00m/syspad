@@ -32,6 +32,12 @@ pub enum Message {
     Open { notes: Vec<String>, reports: Vec<String> },
     /// Open the file picker; the notes get this project.
     Pick(String),
+    /// Start a new note with this project, from this template if there is one.
+    New { project: String, template: Option<String> },
+    /// Open the note with this file name.
+    Note(String),
+    /// Edit these files where they are. Full paths.
+    Edit(Vec<String>),
 }
 
 /// Result of a start.
@@ -249,6 +255,15 @@ fn encode(token: &str, message: &Message) -> String {
     match message {
         Message::Show => text.push_str("show\n"),
         Message::Pick(project) => text.push_str(&format!("pick {}\n", escape(project))),
+        Message::New { project, template } => {
+            text.push_str(&format!("new {}\n", escape(project)));
+            template.iter().for_each(|t| text.push_str(&format!("template {}\n", escape(t))));
+        }
+        Message::Note(name) => text.push_str(&format!("note {}\n", escape(name))),
+        Message::Edit(files) => {
+            text.push_str("edit\n");
+            files.iter().for_each(|f| text.push_str(&format!("file {}\n", escape(f))));
+        }
         Message::Open { notes, reports } => {
             text.push_str("open\n");
             notes.iter().for_each(|n| text.push_str(&format!("note {}\n", escape(n))));
@@ -267,6 +282,12 @@ fn decode(text: &str, token: &str) -> Option<Message> {
     match kind {
         "show" => Some(Message::Show),
         "pick" => Some(Message::Pick(unescape(value))),
+        "new" => {
+            let template = lines.next().and_then(|l| l.strip_prefix("template ")).map(unescape);
+            Some(Message::New { project: unescape(value), template })
+        }
+        "note" => Some(Message::Note(unescape(value))),
+        "edit" => lines.map(|l| l.strip_prefix("file ").map(unescape)).collect::<Option<_>>().map(Message::Edit),
         "open" => {
             let (mut notes, mut reports) = (Vec::new(), Vec::new());
             for line in lines {
@@ -307,6 +328,10 @@ mod tests {
             Message::Pick("my infra".into()),
             Message::Open { notes: vec!["20261207_090000-a.md".into()], reports: vec!["/t/a\\b\nc: file not found".into()] },
             Message::Open { notes: vec![], reports: vec![] },
+            Message::New { project: String::new(), template: None },
+            Message::New { project: "web 01".into(), template: Some("In\\cident".into()) },
+            Message::Note("20261207_090000-a.md".into()),
+            Message::Edit(vec!["/etc/a b".into(), "/etc/new\nline".into()]),
         ];
         for m in all {
             assert_eq!(decode(&encode("t0k", &m), "t0k"), Some(m));

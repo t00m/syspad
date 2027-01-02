@@ -153,6 +153,11 @@ impl SearchIndex {
         crate::tasks::collect(self.entries.iter().map(|e| (&e.meta, e.text.as_str(), e.props.as_slice())))
     }
 
+    /// What the metadata of each note says about its work.
+    pub fn facts(&self) -> HashMap<PathBuf, crate::tasks::Facts> {
+        self.entries.iter().map(|e| (e.meta.path.clone(), crate::tasks::Facts::of(&e.props))).collect()
+    }
+
     /// The values used in the metadata of the notes.
     pub fn dictionary(&self) -> crate::dictionary::Dictionary {
         crate::dictionary::Dictionary::build(self.entries.iter().map(|e| e.props.as_slice()))

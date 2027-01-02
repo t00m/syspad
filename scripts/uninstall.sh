@@ -29,7 +29,7 @@ set_target "$target"
 # Without it, the program there was not put by install.sh.
 [ -f "$MARKER" ] || die "syspad is not installed in $PREFIX"
 
-files=("$BIN" "$ENTRY" "$ICONS/scalable/apps/syspad.svg")
+files=("$BIN" "$ENTRY" "$EDIT_ENTRY" "$ICONS/scalable/apps/syspad.svg")
 for size in $SIZES; do
     files+=("$ICONS/${size}x$size/apps/syspad.png")
 done

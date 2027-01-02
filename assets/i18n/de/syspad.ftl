@@ -120,6 +120,8 @@ tabs-close = Tab schließen
 tabs-close-all = Alle Tabs schließen
 tabs-close-left = Tabs links schließen
 tabs-close-right = Tabs rechts schließen
+switcher-button = { $n } offene Notizen
+copied-text = Kopiert: { $text }
 cant-read = { $path } kann nicht gelesen werden: { $error }
 note-gone = { $path } ist nicht mehr da. Ctrl+S schreibt die Datei neu
 cant-open = { $path } kann nicht geöffnet werden: { $error }
@@ -319,6 +321,8 @@ note-duplicate = Duplizieren
 note-retime = Zeitstempel ändern…
 note-bookmark = Lesezeichen setzen
 note-unbookmark = Lesezeichen entfernen
+note-copy-path = Dateipfad kopieren
+note-copy-name = Dateinamen kopieren
 note-export = Exportieren…
 note-export-mdzip = Als MDZip exportieren…
 note-export-html = Als HTML exportieren…
@@ -326,7 +330,6 @@ note-trash = In den Papierkorb
 note-move = In Repository verschieben
 tasks-filter = Aufgaben filtern
 tasks-due = Fällig
-tasks-overdue = Überfällig seit { $day }
 tasks-due-today = Heute fällig
 tasks-due-on = Fällig am { $day }
 tasks-due-count = { $n ->
@@ -385,6 +388,7 @@ retime-cant = Der Zeitstempel von { $name } kann nicht geändert werden: { $erro
 retime-renamed = { $old } in { $new } umbenannt
 retime-no-bookmarks = Zeitstempel geändert, aber die Lesezeichen konnten nicht aktualisiert werden: { $error }
 sidebar-set-project = Projekt festlegen…
+sidebar-copy-paths = Dateipfade kopieren
 set-project-title = Projekt von { $n } Notizen festlegen
 set-project-hint = Projekt eingeben oder auswählen
 set-project-help = Die Notizen behalten Text und Zeitstempel. Ihre Dateinamen erhalten das neue Projekt.
@@ -909,6 +913,7 @@ palette-export-html = Als HTML exportieren…
 palette-close-tab = Tab schließen
 palette-next-tab = Nächster Tab
 palette-previous-tab = Vorheriger Tab
+palette-open-notes = Liste der offenen Notizen
 palette-preview = Vorschau
 palette-find = In dieser Notiz suchen
 palette-replace = In dieser Notiz ersetzen
@@ -1031,3 +1036,51 @@ meta-change-started = Änderungseintrag gestartet. Speichern, um ihn zu behalten
 # Mermaid diagrams in the preview
 preview-diagram = Diagramm
 preview-diagram-error = Dieses Diagramm kann nicht gezeichnet werden: { $reason }
+
+run-terminal = Im Terminal ausführen
+run-terminal-hover = Im Terminalfenster ausführen, für Befehle, die ein Passwort oder einen Bildschirm brauchen. Die Ausgabe bleibt dort.
+note-agent = An Agenten senden…
+agent-title = An Agenten senden
+agent-about = Ihr Coding-Agent öffnet sich mit einer Kopie von { $name }. Der Agent kann den Text an einen Onlinedienst senden.
+agent-hidden = { $n ->
+    [0] Keine Geheimnisse gefunden. Lesen Sie die Notiz vor dem Senden.
+    [one] 1 Geheimnis ist in der Kopie verborgen. Lesen Sie die Notiz vor dem Senden.
+   *[other] { $n } Geheimnisse sind in der Kopie verborgen. Lesen Sie die Notiz vor dem Senden.
+}
+agent-hint = Was soll der Agent tun? Etwa: die Ursache dieses Fehlers finden
+agent-send = Senden
+agent-sent = { $name } an den Agenten gesendet
+templates-not-found = Keine Vorlage namens { $name }
+outside-file = Externe Datei
+outside-not-a-file = das ist keine normale Datei
+outside-too-big = sie ist größer als 5 MB
+outside-not-text = sie enthält keinen UTF-8-Text
+outside-no-pictures = Bilder lassen sich nur in Notizen einfügen
+
+status-saved = Gespeichert
+status-unsaved = Nicht gespeichert
+status-note-time = Zeit der Notiz: { $time }
+day-today = Heute
+day-yesterday = Gestern
+day-other = { $weekday }, { $date }
+tasks-late = { $n ->
+    [one] 1 Tag überfällig
+   *[other] { $n } Tage überfällig
+}
+tasks-due-in = { $n ->
+    [one] Morgen fällig
+   *[other] Fällig in { $n } Tagen
+}
+ticket-priority = Priorität { $value }
+ticket-steps = { $n ->
+    [one] { $done } von 1 Schritt erledigt
+   *[other] { $done } von { $n } Schritten erledigt
+}
+editor-fold = { $n ->
+    [one] 1 Zeile Metadaten
+   *[other] { $n } Zeilen Metadaten
+}
+editor-fold-hover = Metadatenblock im Editor ein- oder ausblenden
+empty-folder = Dieser Ordner enthält noch keine Notizen.
+empty-new = Notiz schreiben
+empty-other = Anderen Ordner wählen…

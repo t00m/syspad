@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs a package like a user would, opens the window and removes the package again.
 # It changes the system: run it as root in a fresh container.
-# Usage: packaging/test.sh FILE.deb|FILE.rpm|FILE.AppImage [SCREENSHOT.png]
+# Usage: packaging/test.sh FILE.deb|FILE.rpm|FILE.pkg.tar.zst|FILE.AppImage [SCREENSHOT.png]
 set -euo pipefail
 file=$(realpath "$1")
 shot=${2:-/tmp/syspad.png}
@@ -17,6 +17,9 @@ add() {
         apt-get -qq install -y --no-install-recommends "$@" >/dev/null
     elif command -v dnf >/dev/null; then
         dnf -y -q install --setopt=install_weak_deps=False "$@" >/dev/null
+    elif command -v pacman >/dev/null; then
+        # Files and package names need different commands.
+        if [ -f "$1" ]; then pacman -U --noconfirm "$@" >/dev/null; else pacman -S --needed --noconfirm "$@" >/dev/null; fi
     else
         zypper -q -n install --no-recommends --allow-unsigned-rpm "$@" >/dev/null
     fi
@@ -27,6 +30,8 @@ if grep -qs '^VERSION_CODENAME=bullseye' /etc/os-release; then
     sed -i '/security/d' /etc/apt/sources.list
 fi
 if command -v apt-get >/dev/null; then apt-get -qq update; fi
+# Arch supports no mix of old and new packages.
+if command -v pacman >/dev/null; then pacman -Syu --noconfirm >/dev/null; fi
 if [[ $file == *.AppImage ]]; then
     # An AppImage uses the graphics libraries of the desktop.
     add libegl1 libgl1 libfontconfig1 libwayland-client0 libx11-6 libx11-xcb1 libxcursor1 libxi6 libxkbcommon0 libxkbcommon-x11-0
@@ -63,6 +68,8 @@ if command -v apt-get >/dev/null; then
     add xvfb xauth x11-utils imagemagick desktop-file-utils procps libgl1-mesa-dri
 elif command -v dnf >/dev/null; then
     add xorg-x11-server-Xvfb xwininfo ImageMagick desktop-file-utils procps-ng mesa-dri-drivers
+elif command -v pacman >/dev/null; then
+    add xorg-server-xvfb xorg-xwininfo imagemagick desktop-file-utils procps-ng mesa
 else
     add xorg-x11-server-Xvfb xwininfo ImageMagick desktop-file-utils procps Mesa-dri
 fi
@@ -103,6 +110,8 @@ if [[ $file == *.AppImage ]]; then
     rm -rf "$dir"
 else
     check_entry /usr/share/applications/syspad.desktop '"/usr/bin/syspad"'
+    desktop-file-validate /usr/share/applications/syspad-edit.desktop
+    grep -qxF 'Exec="/usr/bin/syspad" --edit %F' /usr/share/applications/syspad-edit.desktop || fail "no entry to edit files"
 fi
 
 if [[ $file != *.AppImage ]]; then
@@ -110,6 +119,8 @@ if [[ $file != *.AppImage ]]; then
     [ -f /usr/share/icons/hicolor/48x48/apps/syspad.png ] || fail "no icon"
     if command -v apt-get >/dev/null; then
         apt-get -qq remove -y syspad >/dev/null
+    elif command -v pacman >/dev/null; then
+        pacman -R --noconfirm syspad >/dev/null
     else
         rpm -e syspad
     fi

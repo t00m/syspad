@@ -16,6 +16,9 @@ pub(super) enum Command {
     CloseAllTabs,
     NextTab,
     PreviousTab,
+    OpenNotes,
+    CopyPath,
+    CopyName,
     Preview,
     FindInNote,
     ReplaceInNote,
@@ -69,9 +72,9 @@ pub(super) enum Command {
 use Command::*;
 
 impl Command {
-    pub(super) const ALL: [Command; 52] = [
-        Save, NewNote, CloseTab, CloseAllTabs, NextTab, PreviousTab, Preview, FindInNote, ReplaceInNote, SearchNotes, GoToProject, GoToLine, RunShell,
-        Metadata, Outline, Copy, Paste, PasteAsCode, InsertTimestamp, InsertTimeline, RedactSecrets, LinkToNote, SelectAll, Sort, Unique,
+    pub(super) const ALL: [Command; 55] = [
+        Save, NewNote, CloseTab, CloseAllTabs, NextTab, PreviousTab, OpenNotes, Preview, FindInNote, ReplaceInNote, SearchNotes, GoToProject, GoToLine, RunShell,
+        Metadata, Outline, Copy, CopyPath, CopyName, Paste, PasteAsCode, InsertTimestamp, InsertTimeline, RedactSecrets, LinkToNote, SelectAll, Sort, Unique,
         Reverse, Trim, Duplicate, DeleteLines, MoveUp, MoveDown, BackUp, Restore, NotesFolder, ImportFiles, FileTypes,
         SyncWithGit, Settings, Help, About, Rescan, QuickOpen, ViewNotes, ViewBookmarks, ViewTemplates, ViewAttachments, ViewImages, ViewTasks, ViewSearches,
         ChangeTimestamp, ExportHtml, StartChange,
@@ -96,6 +99,9 @@ impl Command {
             CloseAllTabs => crate::tr!("tabs-close-all"),
             NextTab => crate::tr!("palette-next-tab"),
             PreviousTab => crate::tr!("palette-previous-tab"),
+            OpenNotes => crate::tr!("palette-open-notes"),
+            CopyPath => crate::tr!("note-copy-path"),
+            CopyName => crate::tr!("note-copy-name"),
             Preview => crate::tr!("palette-preview"),
             FindInNote => crate::tr!("palette-find"),
             ReplaceInNote => crate::tr!("palette-replace"),
@@ -153,6 +159,8 @@ impl Command {
             CloseTab => "Ctrl+W",
             NextTab => "Ctrl+Tab",
             PreviousTab => "Ctrl+Shift+Tab",
+            OpenNotes => "Ctrl+E",
+            CopyPath => "Ctrl+Shift+C",
             Preview => "Ctrl+P",
             FindInNote => "Ctrl+G",
             ReplaceInNote => "Ctrl+H",
@@ -220,6 +228,9 @@ impl Command {
             CloseAllTabs => app.request(Action::CloseTabs(app.tabs.iter().map(|t| t.id).collect()), ctx),
             NextTab => app.step_tab(1, ctx),
             PreviousTab => app.step_tab(-1, ctx),
+            OpenNotes => super::switcher::open(app),
+            CopyPath => app.copy_active_file(ctx, false),
+            CopyName => app.copy_active_file(ctx, true),
             Preview => app.preview = !app.preview,
             FindInNote => app.open_find(),
             ReplaceInNote => app.open_replace(),

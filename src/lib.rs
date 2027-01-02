@@ -11,6 +11,7 @@ pub mod ui;
 pub mod markdown;
 pub mod links;
 pub mod tasks;
+pub mod listing;
 pub mod html;
 pub mod mermaid;
 pub mod search;
@@ -23,6 +24,7 @@ pub mod opener;
 pub mod backup;
 pub mod import;
 pub mod instance;
+pub mod raise;
 pub mod redact;
 pub mod repos;
 pub mod edit;
@@ -41,9 +43,13 @@ mod contract;
 pub mod dictionary;
 pub mod searches;
 pub mod runbook;
+pub mod omarchy;
+pub mod appearance;
 pub mod layout;
 #[cfg(target_os = "linux")]
 pub mod desktop;
+#[cfg(target_os = "linux")]
+pub mod dragout;
 #[cfg(windows)]
 pub mod register;
 

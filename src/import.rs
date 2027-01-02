@@ -52,6 +52,12 @@ pub enum Start {
     Imported(Outcome),
     /// Open the file picker; the notes get this project.
     Pick(String),
+    /// A new note with this project, from this template if there is one.
+    New { project: String, template: Option<String> },
+    /// The note with this file name.
+    Note(String),
+    /// Files to edit where they are.
+    Edit(Vec<String>),
 }
 
 impl Start {
@@ -59,7 +65,7 @@ impl Start {
     pub fn exit_code(&self) -> u8 {
         match self {
             Start::Imported(out) => out.exit_code(),
-            Start::Plain | Start::Pick(_) => 0,
+            _ => 0,
         }
     }
 }

@@ -18,6 +18,11 @@ Usage:
   syspad [--notes DIR] [-p PROJECT] [--redact] FILE...       copy files into new notes, then open the window
   syspad [--notes DIR] [-p PROJECT] [--redact] --run CMD     run a shell command and save its output as a note
   syspad [--notes DIR] [-p PROJECT] --import                 open the window and pick files to copy into notes
+  syspad [--notes DIR] [-p PROJECT] [--template NAME] --new  open the window with a new note
+  syspad [--notes DIR] --open NOTE                           open the window with this note of the notes folder
+  syspad [--notes DIR] --edit FILE...                        open the window and edit these files where they are
+  syspad [--notes DIR] --list [--json]                       print all notes, newest first
+  syspad [--notes DIR] --tasks [--json]                      print the open records and boxes, due ones first
   syspad --register                                          add syspad to \"Open with\" in Windows Explorer
   syspad --unregister                                        remove syspad from \"Open with\" in Windows Explorer
 
@@ -25,7 +30,9 @@ Options:
   --notes DIR            use this notes folder, for this run only
   -p, --project PROJECT  project of the new notes (default: unknown)
   --redact               hide passwords, tokens and private keys in the new notes
-  -t, --title TITLE      with -: the note gets this heading and keeps the input in a code block
+  -t, --title TITLE      with - or --run: the note gets this heading
+  --template NAME        with --new, --run or -: start the note from this template
+  --json                 with --list or --tasks: print JSON
   --run CMD              run CMD in the shell; the note holds the command, host, exit code and output
   -h, --help             show this help
   -V, --version          show the version
@@ -36,6 +43,8 @@ Examples:
   journalctl -u nginx -p err | syspad -p web01 -t \"nginx errors\" -
   syspad -p web01 --run \"df -h; free -m\"
   syspad -p infra /etc/nginx/nginx.conf
+  syspad -p web01 --template Incident --new
+  syspad --edit /etc/nginx/nginx.conf
 ";
 
 #[derive(Debug, PartialEq)]
@@ -43,10 +52,15 @@ pub enum Command {
     Help,
     Version,
     Window { notes: Option<PathBuf> },
-    Capture { notes: Option<PathBuf>, project: String, redact: bool, title: Option<String> },
+    Capture { notes: Option<PathBuf>, project: String, redact: bool, title: Option<String>, template: Option<String> },
     Import { notes: Option<PathBuf>, project: String, files: Vec<PathBuf>, redact: bool },
     Pick { notes: Option<PathBuf>, project: String },
-    Run { notes: Option<PathBuf>, project: String, command: String, redact: bool },
+    Run { notes: Option<PathBuf>, project: String, command: String, redact: bool, title: Option<String>, template: Option<String> },
+    New { notes: Option<PathBuf>, project: String, template: Option<String> },
+    Open { notes: Option<PathBuf>, note: String },
+    Edit { notes: Option<PathBuf>, files: Vec<PathBuf> },
+    List { notes: Option<PathBuf>, json: bool },
+    Tasks { notes: Option<PathBuf>, json: bool },
     Register,
     Unregister,
 }
@@ -58,6 +72,9 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
     let (mut files, mut register, mut others, mut redact) = (Vec::new(), None, false, false);
     let mut command: Option<String> = None;
     let mut title: Option<String> = None;
+    let (mut template, mut note, mut json) = (None::<String>, None::<String>, false);
+    // The first of --new, --open, --edit, --list and --tasks; they don't mix with each other.
+    let mut mode: Option<&'static str> = None;
     while let Some(arg) = args.next() {
         let text = arg.to_string_lossy().into_owned();
         if !text.starts_with('-') {
@@ -81,6 +98,19 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
             "--import" => pick = true,
             "--redact" => redact = true,
             "-t" | "--title" => title = Some(value()?.to_string_lossy().into_owned()),
+            "--template" => template = Some(value()?.to_string_lossy().into_owned()),
+            "--json" => json = true,
+            "--new" | "--open" | "--edit" | "--list" | "--tasks" => {
+                let known = ["--new", "--open", "--edit", "--list", "--tasks"];
+                let this = known.into_iter().find(|k| *k == name).unwrap_or_default();
+                if this == "--open" {
+                    note = Some(value()?.to_string_lossy().into_owned());
+                }
+                match mode {
+                    Some(first) if first != this => return Err(format!("{first} and {this} can't be used together")),
+                    _ => mode = Some(this),
+                }
+            }
             "--run" => command = Some(value()?.to_string_lossy().into_owned()),
             "--register" | "--unregister" if register.is_none() => {
                 others |= inline.is_some();
@@ -105,14 +135,42 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
             Ok(Command::Unregister)
         };
     }
-    if title.is_some() && !capture {
-        return Err("-t only works with -".into());
+    if let Some(mode) = mode {
+        if capture || pick || redact || title.is_some() || command.is_some() || (!files.is_empty() && mode != "--edit") {
+            return Err(format!("{mode} can't be used with -, -t, --redact, --run, --import{}", if mode == "--edit" { "" } else { " or files" }));
+        }
+        if project.is_some() && mode != "--new" {
+            return Err(format!("{mode} takes no project"));
+        }
+        if template.is_some() && mode != "--new" {
+            return Err("--template only works with --new, --run or -".into());
+        }
+        if json && mode != "--list" && mode != "--tasks" {
+            return Err("--json only works with --list or --tasks".into());
+        }
+        return match mode {
+            "--new" => Ok(Command::New { notes, project: project.unwrap_or_default(), template }),
+            "--open" => Ok(Command::Open { notes, note: note.unwrap_or_default() }),
+            "--edit" if files.is_empty() => Err("--edit needs a file".into()),
+            "--edit" => Ok(Command::Edit { notes, files }),
+            "--list" => Ok(Command::List { notes, json }),
+            _ => Ok(Command::Tasks { notes, json }),
+        };
+    }
+    if json {
+        return Err("--json only works with --list or --tasks".into());
+    }
+    if template.is_some() && !capture && command.is_none() {
+        return Err("--template only works with --new, --run or -".into());
+    }
+    if title.is_some() && !capture && command.is_none() {
+        return Err("-t only works with - or --run".into());
     }
     if let Some(command) = command {
         if capture || pick || !files.is_empty() {
             return Err("--run can't be used with -, files or --import".into());
         }
-        return Ok(Command::Run { notes, project: project.unwrap_or_default(), command, redact });
+        return Ok(Command::Run { notes, project: project.unwrap_or_default(), command, redact, title, template });
     }
     if redact && !capture && files.is_empty() {
         return Err("--redact only works with -, files or --run".into());
@@ -120,10 +178,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
     match (capture, pick, files.is_empty(), project) {
         (_, true, _, _) if capture || !files.is_empty() => Err("--import can't be used with - or files".into()),
         (true, _, false, _) => Err("- and files can't be used together".into()),
-        (true, _, _, project) => Ok(Command::Capture { notes, project: project.unwrap_or_default(), redact, title }),
+        (true, _, _, project) => Ok(Command::Capture { notes, project: project.unwrap_or_default(), redact, title, template }),
         (_, true, _, project) => Ok(Command::Pick { notes, project: project.unwrap_or_default() }),
         (_, _, false, project) => Ok(Command::Import { notes, project: project.unwrap_or_default(), files, redact }),
-        (_, _, true, Some(_)) => Err("-p only works with -, files, --import or --run".into()),
+        (_, _, true, Some(_)) => Err("-p only works with -, files, --new, --import or --run".into()),
         (_, _, true, None) => Ok(Command::Window { notes }),
     }
 }
@@ -131,6 +189,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
 /// Saves everything the reader gives as a new note. Bad UTF-8 bytes become U+FFFD.
 /// With `redact`, secrets are hidden first; the count says how many.
 /// With a title, the note gets it as heading, with host and time, and the input goes in a code block.
+/// With the text of a template, the note is that template with the input in it.
+#[allow(clippy::too_many_arguments)]
 pub fn capture(
     store: &NoteStore,
     now: NaiveDateTime,
@@ -138,6 +198,7 @@ pub fn capture(
     mut from: impl Read,
     redact: bool,
     title: Option<&str>,
+    template: Option<&str>,
 ) -> Result<(NoteMeta, usize), SaveError> {
     let mut bytes = Vec::new();
     from.read_to_end(&mut bytes).map_err(|e| io::Error::new(e.kind(), format!("can't read standard input: {e}")))?;
@@ -145,8 +206,13 @@ pub fn capture(
     if text.trim().is_empty() {
         return Err(SaveError::Empty);
     }
+    let vars = crate::templates::Vars::here(now);
     let text = match title {
-        Some(title) => std::borrow::Cow::Owned(crate::run::captured_text(title, &crate::templates::Vars::here(now).host, now, &text)),
+        _ if template.is_some() => {
+            let input = crate::run::captured_block(&vars.host, now, &text);
+            std::borrow::Cow::Owned(crate::templates::with_input(template.unwrap_or_default(), &vars, title, &input))
+        }
+        Some(title) => std::borrow::Cow::Owned(crate::run::captured_text(title, &vars.host, now, &text)),
         None => text,
     };
     let (text, hidden) = if redact { crate::redact::redact(&text) } else { (text.into_owned(), 0) };
@@ -176,12 +242,12 @@ mod tests {
 
     #[test]
     fn dash_captures_with_or_without_project() {
-        assert_eq!(run(&["-p", "infra", "-"]), Ok(Command::Capture { notes: None, project: "infra".into(), redact: false, title: None }));
+        assert_eq!(run(&["-p", "infra", "-"]), Ok(Command::Capture { notes: None, project: "infra".into(), redact: false, title: None, template: None }));
         assert_eq!(
             run(&["-", "--project=a=b", "--notes", "x"]),
-            Ok(Command::Capture { notes: Some("x".into()), project: "a=b".into(), redact: false, title: None })
+            Ok(Command::Capture { notes: Some("x".into()), project: "a=b".into(), redact: false, title: None, template: None })
         );
-        assert_eq!(run(&["-"]), Ok(Command::Capture { notes: None, project: String::new(), redact: false, title: None }));
+        assert_eq!(run(&["-"]), Ok(Command::Capture { notes: None, project: String::new(), redact: false, title: None, template: None }));
     }
 
     #[test]
@@ -193,7 +259,7 @@ mod tests {
 
     #[test]
     fn project_needs_stdin_files_or_import() {
-        assert_eq!(run(&["-p", "infra"]).unwrap_err(), "-p only works with -, files, --import or --run");
+        assert_eq!(run(&["-p", "infra"]).unwrap_err(), "-p only works with -, files, --new, --import or --run");
         assert_eq!(
             run(&["notes.md"]),
             Ok(Command::Import { notes: None, project: String::new(), files: vec!["notes.md".into()], redact: false })
@@ -280,7 +346,7 @@ mod tests {
     fn capture_saves_the_input() {
         let tmp = tempfile::tempdir().unwrap();
         let store = NoteStore::new(tmp.path().join("notes"));
-        let meta = capture(&store, now(), "My Infra", &b"line 1\nbad \xff\n"[..], false, None).unwrap().0;
+        let meta = capture(&store, now(), "My Infra", &b"line 1\nbad \xff\n"[..], false, None, None).unwrap().0;
         assert_eq!(meta.path, tmp.path().join("notes/20261203_100000-my-infra.md"));
         assert_eq!(std::fs::read_to_string(meta.path).unwrap(), "line 1\nbad \u{fffd}\n");
     }
@@ -289,13 +355,13 @@ mod tests {
     fn capture_without_project_is_unknown_and_empty_input_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
         let store = NoteStore::new(tmp.path().to_path_buf());
-        assert_eq!(capture(&store, now(), "", &b"x"[..], false, None).unwrap().0.project, "unknown");
-        assert!(matches!(capture(&store, now(), "", &b" \n"[..], false, None), Err(SaveError::Empty)));
+        assert_eq!(capture(&store, now(), "", &b"x"[..], false, None, None).unwrap().0.project, "unknown");
+        assert!(matches!(capture(&store, now(), "", &b" \n"[..], false, None, None), Err(SaveError::Empty)));
     }
 
     #[test]
     fn redact_flag_with_stdin_and_files() {
-        assert_eq!(run(&["--redact", "-"]), Ok(Command::Capture { notes: None, project: String::new(), redact: true, title: None }));
+        assert_eq!(run(&["--redact", "-"]), Ok(Command::Capture { notes: None, project: String::new(), redact: true, title: None, template: None }));
         assert_eq!(
             run(&["x.txt", "--redact"]),
             Ok(Command::Import { notes: None, project: String::new(), files: vec!["x.txt".into()], redact: true })
@@ -308,11 +374,22 @@ mod tests {
     fn run_takes_a_command() {
         assert_eq!(
             run(&["-p", "web01", "--run", "df -h; free -m", "--redact"]),
-            Ok(Command::Run { notes: None, project: "web01".into(), command: "df -h; free -m".into(), redact: true })
+            Ok(Command::Run { notes: None, project: "web01".into(), command: "df -h; free -m".into(), redact: true, title: None, template: None })
         );
         assert_eq!(
             run(&["--run=uptime"]),
-            Ok(Command::Run { notes: None, project: String::new(), command: "uptime".into(), redact: false })
+            Ok(Command::Run { notes: None, project: String::new(), command: "uptime".into(), redact: false, title: None, template: None })
+        );
+        assert_eq!(
+            run(&["--template", "Incident", "-t", "nginx is down", "--run", "uptime"]),
+            Ok(Command::Run {
+                notes: None,
+                project: String::new(),
+                command: "uptime".into(),
+                redact: false,
+                title: Some("nginx is down".into()),
+                template: Some("Incident".into()),
+            })
         );
         assert!(run(&["--run"]).unwrap_err().contains("needs a value"));
         for args in [&["--run", "x", "-"][..], &["--run", "x", "a.txt"], &["--import", "--run", "x"]] {
@@ -321,32 +398,31 @@ mod tests {
     }
 
     #[test]
-    fn title_needs_stdin() {
+    fn title_needs_stdin_or_a_command() {
         assert_eq!(
             run(&["-t", "nginx errors", "-"]),
-            Ok(Command::Capture { notes: None, project: String::new(), redact: false, title: Some("nginx errors".into()) })
+            Ok(Command::Capture { notes: None, project: String::new(), redact: false, title: Some("nginx errors".into()), template: None })
         );
-        assert_eq!(run(&["--title=x", "a.txt"]).unwrap_err(), "-t only works with -");
-        assert_eq!(run(&["-t", "x", "--run", "uptime"]).unwrap_err(), "-t only works with -");
+        assert_eq!(run(&["--title=x", "a.txt"]).unwrap_err(), "-t only works with - or --run");
     }
 
     #[test]
     fn titled_capture_wraps_the_input() {
         let tmp = tempfile::tempdir().unwrap();
         let store = NoteStore::new(tmp.path().to_path_buf());
-        let (meta, _) = capture(&store, now(), "", &b"err 1\nerr 2\n"[..], false, Some("nginx errors")).unwrap();
+        let (meta, _) = capture(&store, now(), "", &b"err 1\nerr 2\n"[..], false, Some("nginx errors"), None).unwrap();
         let host = crate::templates::Vars::here(now()).host;
         let place = if host.is_empty() { String::new() } else { format!(" on `{host}`") };
         let want = format!("# nginx errors\nCaptured{place} at 2026-12-03 10:00:00.\n\n```\nerr 1\nerr 2\n```\n");
         assert_eq!(std::fs::read_to_string(meta.path).unwrap(), want);
-        assert!(matches!(capture(&store, now(), "", &b"\n"[..], false, Some("t")), Err(SaveError::Empty)));
+        assert!(matches!(capture(&store, now(), "", &b"\n"[..], false, Some("t"), None), Err(SaveError::Empty)));
     }
 
     #[test]
     fn capture_can_hide_secrets() {
         let tmp = tempfile::tempdir().unwrap();
         let store = NoteStore::new(tmp.path().to_path_buf());
-        let (meta, hidden) = capture(&store, now(), "", &b"PASSWORD=hunter2\nHOME=/root\n"[..], true, None).unwrap();
+        let (meta, hidden) = capture(&store, now(), "", &b"PASSWORD=hunter2\nHOME=/root\n"[..], true, None, None).unwrap();
         assert_eq!(hidden, 1);
         assert_eq!(std::fs::read_to_string(meta.path).unwrap(), "PASSWORD=[REDACTED]\nHOME=/root\n");
     }
@@ -358,7 +434,7 @@ mod tests {
         let jobs: Vec<_> = (0..16)
             .map(|i| {
                 let store = NoteStore::new(dir.clone());
-                std::thread::spawn(move || capture(&store, now(), "x", format!("note {i}").as_bytes(), false, None).unwrap())
+                std::thread::spawn(move || capture(&store, now(), "x", format!("note {i}").as_bytes(), false, None, None).unwrap())
             })
             .collect();
         jobs.into_iter().for_each(|j| _ = j.join().unwrap());
@@ -367,5 +443,52 @@ mod tests {
         texts.sort();
         texts.dedup();
         assert_eq!(texts.len(), 16);
+    }
+
+    #[test]
+    fn window_modes() {
+        assert_eq!(run(&["--new"]), Ok(Command::New { notes: None, project: String::new(), template: None }));
+        assert_eq!(
+            run(&["--template=Incident", "-p", "web01", "--new"]),
+            Ok(Command::New { notes: None, project: "web01".into(), template: Some("Incident".into()) })
+        );
+        assert_eq!(run(&["--open", "20261201_090000-a.md"]), Ok(Command::Open { notes: None, note: "20261201_090000-a.md".into() }));
+        assert_eq!(run(&["--edit", "a", "b"]), Ok(Command::Edit { notes: None, files: vec!["a".into(), "b".into()] }));
+        assert_eq!(run(&["--notes", "n", "--list"]), Ok(Command::List { notes: Some("n".into()), json: false }));
+        assert_eq!(run(&["--tasks", "--json"]), Ok(Command::Tasks { notes: None, json: true }));
+    }
+
+    #[test]
+    fn window_modes_do_not_mix() {
+        for (args, want) in [
+            (&["--new", "--list"][..], "--new and --list can't be used together"),
+            (&["--edit"], "--edit needs a file"),
+            (&["--new", "x.txt"], "--new can't be used with"),
+            (&["--list", "-"], "--list can't be used with"),
+            (&["--edit", "x", "-p", "infra"], "--edit takes no project"),
+            (&["--open"], "needs a value"),
+            (&["--json"], "--json only works with"),
+            (&["--new", "--json"], "--json only works with"),
+            (&["--template", "Note"], "--template only works with"),
+            (&["--list", "--template", "Note"], "--template only works with"),
+        ] {
+            let e = run(args).unwrap_err();
+            assert!(e.contains(want), "{args:?}: {e}");
+        }
+    }
+
+    #[test]
+    fn capture_into_a_template() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = NoteStore::new(tmp.path().to_path_buf());
+        let template = "---\nWorkType: Incident\n---\n\n# Title\n\n## Summary\n\n## References\n";
+        let (meta, hidden) = capture(&store, now(), "", &b"{{date}} TOKEN=abc123secret\n"[..], true, Some("Crash of foot"), Some(template)).unwrap();
+        let text = std::fs::read_to_string(meta.path).unwrap();
+        assert_eq!(hidden, 1);
+        assert!(text.contains("\n# Crash of foot\n"), "{text}");
+        assert!(!text.contains("# Title"), "{text}");
+        // The input is not a template: its braces stay.
+        assert!(text.contains("{{date}} TOKEN=[REDACTED]"), "{text}");
+        assert!(text.find("```").unwrap() < text.find("## References").unwrap(), "{text}");
     }
 }

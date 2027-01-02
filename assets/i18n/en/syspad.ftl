@@ -120,6 +120,8 @@ tabs-close = Close tab
 tabs-close-all = Close all tabs
 tabs-close-left = Close tabs to the left
 tabs-close-right = Close tabs to the right
+switcher-button = { $n } open notes
+copied-text = Copied: { $text }
 cant-read = Can't read { $path }: { $error }
 note-gone = { $path } is gone. Ctrl+S writes it again
 cant-open = Can't open { $path }: { $error }
@@ -319,6 +321,8 @@ note-duplicate = Duplicate
 note-retime = Change timestamp…
 note-bookmark = Bookmark
 note-unbookmark = Remove bookmark
+note-copy-path = Copy file path
+note-copy-name = Copy file name
 note-export = Export…
 note-export-mdzip = Export as MDZip…
 note-export-html = Export as HTML…
@@ -326,7 +330,6 @@ note-trash = Move to trash
 note-move = Move to repository
 tasks-filter = Filter tasks
 tasks-due = Due
-tasks-overdue = Overdue since { $day }
 tasks-due-today = Due today
 tasks-due-on = Due { $day }
 tasks-due-count = { $n ->
@@ -385,6 +388,7 @@ retime-cant = Can't change the timestamp of { $name }: { $error }
 retime-renamed = Renamed { $old } to { $new }
 retime-no-bookmarks = Changed the timestamp, but couldn't update bookmarks: { $error }
 sidebar-set-project = Set project…
+sidebar-copy-paths = Copy file paths
 set-project-title = Set the project of { $n } notes
 set-project-hint = Type a project, or pick one
 set-project-help = The notes keep their text and timestamp. Their files get the new project in their names.
@@ -909,6 +913,7 @@ palette-export-html = Export as HTML…
 palette-close-tab = Close tab
 palette-next-tab = Next tab
 palette-previous-tab = Previous tab
+palette-open-notes = List of open notes
 palette-preview = Preview
 palette-find = Find in this note
 palette-replace = Replace in this note
@@ -1031,3 +1036,51 @@ meta-change-started = Change record started. Save it to keep it.
 # Mermaid diagrams in the preview
 preview-diagram = Diagram
 preview-diagram-error = Cannot draw this diagram: { $reason }
+
+run-terminal = Run in terminal
+run-terminal-hover = Run it in your terminal window, for commands that need a password or a screen. Its output stays there.
+note-agent = Send to agent…
+agent-title = Send to agent
+agent-about = Your coding agent opens with a copy of { $name }. The agent may send its text to an online service.
+agent-hidden = { $n ->
+    [0] No secrets were found. Read the note before you send it.
+    [one] 1 secret is hidden in the copy. Read the note before you send it.
+   *[other] { $n } secrets are hidden in the copy. Read the note before you send it.
+}
+agent-hint = What should the agent do? Such as: find the cause of this error
+agent-send = Send
+agent-sent = Sent { $name } to the agent
+templates-not-found = No template named { $name }
+outside-file = Outside file
+outside-not-a-file = it is not a regular file
+outside-too-big = it is larger than 5 MB
+outside-not-text = it is not UTF-8 text
+outside-no-pictures = Pictures can be pasted only into notes
+
+status-saved = Saved
+status-unsaved = Not saved
+status-note-time = Time of the note: { $time }
+day-today = Today
+day-yesterday = Yesterday
+day-other = { $weekday }, { $date }
+tasks-late = { $n ->
+    [one] 1 day late
+   *[other] { $n } days late
+}
+tasks-due-in = { $n ->
+    [one] Due tomorrow
+   *[other] Due in { $n } days
+}
+ticket-priority = { $value } priority
+ticket-steps = { $n ->
+    [one] { $done } of 1 step done
+   *[other] { $done } of { $n } steps done
+}
+editor-fold = { $n ->
+    [one] 1 line of metadata
+   *[other] { $n } lines of metadata
+}
+editor-fold-hover = Show or hide the metadata block in the editor
+empty-folder = This folder has no notes yet.
+empty-new = Write a note
+empty-other = Choose another folder…

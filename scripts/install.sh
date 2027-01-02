@@ -51,12 +51,14 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 sed "s|@BIN@|$BIN|" "$ROOT/assets/syspad.desktop" >"$tmp/syspad.desktop"
+sed "s|@BIN@|$BIN|" "$ROOT/assets/syspad-edit.desktop" >"$tmp/syspad-edit.desktop"
 echo "Made by scripts/install.sh. syspad keeps notes in your home folder while this file is here." >"$tmp/installed"
 
 umask 022
 run install -Dm755 "$binary" "$BIN"
 run install -Dm644 "$tmp/installed" "$MARKER"
 run install -Dm644 "$tmp/syspad.desktop" "$ENTRY"
+run install -Dm644 "$tmp/syspad-edit.desktop" "$EDIT_ENTRY"
 run install -Dm644 "$ROOT/assets/icon.svg" "$ICONS/scalable/apps/syspad.svg"
 for size in $SIZES; do
     png=$ROOT/assets/icons/$size.png

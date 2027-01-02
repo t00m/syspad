@@ -1,0 +1,11 @@
+{
+  "due": {
+    "one": "%1 registro vencido ou para hoje",
+    "other": "%1 registros vencidos ou para hoje"
+  },
+  "boxes": {
+    "one": "%1 caixa aberta",
+    "other": "%1 caixas abertas"
+  },
+  "failed": "Não foi possível ler as notas do syspad"
+}

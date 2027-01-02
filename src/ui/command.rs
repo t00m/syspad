@@ -62,6 +62,17 @@ fn start(d: &mut CommandDialog, ctx: &egui::Context) {
     }
 }
 
+/// The command in the default terminal, which stays open until Enter so the output can be read.
+fn in_terminal(terminal: &std::path::Path, text: &str) -> std::process::Command {
+    const SCRIPT: &str = "sh -c \"$1\"; code=$?; printf '\\n[exit code %s] Enter: ' \"$code\"; read -r _";
+    let mut command = std::process::Command::new(terminal);
+    command.args(["sh", "-c", SCRIPT, "syspad", text]);
+    if let Some(home) = home() {
+        command.current_dir(home);
+    }
+    command
+}
+
 /// The last lines of the text, so a long output stays quick to draw.
 fn tail(text: &str) -> &str {
     let at = text.rmatch_indices('\n').nth(SHOWN_LINES).map_or(0, |(i, _)| i + 1);
@@ -77,7 +88,7 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
         d.result = Some((command, at, started.elapsed().as_secs_f32(), ran));
     }
     let running = d.job.is_some();
-    let (mut close, mut insert) = (false, false);
+    let (mut close, mut insert, mut in_window) = (false, false, false);
     egui::Modal::new(egui::Id::unique("run-command")).show(ctx, |ui| {
         ui.set_width(640.0);
         ui.heading(crate::tr!("run-title"));
@@ -108,6 +119,18 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
                 }
             } else if ui.add_enabled(!d.command.trim().is_empty(), egui::Button::new(crate::tr!("run-run"))).clicked() || enter {
                 start(d, ctx);
+            }
+            if !running
+                && let Some(terminal) = &app.desktop.terminal
+            {
+                let button = egui::Button::new(crate::tr!("run-terminal"));
+                let clicked = ui.add_enabled(!d.command.trim().is_empty(), button).on_hover_text(crate::tr!("run-terminal-hover")).clicked();
+                if clicked {
+                    match super::agent::launch(in_terminal(terminal, d.command.trim())) {
+                        Ok(()) => in_window = true,
+                        Err(e) => d.error = Some(crate::tr!("run-cant", shell = terminal.display().to_string(), error = e.to_string())),
+                    }
+                }
             }
             match (&d.job, &d.result) {
                 (Some((.., started)), _) => {
@@ -163,7 +186,10 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
             close = ui.button(label).clicked();
         });
     });
-    if insert && let Some((command, at, _, ran)) = d.result.take() {
+    if in_window {
+        app.last_command = d.command.trim().to_string();
+        app.command = None;
+    } else if insert && let Some((command, at, _, ran)) = d.result.take() {
         let host = crate::templates::Vars::here(at).host;
         let mut text = run::output_text(&command, &host, at, &ran);
         if d.redact {

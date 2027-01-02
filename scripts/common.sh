@@ -28,6 +28,7 @@ set_target() {
     # Tells syspad to keep notes in the user's home folder. Always next to bin.
     MARKER=$PREFIX/share/syspad/installed
     ENTRY=$DATA/applications/syspad.desktop
+    EDIT_ENTRY=$DATA/applications/syspad-edit.desktop
     ICONS=$DATA/icons/hicolor
 }
 

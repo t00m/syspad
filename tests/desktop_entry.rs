@@ -26,3 +26,17 @@ fn import_action() {
     assert!(action.contains(&"Name=Import into syspad"), "{action:?}");
     assert!(action.contains(&"Exec=\"@BIN@\" --import"), "{action:?}");
 }
+
+#[test]
+fn edit_entry_opens_files_in_place() {
+    let entry = include_str!("../assets/syspad-edit.desktop");
+    for line in ["Exec=\"@BIN@\" --edit %F", "MimeType=text/plain;text/markdown;", "NoDisplay=true"] {
+        assert!(entry.lines().any(|l| l == line), "{line}");
+    }
+}
+
+#[test]
+fn the_arch_package_has_the_same_version() {
+    let build = include_str!("../packaging/arch/PKGBUILD");
+    assert!(build.lines().any(|l| l == concat!("pkgver=", env!("CARGO_PKG_VERSION"))), "update packaging/arch/PKGBUILD");
+}

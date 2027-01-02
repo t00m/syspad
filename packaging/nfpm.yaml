@@ -1,4 +1,4 @@
-# Contents of the .deb and .rpm packages. packaging/package.sh sets the variables.
+# Contents of the .deb, .rpm and Arch packages. packaging/package.sh sets the variables.
 name: syspad
 version: ${VERSION}
 release: "1"
@@ -25,6 +25,9 @@ contents:
     dst: /usr/share/licenses/syspad/LICENSE
     type: license
     packager: rpm
+  - src: LICENSE
+    dst: /usr/share/licenses/syspad/LICENSE
+    packager: archlinux
 
 # syspad loads most libraries at run time, so no tool can find these by itself.
 overrides:
@@ -70,3 +73,17 @@ overrides:
       - mesa-vulkan-drivers
       - xdg-desktop-portal
       - xdg-utils
+  # The same as in packaging/arch/PKGBUILD.
+  archlinux:
+    depends:
+      - fontconfig
+      - gcc-libs
+      - glibc
+      - hicolor-icon-theme
+      - libgl
+      - libx11
+      - libxcursor
+      - libxi
+      - libxkbcommon
+      - libxkbcommon-x11
+      - wayland

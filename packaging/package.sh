@@ -50,16 +50,7 @@ umask 022
 STAGE=target/package/$1
 rm -rf "$STAGE"
 share=$STAGE/usr/share
-icons=$share/icons/hicolor
-install -Dm755 "$binary" "$STAGE/usr/bin/syspad"
-install -Dm644 assets/icon.svg "$icons/scalable/apps/syspad.svg"
-for size in 16 24 32 48 64 128; do
-    install -Dm644 assets/icons/$size.png "$icons/${size}x$size/apps/syspad.png"
-done
-install -Dm644 assets/icon.png "$icons/256x256/apps/syspad.png"
-mkdir -p "$share/syspad" "$share/applications"
-echo "Part of the package. syspad keeps notes in your home folder while this file is here." >"$share/syspad/installed"
-sed "s|@BIN@|/usr/bin/syspad|" assets/syspad.desktop >"$share/applications/syspad.desktop"
+packaging/files.sh "$binary" "$STAGE"
 
 # nfpm does not fill in variables in every field.
 config=$STAGE.yaml
@@ -68,10 +59,18 @@ sed -e "s|\${VERSION}|$VERSION|" -e "s|\${NFPM_ARCH}|$NFPM_ARCH|" -e "s|\${GLIBC
 target/tools/nfpm package -f "$config" -p deb -t dist/
 # No distro with .rpm packages supports 32-bit ARM any more.
 [ "$1" = armv7 ] || target/tools/nfpm package -f "$config" -p rpm -t dist/
+# Arch Linux itself is only for x86_64.
+if [ "$1" = x86_64 ]; then
+    # nfpm gives the folders of a tree modes that pacman warns about.
+    sed '/^ *type: tree$/d' "$config" >"$STAGE-arch.yaml"
+    target/tools/nfpm package -f "$STAGE-arch.yaml" -p archlinux -t dist/
+fi
 
 # An AppImage is a small program followed by a disk image with the files.
 # AppImage tools find the program through PATH, so Exec has no folder.
 entry=$share/applications/syspad.desktop
+# An AppImage offers one entry to the desktop.
+rm "$share/applications/syspad-edit.desktop"
 sed -e '/^TryExec=/d' -e 's|"@BIN@"|syspad|' assets/syspad.desktop >"$entry"
 for line in 'Exec=syspad %F' 'MimeType=text/plain;text/markdown;' 'Exec=syspad --import'; do
     grep -qxF "$line" "$entry" || { echo "The AppImage desktop entry lacks: $line" >&2; exit 1; }

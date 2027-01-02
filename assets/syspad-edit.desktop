@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Edit with syspad
+GenericName=Text Editor
+Comment=Edit text files where they are
+TryExec=@BIN@
+Exec="@BIN@" --edit %F
+Icon=syspad
+Terminal=false
+StartupNotify=false
+StartupWMClass=syspad
+NoDisplay=true
+MimeType=text/plain;text/markdown;

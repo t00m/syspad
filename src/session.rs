@@ -53,6 +53,10 @@ pub struct Session {
     saved_text: String,
     saved_project: String,
     started: bool,
+    /// A file outside the notes folder that this tab edits where it is. `meta` is None then.
+    outside: Option<PathBuf>,
+    /// The file ends its lines with CR LF. The editor has only LF.
+    crlf: bool,
     pub pending: Option<Action>,
 }
 
@@ -66,6 +70,8 @@ impl Session {
             saved_text: String::new(),
             saved_project: String::new(),
             started: false,
+            outside: None,
+            crlf: false,
             pending: None,
         }
     }
@@ -78,7 +84,7 @@ impl Session {
 
     /// True for a new note that holds nothing of the user's.
     pub fn is_blank(&self) -> bool {
-        self.meta.is_none() && (self.text.trim().is_empty() || !self.is_dirty())
+        self.meta.is_none() && self.outside.is_none() && (self.text.trim().is_empty() || !self.is_dirty())
     }
 
     /// Sets the timestamp of a new note when the user starts typing.
@@ -98,12 +104,12 @@ impl Session {
     }
 
     pub fn project_dirty(&self) -> bool {
-        effective(&self.project) != effective(&self.saved_project)
+        self.outside.is_none() && effective(&self.project) != effective(&self.saved_project)
     }
 
     /// True when leaving the note would lose something worth keeping.
     pub fn needs_save(&self) -> bool {
-        self.is_dirty() && (self.meta.is_some() || !self.text.trim().is_empty())
+        self.is_dirty() && (self.meta.is_some() || self.outside.is_some() || !self.text.trim().is_empty())
     }
 
     /// Applies the user's answer. Returns the held action when it may run.
@@ -129,6 +135,11 @@ impl Session {
     /// Writes the note. On error nothing in the session changes.
     /// Refuses to overwrite a file that another program changed.
     pub fn save(&mut self, store: &NoteStore) -> Result<(), SaveError> {
+        if let Some(path) = &self.outside
+            && store.changed(path, &self.on_disk())?
+        {
+            return Err(SaveError::Changed);
+        }
         if let Some(m) = &self.meta
             && store.changed(&m.path, &self.saved_text)?
         {
@@ -140,6 +151,7 @@ impl Session {
     /// Makes the text a new, unsaved note, so the file it came from stays as it is.
     pub fn detach(&mut self, now: NaiveDateTime) {
         self.meta = None;
+        self.outside = None;
         self.timestamp = now;
         self.started = true;
         self.saved_text.clear();
@@ -148,6 +160,11 @@ impl Session {
 
     /// Writes the note, whatever the file holds now.
     pub fn overwrite(&mut self, store: &NoteStore) -> Result<(), SaveError> {
+        if let Some(path) = &self.outside {
+            crate::store::write_atomic(path, &self.ends(&self.text))?;
+            self.saved_text = self.text.clone();
+            return Ok(());
+        }
         // An untouched project keeps its name, so files from other tools are not renamed.
         let project = match &self.meta {
             Some(m) if !self.project_dirty() => m.project.clone(),
@@ -165,6 +182,34 @@ impl Session {
         Ok(())
     }
 
+    /// The file outside the notes folder that this tab edits.
+    pub fn outside(&self) -> Option<&std::path::Path> {
+        self.outside.as_deref()
+    }
+
+    /// Edits this file where it is.
+    pub fn open_outside(&mut self, path: PathBuf, text: String) {
+        // Mixed line ends stay as they are in the text.
+        self.crlf = text.contains("\r\n") && text.matches('\n').count() == text.matches("\r\n").count();
+        self.text = if self.crlf { text.replace("\r\n", "\n") } else { text };
+        self.saved_text = self.text.clone();
+        self.project.clear();
+        self.saved_project.clear();
+        self.meta = None;
+        self.outside = Some(path);
+        self.pending = None;
+    }
+
+    /// The text with the line ends of the file.
+    fn ends(&self, text: &str) -> String {
+        if self.crlf { text.replace('\n', "\r\n") } else { text.to_string() }
+    }
+
+    /// What the file held when it was loaded or saved.
+    pub fn on_disk(&self) -> String {
+        self.ends(&self.saved_text)
+    }
+
     pub fn open(&mut self, meta: NoteMeta, text: String) {
         self.timestamp = meta.timestamp;
         self.project = meta.project.clone();
@@ -172,6 +217,8 @@ impl Session {
         self.text = text.clone();
         self.saved_text = text;
         self.meta = Some(meta);
+        self.outside = None;
+        self.crlf = false;
         self.pending = None;
     }
 
@@ -295,6 +342,34 @@ mod tests {
         s.save(&store).unwrap();
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
         assert!(s.meta.is_some());
+    }
+
+    #[test]
+    fn a_file_outside_is_saved_where_it_is() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = NoteStore::new(tmp.path().join("notes"));
+        let file = tmp.path().join("hosts");
+        fs::write(&file, "a\r\nb\r\n").unwrap();
+        let mut s = Session::new(now());
+        s.open_outside(file.clone(), "a\r\nb\r\n".into());
+        assert_eq!(s.text, "a\nb\n");
+        assert!(!s.is_dirty() && !s.is_blank());
+        s.text.push_str("c\n");
+        s.save(&store).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"a\r\nb\r\nc\r\n");
+        // It may become empty, unlike a note.
+        s.text.clear();
+        assert!(s.needs_save());
+        s.save(&store).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"");
+        fs::write(&file, "other").unwrap();
+        s.text.push('x');
+        assert!(matches!(s.save(&store), Err(SaveError::Changed)));
+        // Keeping both makes the text a note.
+        s.detach(now());
+        s.save(&store).unwrap();
+        assert!(s.meta.is_some() && s.outside().is_none());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "other");
     }
 
     #[test]

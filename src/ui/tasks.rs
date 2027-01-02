@@ -46,20 +46,21 @@ fn node(
 struct Menus<'a> {
     bookmarks: &'a crate::bookmarks::Bookmarks,
     targets: Vec<(usize, String)>,
+    agent: bool,
 }
 
 impl Menus<'_> {
     /// The note menu on a right click, as in the Notes view, with Show in Notes.
     fn attach(&self, resp: &egui::Response, meta: &NoteMeta, clicked: &mut Option<RowAction>) {
         let marked = self.bookmarks.contains(&meta.path);
-        resp.context_menu(|ui| super::sidebar::note_menu(ui, meta, marked, &self.targets, false, clicked));
+        resp.context_menu(|ui| super::sidebar::note_menu(ui, meta, marked, &self.targets, false, self.agent, clicked));
     }
 }
 
 /// A two-line row, as wide as the panel: the main text, then a weak line, or one in `color`.
 fn row(ui: &mut egui::Ui, main: &str, sub: &str, color: Option<egui::Color32>) -> egui::Response {
     let font = egui::TextStyle::Body.resolve(ui.style());
-    let small = egui::TextStyle::Small.resolve(ui.style());
+    let small = super::sidebar::second_font(ui);
     let mut job = egui::text::LayoutJob::default();
     job.append(main, 0.0, egui::TextFormat::simple(font, egui::Color32::PLACEHOLDER));
     let color = color.unwrap_or(ui.visuals().weak_text_color());
@@ -98,12 +99,15 @@ pub(super) fn due_reminder(app: &mut SyspadApp, ui: &mut egui::Ui) {
 }
 
 /// When a record is due, in words, and the color that says how late it is: red when late, orange today.
-fn due_text(ui: &egui::Ui, due: chrono::NaiveDate, today: chrono::NaiveDate) -> (String, Option<egui::Color32>) {
-    let day = due.format("%Y-%m-%d").to_string();
-    match due.cmp(&today) {
-        std::cmp::Ordering::Less => (crate::tr!("tasks-overdue", day = day), Some(ui.visuals().error_fg_color)),
-        std::cmp::Ordering::Equal => (crate::tr!("tasks-due-today"), Some(ui.visuals().warn_fg_color)),
-        std::cmp::Ordering::Greater => (crate::tr!("tasks-due-on", day = day), None),
+pub(super) fn due_text(ui: &egui::Ui, due: chrono::NaiveDate, today: chrono::NaiveDate) -> (String, Option<egui::Color32>) {
+    let days = (due - today).num_days();
+    let late = days.abs();
+    match days {
+        ..0 => (crate::tr!("tasks-late", n = late), Some(ui.visuals().error_fg_color)),
+        0 => (crate::tr!("tasks-due-today"), Some(ui.visuals().warn_fg_color)),
+        1..=14 => (crate::tr!("tasks-due-in", n = days), None),
+        // Far away, a date says more than a number of days.
+        _ => (crate::tr!("tasks-due-on", day = due.format("%Y-%m-%d").to_string()), None),
     }
 }
 
@@ -117,7 +121,7 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
         resp.request_focus();
     }
     let query = app.tasks.query.clone();
-    let menus = Menus { bookmarks: &app.bookmarks, targets: super::transfer::targets(app) };
+    let menus = Menus { bookmarks: &app.bookmarks, targets: super::transfer::targets(app), agent: app.desktop.agent.is_some() };
     let Some((_, work)) = &app.tasks.work else { return };
     let mut open: Option<(NoteMeta, Option<usize>)> = None;
     let mut action: Option<RowAction> = None;
@@ -136,7 +140,8 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 for r in due {
                     let (when, color) = due_text(ui, r.due.expect("filtered"), today);
                     let sub = format!("{when} · {} · {} · {}", r.work, r.status, r.meta.project);
-                    let resp = row(ui, &title(&r.meta), &sub, color);
+                    let day = r.due.map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default();
+                    let resp = row(ui, &title(&r.meta), &sub, color).on_hover_text(crate::tr!("tasks-due-on", day = day));
                     menus.attach(&resp, &r.meta, &mut action);
                     if resp.clicked() {
                         open = Some((r.meta.clone(), None));
@@ -144,7 +149,10 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 }
             });
         }
-        node(ui, "tasks-records", &crate::tr!("tasks-records"), records.len(), true, filtering, |ui| {
+        // Each record shows once: those with a due date are above.
+        let all_due = !records.is_empty() && records.iter().all(|r| r.due.is_some());
+        let records: Vec<_> = records.into_iter().filter(|r| r.due.is_none()).collect();
+        let mut others = |ui: &mut egui::Ui| _ = node(ui, "tasks-records", &crate::tr!("tasks-records"), records.len(), true, filtering, |ui| {
             if records.is_empty() {
                 let tip = crate::tr!("tasks-records-tip");
                 ui.add(egui::Label::new(egui::RichText::new(tip).weak()).wrap());
@@ -158,14 +166,8 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 node(ui, ("tasks-records", *work), work, of.len(), false, filtering, |ui| {
                     for r in of {
                         let priority = r.priority.as_deref().map(|p| format!(" · {p}")).unwrap_or_default();
-                        let mut sub = format!("{} · {}{priority} · {} · {}", r.work, r.status, r.meta.project, r.meta.timestamp.format("%Y-%m-%d"));
-                        let mut color = None;
-                        if let Some(d) = r.due {
-                            let (when, c) = due_text(ui, d, today);
-                            sub = format!("{sub} · {when}");
-                            color = c;
-                        }
-                        let resp = row(ui, &title(&r.meta), &sub, color);
+                        let sub = format!("{} · {}{priority} · {} · {}", r.work, r.status, r.meta.project, r.meta.timestamp.format("%Y-%m-%d"));
+                        let resp = row(ui, &title(&r.meta), &sub, None);
                         menus.attach(&resp, &r.meta, &mut action);
                         if resp.clicked() {
                             open = Some((r.meta.clone(), None));
@@ -174,6 +176,9 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 });
             }
         });
+        if !all_due {
+            others(ui);
+        }
         let boxes: Vec<_> = work
             .boxes
             .iter()

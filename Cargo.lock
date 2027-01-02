@@ -3865,7 +3865,7 @@ dependencies = [
 
 [[package]]
 name = "syspad"
-version = "2.3.2"
+version = "2.4.0"
 dependencies = [
  "chrono",
  "eframe",
@@ -3881,16 +3881,20 @@ dependencies = [
  "image",
  "mermaid-rs-renderer",
  "pulldown-cmark",
+ "raw-window-handle",
  "regex",
  "resvg",
  "rfd",
  "rust-embed",
+ "rustix 1.1.6",
  "serde_json",
  "skrifa",
  "sys-locale",
  "tempfile",
  "unicode-normalization",
+ "wayland-client",
  "winresource",
+ "zbus",
  "zip",
 ]
 

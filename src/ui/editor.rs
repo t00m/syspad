@@ -36,6 +36,10 @@ pub(super) struct Look {
     pub(super) link: egui::Color32,
     pub(super) weak: egui::Color32,
     pub(super) code_bg: egui::Color32,
+    /// The text is not Markdown, so nothing in it is styled.
+    pub(super) plain: bool,
+    /// Bytes at the start that take no room: the folded metadata.
+    pub(super) fold: usize,
 }
 
 impl Look {
@@ -56,6 +60,8 @@ impl Look {
             link: v.hyperlink_color,
             weak: v.weak_text_color(),
             code_bg: v.faint_bg_color,
+            plain: false,
+            fold: 0,
         }
     }
 }
@@ -64,7 +70,23 @@ impl Look {
 pub(super) fn highlight_job(text: &str, look: &Look) -> egui::text::LayoutJob {
     use crate::highlight::Style;
     let mut job = egui::text::LayoutJob::default();
+    if look.plain {
+        job.append(text, 0.0, egui::TextFormat::simple(look.font.clone(), look.text));
+        return job;
+    }
+    if look.fold > 0 {
+        // The text stays, so every position in it stays true. It only gets no height.
+        let hidden = egui::TextFormat {
+            line_height: Some(0.0),
+            ..egui::TextFormat::simple(egui::FontId::new(1.0, look.font.family.clone()), egui::Color32::TRANSPARENT)
+        };
+        job.append(&text[..look.fold], 0.0, hidden);
+    }
     for (range, style) in crate::highlight::spans(text) {
+        let range = range.start.max(look.fold)..range.end;
+        if range.is_empty() {
+            continue;
+        }
         let mut format = egui::TextFormat::simple(look.font.clone(), look.text);
         match style {
             Style::Plain => {}
@@ -98,7 +120,8 @@ pub(super) fn bar_button(ui: &mut egui::Ui, icon: &str, word: &str, selected: Op
     let text = super::sidebar::icon_text(ui, icon, if compact { "" } else { word });
     let resp = match selected {
         Some(on) => ui.add(egui::Button::selectable(on, text)),
-        None => ui.add(egui::Button::new(text)),
+        // Without a frame until the pointer is on it, so the text of the note stands out, not its tools.
+        None => ui.add(egui::Button::new(text).frame_when_inactive(false)),
     };
     resp.widget_info(|| match selected {
         Some(on) => egui::WidgetInfo::selected(egui::Role::Button, true, on, word),
@@ -111,6 +134,11 @@ pub(super) fn bar_button(ui: &mut egui::Ui, icon: &str, word: &str, selected: Op
 pub(super) fn bar_separator(ui: &mut egui::Ui) -> egui::Response {
     let height = ui.spacing().interact_size.y;
     ui.add_sized([2.0, height], egui::Separator::default().vertical().spacing(2.0))
+}
+
+/// Whether the project field gets a warning outline: the note has text, and would be saved under `unknown`.
+pub(super) fn asks_for_project(input: &str, text: &str) -> bool {
+    !project_known(input) && !text.trim().is_empty()
 }
 
 pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
@@ -136,12 +164,36 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         let mut need = PICKER_WIDTH + gap;
         ui.allocate_ui_with_layout(egui::vec2(left_width, 0.0), left, |ui| {
             use egui_phosphor::regular as ph;
+            let word = crate::tr!("editor-save");
             let mut count = |r: egui::Response| {
                 need += r.rect.width() + gap;
                 r
             };
-            picker(app, ui);
-            let save = count(bar_button(ui, ph::FLOPPY_DISK, &crate::tr!("editor-save"), None, compact));
+            match app.session.outside().map(|p| p.display().to_string()) {
+                // A file outside the notes folder has no project: its place shows instead.
+                Some(path) => {
+                    let size = egui::vec2(PICKER_WIDTH, ui.spacing().interact_size.y);
+                    ui.add_sized(size, egui::Label::new(egui::RichText::new(crate::tr!("outside-file")).weak()).truncate()).on_hover_text(path);
+                }
+                None => picker(app, ui),
+            }
+            // The one button that asks for a click: filled while there is something to save.
+            let save = count(
+                ui.scope(|ui| {
+                    if app.session.needs_save() {
+                        let (fill, text) = (ui.visuals().selection.bg_fill, ui.visuals().selection.stroke);
+                        ui.visuals_mut().widgets.inactive.weak_bg_fill = fill;
+                        ui.visuals_mut().widgets.inactive.fg_stroke = text;
+                        let label = super::sidebar::icon_text(ui, ph::FLOPPY_DISK, if compact { "" } else { &word });
+                        let resp = ui.add(egui::Button::new(label));
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &word));
+                        resp
+                    } else {
+                        bar_button(ui, ph::FLOPPY_DISK, &word, None, compact)
+                    }
+                })
+                .inner,
+            );
             if save.on_hover_text(crate::tr!("editor-save-hover")).clicked() {
                 app.save();
             }
@@ -173,9 +225,11 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 app.settings.outline = !app.settings.outline;
                 app.save_settings();
             }
-            let metadata = bar_button(ui, ph::TAG, &crate::tr!("editor-metadata"), Some(app.settings.metadata), compact);
-            if metadata.on_hover_text(crate::tr!("editor-metadata-hover")).clicked() {
-                super::metadata::toggle(app);
+            if super::metadata::applies(app) {
+                let metadata = bar_button(ui, ph::TAG, &crate::tr!("editor-metadata"), Some(app.settings.metadata), compact);
+                if metadata.on_hover_text(crate::tr!("editor-metadata-hover")).clicked() {
+                    super::metadata::toggle(app);
+                }
             }
             let used = start - ui.cursor().right();
             ui.data_mut(|d| d.insert_temp(right_id, used));
@@ -201,9 +255,10 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         let scroll = std::mem::take(&mut app.find.scroll);
         let mark = app.find.current.as_ref().map(|c| (byte_at(&app.session.text, c.start), scroll));
         let goto = app.goto.take();
-        let base = app.store.dir().to_path_buf();
+        let base = app.session.outside().and_then(std::path::Path::parent).unwrap_or(app.store.dir()).to_path_buf();
         let backlinks = app.backlinks().to_vec();
         let tab = app.tabs[app.active].editor;
+        let ticket = super::metadata::applies(app).then(|| super::preview::Ticket::of(&app.session.text)).flatten();
         // The preview is a page of its own colour, with code on a tint that reads on it.
         let (page, code) = super::theme::preview(ui.visuals().dark_mode);
         ui.painter().rect_filled(ui.available_rect_before_wrap(), 0.0, page);
@@ -212,7 +267,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                 let v = ui.visuals_mut();
                 v.faint_bg_color = code;
                 v.code.bg_color = code;
-                super::preview::show(ui, &app.session.text, tab, mark, goto, Some(&base), &backlinks)
+                super::preview::show(ui, &app.session.text, tab, mark, goto, Some(&base), &backlinks, ticket.as_ref())
             })
             .inner;
         match clicked {
@@ -254,7 +309,9 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
         line_keys(app, ui.ctx());
         super::format::format_keys(app, ui.ctx());
     }
-    let look = Look::of(ui.style());
+    let mut look = Look::of(ui.style());
+    look.plain = app.session.outside().is_some_and(|p| !super::outside::is_markdown(p));
+    look.fold = fold_row(app, ui);
     let gutter = gutter_width(app, ui);
     let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
         let mut job = ui.ctx().memory_mut(|m| m.caches.cache::<HighlightCache>().get((buf.as_str(), &look)).clone());
@@ -421,6 +478,52 @@ fn gutter_width(app: &SyspadApp, ui: &egui::Ui) -> f32 {
     (digits + 1.5) * width
 }
 
+/// The metadata block at the start of a note that has text after it: where it ends, and where the text starts.
+fn foldable(text: &str) -> Option<(usize, usize)> {
+    let end = crate::metadata::find(text)?.range.end;
+    let rest = text[end..].trim_start_matches(['\n', '\r']);
+    (!rest.trim().is_empty()).then_some((end, text.len() - rest.len()))
+}
+
+/// A row above the editor that folds and unfolds the metadata. Returns how many bytes of the text are folded.
+/// The metadata unfolds by itself when the cursor or a match goes into it.
+fn fold_row(app: &mut SyspadApp, ui: &mut egui::Ui) -> usize {
+    use egui_phosphor::regular as ph;
+    if !super::metadata::applies(app) {
+        return 0;
+    }
+    let Some((end, start)) = foldable(&app.session.text) else { return 0 };
+    let id = app.tabs[app.active].editor;
+    let chars = app.session.text[..end].chars().count();
+    let inside = ui.memory(|m| m.has_focus(editor_id(app))) && caret(app, ui.ctx()) <= chars;
+    let matched = app.find.open && app.find.current.as_ref().is_some_and(|c| c.start <= chars);
+    if inside || matched {
+        app.unfolded.insert(id);
+    }
+    let open = app.unfolded.contains(&id);
+    let lines = app.session.text[..end].lines().count();
+    let caret_icon = if open { ph::CARET_DOWN } else { ph::CARET_RIGHT };
+    let name = crate::tr!("editor-fold", n = lines);
+    let text = egui::RichText::new(format!("{caret_icon} {name}")).color(ui.visuals().weak_text_color());
+    let resp = ui.add(egui::Button::new(text).frame_when_inactive(false));
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, &name));
+    if resp.on_hover_text(crate::tr!("editor-fold-hover")).clicked() {
+        if open {
+            app.unfolded.remove(&id);
+            // A cursor left inside would open it again.
+            if caret(app, ui.ctx()) <= chars {
+                let at = app.session.text[..start].chars().count();
+                set_cursor(app, ui.ctx(), at);
+            }
+        } else {
+            app.unfolded.insert(id);
+        }
+        // Typing goes on where it was.
+        app.focus_editor = true;
+    }
+    if app.unfolded.contains(&id) { 0 } else { start }
+}
+
 /// Numbers each text line at the first row it takes, right-aligned before `right`.
 fn paint_line_numbers(ui: &egui::Ui, out: &egui::text_edit::TextEditOutput, right: f32) {
     let font = egui::TextStyle::Monospace.resolve(ui.style());
@@ -429,7 +532,8 @@ fn paint_line_numbers(ui: &egui::Ui, out: &egui::text_edit::TextEditOutput, righ
     let rows = &out.galley.rows;
     let numbers = crate::edit::numbered_rows(rows.iter().map(|r| r.ends_with_newline));
     for (row, number) in rows.iter().zip(numbers) {
-        let Some(n) = number else { continue };
+        // A folded line has no height, so no number.
+        let Some(n) = number.filter(|_| row.rect().height() > 2.0) else { continue };
         let y = out.galley_pos.y + row.rect().top();
         ui.painter().text(egui::pos2(right - pad, y), egui::Align2::RIGHT_TOP, n.to_string(), font.clone(), color);
     }
@@ -437,9 +541,9 @@ fn paint_line_numbers(ui: &egui::Ui, out: &egui::text_edit::TextEditOutput, righ
 
 /// Collapsible panel at the right with the headings of the note. A click goes to the heading.
 fn outline(app: &mut SyspadApp, ui: &mut egui::Ui) {
-    // Only a note with headings shows it.
+    // One heading is the title, which needs no list.
     let headings = crate::markdown::outline(&app.session.text);
-    let shows = app.settings.outline && !headings.is_empty();
+    let shows = app.settings.outline && headings.len() > 1;
     let mut open = shows;
     let panel = egui::Panel::right("outline").resizable(true).default_size(app.layout.outline.unwrap_or(240.0)).min_size(140.0);
     let shown = panel.show_collapsible(ui, &mut open, |ui| {
@@ -864,22 +968,18 @@ fn picker(app: &mut SyspadApp, ui: &mut egui::Ui) {
             app.picker.move_highlight(-1, matches.len());
         }
     }
-    // Red while the note would go to `unknown`, green once it has a project.
-    let (fill, text) = super::theme::project_field(project_known(&app.picker.input));
     let edit = egui::TextEdit::singleline(&mut app.picker.input)
         .id(id)
         .desired_width(PICKER_WIDTH)
-        .background_color(fill)
-        .text_color(text)
-        .hint_text(egui::RichText::new(crate::tr!("editor-project")).italics());
-    // Exact size, so the wrapping top bar can never squeeze it. egui paints the hint in the weak text colour,
-    // which would not read on the red: this field gets white for it, the hint keeps its italics.
-    let resp = ui
-        .scope(|ui| {
-            ui.visuals_mut().weak_text_color = Some(text);
-            ui.add_sized([PICKER_WIDTH, ui.spacing().interact_size.y], edit)
-        })
-        .inner
+        .hint_text(crate::tr!("editor-project"));
+    // Exact size, so the wrapping top bar can never squeeze it.
+    let resp = ui.add_sized([PICKER_WIDTH, ui.spacing().interact_size.y], edit);
+    // Only a note with text can land in `unknown` by accident.
+    if asks_for_project(&app.picker.input, &app.session.text) && !resp.has_focus() {
+        let stroke = egui::Stroke::new(1.0, ui.visuals().warn_fg_color);
+        ui.painter().rect_stroke(resp.rect, ui.visuals().widgets.inactive.corner_radius, stroke, egui::StrokeKind::Inside);
+    }
+    let resp = resp
         .on_hover_text(crate::tr!("editor-project-hover"));
     if resp.changed() {
         app.picker.highlight = None;
