@@ -103,6 +103,8 @@ if [[ $file == *.AppImage ]]; then
     rm -rf "$dir"
 else
     check_entry /usr/share/applications/syspad.desktop '"/usr/bin/syspad"'
+    desktop-file-validate /usr/share/applications/syspad-edit.desktop
+    grep -qxF 'Exec="/usr/bin/syspad" --edit %F' /usr/share/applications/syspad-edit.desktop || fail "no entry to edit files"
 fi
 
 if [[ $file != *.AppImage ]]; then

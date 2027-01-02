@@ -1,0 +1,37 @@
+# Maintainer: Tomás Vírseda <t00m@users.noreply.github.com>
+pkgname=syspad
+pkgver=2.4.0
+pkgrel=1
+pkgdesc="Markdown editor for system administrators"
+arch=(x86_64 aarch64)
+url="https://github.com/t00m/syspad"
+license=(GPL-3.0-only)
+# syspad loads most of these at run time.
+depends=(fontconfig gcc-libs glibc hicolor-icon-theme libgl libx11 libxcursor libxi libxkbcommon libxkbcommon-x11 wayland)
+makedepends=(cargo git)
+optdepends=(
+    'git: sync the notes'
+    'xdg-desktop-portal: file dialogs and the light or dark mode of the desktop'
+    'xdg-terminal-exec: run commands in a terminal window'
+    'xdg-utils: open links'
+)
+# C code of the crates built with the LTO of makepkg does not link with Rust.
+options=(!lto)
+source=("git+$url.git#tag=v$pkgver")
+sha256sums=(SKIP)
+
+prepare() {
+    cd syspad
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
+}
+
+build() {
+    cd syspad
+    CARGO_TARGET_DIR=target cargo build --release --frozen
+}
+
+package() {
+    cd syspad
+    packaging/files.sh target/release/syspad "$pkgdir"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

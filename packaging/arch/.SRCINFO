@@ -1,0 +1,30 @@
+pkgbase = syspad
+	pkgdesc = Markdown editor for system administrators
+	pkgver = 2.4.0
+	pkgrel = 1
+	url = https://github.com/t00m/syspad
+	arch = x86_64
+	arch = aarch64
+	license = GPL-3.0-only
+	makedepends = cargo
+	makedepends = git
+	depends = fontconfig
+	depends = gcc-libs
+	depends = glibc
+	depends = hicolor-icon-theme
+	depends = libgl
+	depends = libx11
+	depends = libxcursor
+	depends = libxi
+	depends = libxkbcommon
+	depends = libxkbcommon-x11
+	depends = wayland
+	optdepends = git: sync the notes
+	optdepends = xdg-desktop-portal: file dialogs and the light or dark mode of the desktop
+	optdepends = xdg-terminal-exec: run commands in a terminal window
+	optdepends = xdg-utils: open links
+	options = !lto
+	source = git+https://github.com/t00m/syspad.git#tag=v2.4.0
+	sha256sums = SKIP
+
+pkgname = syspad
