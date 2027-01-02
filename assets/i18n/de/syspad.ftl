@@ -1039,17 +1039,6 @@ preview-diagram-error = Dieses Diagramm kann nicht gezeichnet werden: { $reason 
 
 run-terminal = Im Terminal ausführen
 run-terminal-hover = Im Terminalfenster ausführen, für Befehle, die ein Passwort oder einen Bildschirm brauchen. Die Ausgabe bleibt dort.
-note-agent = An Agenten senden…
-agent-title = An Agenten senden
-agent-about = Ihr Coding-Agent öffnet sich mit einer Kopie von { $name }. Der Agent kann den Text an einen Onlinedienst senden.
-agent-hidden = { $n ->
-    [0] Keine Geheimnisse gefunden. Lesen Sie die Notiz vor dem Senden.
-    [one] 1 Geheimnis ist in der Kopie verborgen. Lesen Sie die Notiz vor dem Senden.
-   *[other] { $n } Geheimnisse sind in der Kopie verborgen. Lesen Sie die Notiz vor dem Senden.
-}
-agent-hint = Was soll der Agent tun? Etwa: die Ursache dieses Fehlers finden
-agent-send = Senden
-agent-sent = { $name } an den Agenten gesendet
 templates-not-found = Keine Vorlage namens { $name }
 outside-file = Externe Datei
 outside-not-a-file = das ist keine normale Datei
@@ -1114,7 +1103,6 @@ ai-guide-done = AGENTS.md ist im Notizordner
 ai-guide-yours = Im Notizordner liegt eine eigene AGENTS.md von dir. Sie wurde nicht geändert.
 ai-cant-save = Speichern nicht möglich: { $error }
 ai-limits = Ein Agent, der auf diesem Computer Dateien lesen oder Befehle ausführen darf, kann Notizen auch ohne Syspad lesen. Diese Auswahl verhindert das nicht.
-ai-log = Was Agenten gelesen haben
 ai-log-empty = Noch nichts.
 preview-similar = Ähnliche Störungen
 tasks-care = Braucht Aufmerksamkeit
@@ -1130,3 +1118,85 @@ tasks-care-record = { $n ->
 }
 tasks-care-copies = Fast gleiche Notizen
 tasks-care-copy = Fast gleich wie: { $title }
+
+note-agent = An KI senden…
+agent-title = An KI senden
+agent-to = An:
+agent-yours = deinen Coding-Agenten
+agent-open = { $name } öffnen
+agent-open-hover = Der Agent öffnet sich mit diesem Text in einem eigenen Fenster, und du machst dort weiter
+agent-here-hover = Die Antwort erscheint hier
+agent-stays = Diese KI läuft auf diesem Computer. Der Text bleibt hier.
+agent-leaves = Dieser Text verlässt deinen Computer und geht an einen Online-Dienst.
+agent-closed = Weggelassen, weil diese Projekte für diese KI geschlossen sind: { $projects }
+agent-hint = Was soll die KI tun? Zum Beispiel: Finde die Ursache dieses Fehlers
+agent-exact = Genau dieser Text wird gesendet. Farbige Teile sind verborgen. Markiere weiteren Text, um ihn zu verbergen.
+agent-hide = Auswahl verbergen
+agent-hide-hover = Verbirgt den markierten Text überall in der Sendung. Deine Notizen ändern sich nicht.
+agent-unhide = Wieder zeigen
+agent-count = Verborgen: { $secrets } Geheimnisse, { $names } Namen. { $size } Zeichen.
+agent-too-long = Der Text ist zu lang. Sende weniger Notizen.
+agent-names-failed = Namen können nicht ersetzt werden, daher kann nichts gesendet werden: { $error }
+agent-send = Senden
+agent-sent = { $n ->
+    [one] { $n } Notiz an den Agenten gesendet
+   *[other] { $n } Notizen an den Agenten gesendet
+}
+agent-no-terminal = Es wurde kein Terminal gefunden, um den Agenten zu öffnen
+agent-asking = Warten auf die Antwort, { $secs } s
+agent-stop = Stopp
+agent-answer = Antwort, wieder mit den echten Namen. Eine KI kann sich irren: Prüfe sie, bevor du sie verwendest.
+agent-cut = Die Antwort war zu lang und endet vorzeitig.
+agent-copy = Kopieren
+agent-again = Neu fragen
+ai-log = Was KI gelesen hat
+ai-yours = Deine KI
+ai-yours-about = Die KI, die syspad fragt, wenn du An KI senden drückst. Nichts wird gesendet, bevor du den Text siehst.
+ai-ask = Fragen
+ai-service-off = Keine KI
+ai-service-command = Anderes Programm
+ai-service-key = { $name }, mit API-Schlüssel
+ai-service-openai = OpenAI oder kompatibel, mit API-Schlüssel
+ai-service-local = Modell auf diesem Computer (Ollama, llama.cpp)
+ai-command = Befehl
+ai-command-hint = Liest die Frage von der Eingabe und gibt die Antwort aus
+ai-address = Adresse
+ai-key = API-Schlüssel
+ai-key-hint = Schlüssel einfügen, um ihn zu speichern
+ai-key-hint-local = Nur wenn dein Server einen verlangt
+ai-key-keep = Schlüssel speichern
+ai-key-keep-hover = Der Schlüssel kommt in den Passwortspeicher des Systems, nie in eine Datei
+ai-key-forget = Schlüssel entfernen
+ai-key-stored = Der Schlüssel ist im Passwortspeicher.
+ai-key-session = Hier gibt es keinen Passwortspeicher. Der Schlüssel bleibt, bis syspad geschlossen wird.
+ai-key-forgotten = Der Schlüssel wurde entfernt.
+ai-key-failed = Der Passwortspeicher hat den Schlüssel nicht entfernt.
+ai-model = Modell
+ai-model-hint = Name des Modells
+ai-model-hint-program = Leer für das übliche
+ai-models = Modelle auflisten
+ai-models-hover = Fragt den Dienst nach seinen Modellen. Es wird keine Notiz gesendet.
+ai-models-pick = Modell wählen
+ai-models-found = { $n ->
+    [one] { $n } Modell gefunden
+   *[other] { $n } Modelle gefunden
+}
+ai-needs = Sie bekommt Notizen aus Projekten mit: { $level }
+ai-names = Namen vor dem Senden ersetzen
+ai-names-hover = Hosts, Adressen und deine eigenen Wörter werden zu HOST-1 oder NAME-1 und in der Antwort zurückverwandelt
+ai-words = Deine eigenen Wörter, etwa Kunden, eines pro Zeile
+ai-words-hint = Acme
+ai-problem-off = Wähle eine KI unter KI und Agenten.
+ai-problem-command = Gib den Befehl ein, der laufen soll.
+ai-problem-model = Wähle ein Modell.
+ai-problem-address = Die Adresse ist ungültig. Sie sieht so aus: https://host/v1.
+ai-problem-http = Diese Adresse braucht https, sonst könnte der Text unterwegs gelesen werden.
+ai-problem-program = Das Programm { $name } ist nicht installiert.
+ai-problem-no-key = Es gibt keinen API-Schlüssel. Speichere einen unter KI und Agenten.
+ai-problem-key = Der Dienst hat den Schlüssel nicht angenommen: { $error }
+ai-problem-service = Der Dienst antwortete mit Fehler { $status }: { $error }
+ai-problem-refused = Die KI wollte darauf nicht antworten.
+ai-problem-empty = Die KI gab keine Antwort.
+ai-problem-time = Die KI brauchte zu lange.
+ai-problem-stopped = Gestoppt
+ai-problem-failed = Es hat nicht geklappt: { $error }

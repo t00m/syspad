@@ -188,7 +188,10 @@ pub struct SyspadApp {
     /// Open `Run a command` dialog, and the last command it ran.
     command: Option<command::CommandDialog>,
     last_command: String,
-    /// The open window that sends a note to the agent of the desktop.
+    /// The AI the user chose, and the keys of services.
+    assistant: crate::assistant::Choice,
+    keys: crate::keys::Keys,
+    /// The open window that sends notes to an AI.
     agent_dialog: Option<agent::AgentDialog>,
     /// How git is started; tests isolate it from the user's git config.
     git_options: crate::git::Options,
@@ -313,6 +316,8 @@ impl SyspadApp {
             messages: None,
             command: None,
             last_command: String::new(),
+            assistant: Default::default(),
+            keys: Default::default(),
             agent_dialog: None,
             git_options: crate::git::Options::default(),
             sync: sync::SyncState::default(),
@@ -349,6 +354,7 @@ impl SyspadApp {
         }
         app.use_drafts(folders.drafts_dir());
         app.repos = folders.repos();
+        app.assistant = crate::assistant::Choice::parse(&folders.text().unwrap_or_default());
         app.folders = Some(folders);
         app.load_look();
         app.remember_repo();

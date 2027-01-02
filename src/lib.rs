@@ -1,4 +1,8 @@
 pub mod access;
+pub mod assistant;
+pub mod keys;
+pub mod names;
+pub mod outgoing;
 pub mod care;
 pub mod mcp;
 pub mod guide;

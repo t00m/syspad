@@ -1039,17 +1039,6 @@ preview-diagram-error = No se puede dibujar este diagrama: { $reason }
 
 run-terminal = Ejecutar en terminal
 run-terminal-hover = Ejecutar en la ventana de terminal, para órdenes que piden una contraseña o necesitan una pantalla. La salida se queda allí.
-note-agent = Enviar al agente…
-agent-title = Enviar al agente
-agent-about = Tu agente de programación se abre con una copia de { $name }. El agente puede enviar su texto a un servicio en línea.
-agent-hidden = { $n ->
-    [0] No se han encontrado secretos. Lee la nota antes de enviarla.
-    [one] 1 secreto está oculto en la copia. Lee la nota antes de enviarla.
-   *[other] { $n } secretos están ocultos en la copia. Lee la nota antes de enviarla.
-}
-agent-hint = ¿Qué debe hacer el agente? Por ejemplo: encontrar la causa de este error
-agent-send = Enviar
-agent-sent = { $name } enviada al agente
 templates-not-found = No hay ninguna plantilla llamada { $name }
 outside-file = Archivo externo
 outside-not-a-file = no es un archivo normal
@@ -1114,7 +1103,6 @@ ai-guide-done = AGENTS.md está en la carpeta de notas
 ai-guide-yours = La carpeta de notas tiene un AGENTS.md tuyo. No se ha cambiado.
 ai-cant-save = No se puede guardar: { $error }
 ai-limits = Un agente que pueda leer archivos o ejecutar comandos en este equipo también puede leer las notas sin Syspad. Estas opciones no lo impiden.
-ai-log = Lo que han leído los agentes
 ai-log-empty = Nada todavía.
 preview-similar = Incidentes parecidos
 tasks-care = Necesitan atención
@@ -1130,3 +1118,85 @@ tasks-care-record = { $n ->
 }
 tasks-care-copies = Casi copias
 tasks-care-copy = Casi igual que: { $title }
+
+note-agent = Enviar a la IA…
+agent-title = Enviar a la IA
+agent-to = Para:
+agent-yours = tu agente de programación
+agent-open = Abrir { $name }
+agent-open-hover = El agente se abre en su propia ventana con este texto y sigues allí
+agent-here-hover = La respuesta se muestra aquí
+agent-stays = Esta IA funciona en este equipo. El texto se queda aquí.
+agent-leaves = Este texto sale de tu equipo y va a un servicio en línea.
+agent-closed = No se incluyen, porque estos proyectos están cerrados para esta IA: { $projects }
+agent-hint = ¿Qué debe hacer la IA? Por ejemplo: busca la causa de este error
+agent-exact = Este es el texto exacto que se envía. Las partes en color están ocultas. Selecciona más texto para ocultarlo.
+agent-hide = Ocultar selección
+agent-hide-hover = Oculta el texto seleccionado en todo lo que se envía. Tus notas no cambian.
+agent-unhide = Mostrar de nuevo
+agent-count = Oculto: { $secrets } secretos, { $names } nombres. { $size } caracteres.
+agent-too-long = El texto es demasiado largo. Envía menos notas.
+agent-names-failed = No se pueden reemplazar los nombres, así que no se puede enviar nada: { $error }
+agent-send = Enviar
+agent-sent = { $n ->
+    [one] { $n } nota enviada al agente
+   *[other] { $n } notas enviadas al agente
+}
+agent-no-terminal = No se encontró un terminal donde abrir el agente
+agent-asking = Esperando la respuesta, { $secs } s
+agent-stop = Detener
+agent-answer = Respuesta, con los nombres reales. Una IA puede equivocarse: compruébala antes de usarla.
+agent-cut = La respuesta era demasiado larga y termina antes de tiempo.
+agent-copy = Copiar
+agent-again = Preguntar de nuevo
+ai-log = Lo que ha leído la IA
+ai-yours = Tu IA
+ai-yours-about = La IA a la que pregunta syspad cuando pulsas Enviar a la IA. No se envía nada antes de que veas el texto.
+ai-ask = Preguntar a
+ai-service-off = Ninguna IA
+ai-service-command = Otro programa
+ai-service-key = { $name }, con una clave de API
+ai-service-openai = OpenAI o compatible, con una clave de API
+ai-service-local = Modelo en este equipo (Ollama, llama.cpp)
+ai-command = Comando
+ai-command-hint = Lee la pregunta de su entrada y escribe la respuesta
+ai-address = Dirección
+ai-key = Clave de API
+ai-key-hint = Pega una clave para guardarla
+ai-key-hint-local = Solo si tu servidor la pide
+ai-key-keep = Guardar clave
+ai-key-keep-hover = La clave va al almacén de contraseñas del sistema, nunca a un archivo
+ai-key-forget = Quitar clave
+ai-key-stored = La clave está en el almacén de contraseñas.
+ai-key-session = Aquí no hay almacén de contraseñas. La clave se conserva hasta que se cierre syspad.
+ai-key-forgotten = Se quitó la clave.
+ai-key-failed = El almacén de contraseñas no quitó la clave.
+ai-model = Modelo
+ai-model-hint = Nombre del modelo
+ai-model-hint-program = Vacío para el habitual
+ai-models = Listar modelos
+ai-models-hover = Pregunta al servicio qué modelos tiene. No se envía ninguna nota.
+ai-models-pick = Elige un modelo
+ai-models-found = { $n ->
+    [one] { $n } modelo encontrado
+   *[other] { $n } modelos encontrados
+}
+ai-needs = Recibe notas de proyectos con el nivel: { $level }
+ai-names = Reemplazar nombres antes de enviar
+ai-names-hover = Equipos, direcciones y tus propias palabras pasan a ser HOST-1 o NAME-1, y vuelven en la respuesta
+ai-words = Tus propias palabras, como clientes, una por línea
+ai-words-hint = Acme
+ai-problem-off = Elige una IA en IA y agentes.
+ai-problem-command = Escribe el comando que se ejecutará.
+ai-problem-model = Elige un modelo.
+ai-problem-address = La dirección no es válida. Tiene la forma https://host/v1.
+ai-problem-http = Esta dirección necesita https, o el texto podría leerse en el camino.
+ai-problem-program = El programa { $name } no está instalado.
+ai-problem-no-key = No hay clave de API. Guarda una en IA y agentes.
+ai-problem-key = El servicio no aceptó la clave: { $error }
+ai-problem-service = El servicio respondió con el error { $status }: { $error }
+ai-problem-refused = La IA no quiso responder a esto.
+ai-problem-empty = La IA no dio respuesta.
+ai-problem-time = La IA tardó demasiado.
+ai-problem-stopped = Detenido
+ai-problem-failed = No funcionó: { $error }

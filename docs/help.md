@@ -571,20 +571,48 @@ An AI reads nothing until you open a project to it. **☰ > AI and agents…** i
 
 **Projects without a choice** sets the rest, new projects included. Set it to **Online AI too** to open everything but the projects you close.
 
-Known passwords, tokens and keys are always hidden. Host names, addresses and names of customers are not, so keep a project closed when its notes must not leave. The choices are in `.syspad.access` in the notes folder. They stay on this computer: sync leaves them out.
+Known passwords, tokens and keys are always hidden. An agent that reads the notes itself sees the names of hosts and customers, so keep a project closed when its notes must not leave. The choices are in `.syspad.access` in the notes folder. They stay on this computer: sync leaves them out.
+
+### Your AI
+
+**Your AI** in the same window is the one syspad asks. It starts at **No AI**. Choose one of these:
+
+- **Claude Code** or **Codex**: the program you have installed, with its own sign-in. For a question from syspad it gets no tools, so it can't read files or run commands.
+- **Another program**: a command that reads the question from its input and prints the answer.
+- **Claude**, **Gemini**, or **OpenAI or compatible**: the service itself, with an API key. The service charges for its use. **List models** shows the models of your key.
+- **Model on this computer**: Ollama, llama.cpp or another server that speaks like OpenAI, at its address. It counts as an AI on this computer only if the address is `localhost`, and not for the `cloud` models of Ollama, which run online.
+
+**Save key** puts an API key in the password store of your system: the keyring on Linux, which needs `secret-tool`, or the Credential Manager of Windows. It never goes to a file. Without a password store, syspad keeps the key until it closes. Services are reached with `curl`.
+
+### Send notes to an AI
+
+**Send to AI…** is in the menu of a note, in the command palette, and below the list when several notes are selected. Notes of projects that are closed to the AI are left out.
+
+1. Write what the AI should do.
+2. Read the text below it. It is exactly what is sent, and its coloured parts are hidden. To hide more, select it and press **Hide selection**. Your notes don't change.
+3. Choose where it goes: the answer can show in the window, or the text opens in your agent, where you go on.
+4. Press **Send**.
+
+With **Replace names before sending**, names get a stand-in such as `HOST-1`, `ADDRESS-1`, `MAIL-1` or `NAME-1`. An answer in the window has the real names again. An agent that opens in its own window keeps the stand-ins.
+
+- syspad finds addresses, hosts with a domain, hosts such as `db01`, and the values of `Server`, `Host`, `Customer`, `Company` and `Author` in any note.
+- **Your own words** adds others, such as customers, one per line. They are in `.syspad.names` in the notes folder and are not synced.
+- It can't know every name. Read the text before you send it.
+
+Claude can pass a question that it declines to another Claude model, which then answers.
 
 ### Connect an agent
 
 An agent such as Claude Code can use your notes as a source. Ask it "how did we fix the full archive area last time?" and it answers with the names of the notes.
 
 1. Open at least one project in **☰ > AI and agents…**.
-2. Press **Copy for Claude Code**, **Copy for Codex**, or the one for another agent, which gives JSON for its MCP settings.
+2. Under **Connect an agent**, press **Copy for Claude Code**, **Copy for Codex**, or the one for another agent, which gives JSON for its MCP settings.
 3. Run the command once in a terminal, and start the agent again.
 
 The agent can search, read a note, follow its links, find similar notes and list open work. It can't change anything. It also gets ready questions, such as a handover of the last days; Claude Code lists them when you type `/`.
 
 - Tick **The agent's AI runs on this computer** before you copy when the agent uses a local model.
-- **What agents read** lists each time an agent used the notes, and which ones. The text of the notes is not kept there.
+- **What AI has read** lists each time an agent used the notes or you sent some, and which ones. The text of the notes is not kept there.
 - **Write AGENTS.md** puts a guide in the notes folder, for agents that read its files themselves. It never replaces a file of your own.
 - An agent that may read files or run commands on your computer can also read the notes without syspad. Your choices here don't stop that.
 
@@ -597,7 +625,7 @@ The agent can search, read a note, follow its links, find similar notes and list
 
 On [Omarchy](https://omarchy.org) syspad follows the theme (see **Theme**), and a second start brings its window to the front from any workspace.
 
-- **Send to agent…** in the menu of a note opens your coding agent with a copy of the note and your request. Passwords, tokens and private keys that syspad knows are hidden in the copy. Read the note first: the agent may send its text to an online service.
+- **Send to AI…** can open your coding agent with the text, without any choice in **Your AI**. See **AI and agents**.
 - The package has a bar widget with the due records, a menu to find notes, and ways to save the clipboard, a crash or an update as a note. Nothing of it runs until you set it up: see `/usr/share/syspad/omarchy/README.md`.
 
 ## Command palette and quick open

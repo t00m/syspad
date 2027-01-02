@@ -2,8 +2,11 @@
 
 use eframe::egui;
 
+use super::agent::{problem_text, service_name};
 use super::SyspadApp;
 use crate::access::{Access, Level};
+use crate::assistant::{self, Choice, Pending, Problem, Service};
+use crate::keys::Kept;
 
 /// Lines of the log in the window.
 const LOG_LINES: usize = 200;
@@ -15,8 +18,27 @@ pub(super) struct AiWindow {
     /// The connected agent uses a model on this computer.
     local: bool,
     log: Vec<String>,
+    /// The AI that syspad asks, as the fields show it.
+    pub(super) choice: Choice,
+    /// A key that is typed and not kept yet.
+    key: String,
+    /// The user's own words to replace, or None if they can't be read.
+    words: Option<String>,
+    /// Something typed here is not saved yet.
+    unsaved: bool,
+    /// Models the service offers.
+    models: Vec<String>,
+    listing: Option<Pending<Result<Vec<String>, Problem>>>,
+    keeping: Option<Pending<KeyWork>>,
     /// What the last button did, and whether it failed.
     message: Option<(String, bool)>,
+}
+
+/// What happened to a key.
+#[derive(Clone, Copy)]
+enum KeyWork {
+    Kept(Kept),
+    Forgotten(bool),
 }
 
 /// An agent whose connect command is known.
@@ -76,7 +98,25 @@ pub(super) fn open(app: &mut SyspadApp) {
         }
     }
     projects.sort();
-    app.ai_window = Some(AiWindow { access, projects, local: false, log: crate::access::read_log(dir, LOG_LINES), message: None });
+    // Words that can't be read must not be replaced by an empty list, so they can't be edited then.
+    let (words, message) = match crate::names::load(dir) {
+        Ok(words) => (Some(words), None),
+        Err(e) => (None, Some((crate::tr!("agent-names-failed", error = e.to_string()), true))),
+    };
+    app.ai_window = Some(AiWindow {
+        access,
+        projects,
+        local: false,
+        log: crate::access::read_log(dir, LOG_LINES),
+        choice: app.assistant.clone(),
+        key: String::new(),
+        words,
+        unsaved: false,
+        models: Vec::new(),
+        listing: None,
+        keeping: None,
+        message,
+    });
 }
 
 /// A list of levels; `None` stands for "as above". Returns the choice made.
@@ -98,13 +138,138 @@ fn level_choice(ui: &mut egui::Ui, id: &str, current: Option<Level>, above: Opti
     chosen.filter(|c| *c != current)
 }
 
+/// Takes what the background work found.
+fn poll(w: &mut AiWindow) {
+    if let Some(result) = w.listing.as_ref().and_then(Pending::poll) {
+        w.listing = None;
+        match result.unwrap_or(Err(Problem::Empty)) {
+            Ok(models) => {
+                w.message = Some((crate::tr!("ai-models-found", n = models.len()), false));
+                w.models = models;
+            }
+            Err(problem) => w.message = Some((problem_text(&problem), true)),
+        }
+    }
+    if let Some(result) = w.keeping.as_ref().and_then(Pending::poll) {
+        w.keeping = None;
+        w.message = Some(match result {
+            Ok(KeyWork::Kept(Kept::Stored)) => (crate::tr!("ai-key-stored"), false),
+            Ok(KeyWork::Kept(Kept::Session)) => (crate::tr!("ai-key-session"), true),
+            Ok(KeyWork::Forgotten(true)) => (crate::tr!("ai-key-forgotten"), false),
+            _ => (crate::tr!("ai-key-failed"), true),
+        });
+    }
+}
+
+/// A label with a one-line field after it.
+fn field(ui: &mut egui::Ui, label: String, text: &mut String, hint: String, secret: bool) {
+    let label = ui.label(label);
+    let edit = egui::TextEdit::singleline(text).desired_width(300.0).hint_text(hint).password(secret);
+    ui.add(edit).labelled_by(label.id);
+}
+
+/// The AI that syspad asks: which one, its model and its key, and the names to replace.
+fn your_ai(ui: &mut egui::Ui, w: &mut AiWindow, keys: &crate::keys::Keys) {
+    let before = w.choice.clone();
+    let ctx = ui.ctx().clone();
+    let woke = move || ctx.request_repaint();
+    egui::Grid::new("ai-yours").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
+        let label = ui.label(crate::tr!("ai-ask"));
+        let combo = egui::ComboBox::from_id_salt("ai-service").selected_text(service_name(w.choice.service)).width(300.0);
+        let combo = combo.show_ui(ui, |ui| {
+            for service in Service::ALL {
+                if ui.selectable_label(w.choice.service == service, service_name(service)).clicked() && w.choice.service != service {
+                    w.choice = Choice { command: w.choice.command.clone(), ..Choice::of(service, w.choice.names) };
+                    w.models.clear();
+                    w.listing = None;
+                    w.key.clear();
+                }
+            }
+        });
+        combo.response.labelled_by(label.id);
+        ui.end_row();
+        let service = w.choice.service;
+        if service == Service::Command {
+            field(ui, crate::tr!("ai-command"), &mut w.choice.command, crate::tr!("ai-command-hint"), false);
+            ui.end_row();
+        }
+        if service.has_own_address() {
+            field(ui, crate::tr!("ai-address"), &mut w.choice.address, service.address().into(), false);
+            ui.end_row();
+        }
+        if service.is_http() {
+            let hint = if service == Service::Local { crate::tr!("ai-key-hint-local") } else { crate::tr!("ai-key-hint") };
+            field(ui, crate::tr!("ai-key"), &mut w.key, hint, true);
+            ui.end_row();
+            ui.label("");
+            ui.horizontal(|ui| {
+                let (account, free) = (w.choice.account(), w.keeping.is_none());
+                let typed = crate::keys::is_valid(w.key.trim());
+                if ui.add_enabled(typed && free, egui::Button::new(crate::tr!("ai-key-keep"))).on_hover_text(crate::tr!("ai-key-keep-hover")).clicked() {
+                    let (keys, key, account) = (keys.clone(), std::mem::take(&mut w.key).trim().to_string(), account.clone());
+                    w.keeping = Some(Pending::start(woke.clone(), move |_| KeyWork::Kept(keys.keep(&account, &key))));
+                }
+                if ui.add_enabled(free, egui::Button::new(crate::tr!("ai-key-forget"))).clicked() {
+                    let keys = keys.clone();
+                    w.keeping = Some(Pending::start(woke.clone(), move |_| KeyWork::Forgotten(keys.forget(&account))));
+                }
+            });
+            ui.end_row();
+        }
+        if service.is_http() || service.agent().is_some() {
+            let hint = if service.is_http() { crate::tr!("ai-model-hint") } else { crate::tr!("ai-model-hint-program") };
+            field(ui, crate::tr!("ai-model"), &mut w.choice.model, hint, false);
+            ui.end_row();
+        }
+        if service.is_http() {
+            ui.label("");
+            ui.horizontal(|ui| {
+                if ui.add_enabled(w.listing.is_none(), egui::Button::new(crate::tr!("ai-models"))).on_hover_text(crate::tr!("ai-models-hover")).clicked() {
+                    let (choice, keys) = (w.choice.clone(), keys.clone());
+                    w.listing = Some(Pending::start(woke.clone(), move |stop| assistant::models(&choice, &keys, stop)));
+                }
+                if w.listing.is_some() {
+                    ui.spinner();
+                }
+                if !w.models.is_empty() {
+                    egui::ComboBox::from_id_salt("ai-models").selected_text(crate::tr!("ai-models-pick")).width(200.0).show_ui(ui, |ui| {
+                        for model in &w.models {
+                            if ui.selectable_label(w.choice.model == *model, model).clicked() {
+                                w.choice.model.clone_from(model);
+                            }
+                        }
+                    });
+                }
+            });
+            ui.end_row();
+        }
+    });
+    if w.choice.service != Service::Off {
+        match w.choice.check() {
+            Err(problem) => _ = ui.colored_label(ui.visuals().warn_fg_color, problem_text(&problem)),
+            Ok(()) => _ = ui.weak(crate::tr!("ai-needs", level = level_name(w.choice.level()))),
+        }
+    }
+    ui.checkbox(&mut w.choice.names, crate::tr!("ai-names")).on_hover_text(crate::tr!("ai-names-hover"));
+    if w.choice.names && let Some(text) = &mut w.words {
+        let label = ui.label(crate::tr!("ai-words"));
+        let words = egui::TextEdit::multiline(text).desired_rows(2).desired_width(f32::INFINITY).hint_text(crate::tr!("ai-words-hint"));
+        w.unsaved |= ui.add(words).labelled_by(label.id).changed();
+    }
+    w.unsaved |= w.choice != before;
+}
+
 pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
     let Some(w) = &mut app.ai_window else { return };
+    poll(w);
+    let keys = app.keys.clone();
     let dir = app.store.dir();
     let (mut close, mut before) = (false, None);
     let modal = egui::Modal::new(egui::Id::unique("ai")).show(ctx, |ui| {
         ui.set_width(560.0);
         ui.heading(crate::tr!("ai-title"));
+        let room = (ctx.content_rect().height() - 150.0).max(200.0);
+        egui::ScrollArea::vertical().id_salt("ai").max_height(room).auto_shrink([false, true]).show(ui, |ui| {
         ui.label(crate::tr!("ai-about"));
         ui.add_space(4.0);
         ui.strong(crate::tr!("ai-projects"));
@@ -132,7 +297,11 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
             });
         });
         ui.separator();
-        ui.strong(crate::tr!("ai-connect"));
+        ui.strong(crate::tr!("ai-yours"));
+        ui.label(crate::tr!("ai-yours-about"));
+        your_ai(ui, w, &keys);
+        ui.separator();
+        egui::CollapsingHeader::new(crate::tr!("ai-connect")).id_salt("ai-connect").show(ui, |ui| {
         ui.label(crate::tr!("ai-connect-about"));
         ui.checkbox(&mut w.local, crate::tr!("ai-connect-local")).on_hover_text(crate::tr!("ai-connect-local-hover"));
         ui.horizontal_wrapped(|ui| {
@@ -153,12 +322,8 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
                 Err(e) => (crate::tr!("ai-cant-save", error = e.to_string()), true),
             });
         }
-        if let Some((text, failed)) = &w.message {
-            let color = if *failed { ui.visuals().error_fg_color } else { ui.visuals().text_color() };
-            ui.colored_label(color, text);
-        }
         ui.weak(crate::tr!("ai-limits"));
-        ui.separator();
+        });
         egui::CollapsingHeader::new(crate::tr!("ai-log")).id_salt("ai-log").show(ui, |ui| {
             if w.log.is_empty() {
                 ui.weak(crate::tr!("ai-log-empty"));
@@ -169,6 +334,11 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
                 }
             });
         });
+        });
+        if let Some((text, failed)) = &w.message {
+            let color = if *failed { ui.visuals().error_fg_color } else { ui.visuals().text_color() };
+            ui.colored_label(color, text);
+        }
         ui.add_space(4.0);
         close = ui.button(crate::tr!("settings-close")).clicked();
     });
@@ -182,8 +352,36 @@ pub(super) fn show(app: &mut SyspadApp, ctx: &egui::Context) {
             }
         }
     }
-    if close || modal.should_close() {
+    let close = close || modal.should_close();
+    // Not at each key: every save waits for the disk.
+    let choice = (w.unsaved && (close || !ctx.egui_wants_keyboard_input())).then(|| w.choice.clone());
+    if choice.is_some() {
+        w.unsaved = false;
+        if let Some(Err(e)) = w.words.as_ref().map(|words| crate::names::save(dir, words)) {
+            let text = crate::tr!("ai-cant-save", error = e.to_string());
+            w.message = Some((text.clone(), true));
+            app.status = Some(text);
+        }
+    }
+    if close {
         app.ai_window = None;
+    }
+    if let Some(choice) = choice {
+        app.choose_ai(choice);
+    }
+    if close {
+        app.refresh_agent();
+    }
+}
+
+impl SyspadApp {
+    /// Uses another AI and remembers it for this computer.
+    fn choose_ai(&mut self, choice: Choice) {
+        let keys = assistant::KEYS;
+        if let Some(Err(e)) = self.folders.as_ref().map(|f| f.write_keys(|k| keys.contains(&k), &choice.to_text())) {
+            self.status = Some(crate::tr!("ai-cant-save", error = e.to_string()));
+        }
+        self.assistant = choice;
     }
 }
 

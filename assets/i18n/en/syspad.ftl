@@ -1039,17 +1039,6 @@ preview-diagram-error = Cannot draw this diagram: { $reason }
 
 run-terminal = Run in terminal
 run-terminal-hover = Run it in your terminal window, for commands that need a password or a screen. Its output stays there.
-note-agent = Send to agent…
-agent-title = Send to agent
-agent-about = Your coding agent opens with a copy of { $name }. The agent may send its text to an online service.
-agent-hidden = { $n ->
-    [0] No secrets were found. Read the note before you send it.
-    [one] 1 secret is hidden in the copy. Read the note before you send it.
-   *[other] { $n } secrets are hidden in the copy. Read the note before you send it.
-}
-agent-hint = What should the agent do? Such as: find the cause of this error
-agent-send = Send
-agent-sent = Sent { $name } to the agent
 templates-not-found = No template named { $name }
 outside-file = Outside file
 outside-not-a-file = it is not a regular file
@@ -1114,7 +1103,6 @@ ai-guide-done = AGENTS.md is in the notes folder
 ai-guide-yours = The notes folder has an AGENTS.md of your own. It was not changed.
 ai-cant-save = Can't save: { $error }
 ai-limits = An agent that may read files or run commands on this computer can also read notes without Syspad. These choices don't stop that.
-ai-log = What agents read
 ai-log-empty = Nothing yet.
 preview-similar = Similar incidents
 tasks-care = Needs care
@@ -1130,3 +1118,85 @@ tasks-care-record = { $n ->
 }
 tasks-care-copies = Near copies
 tasks-care-copy = Nearly the same as: { $title }
+
+note-agent = Send to AI…
+agent-title = Send to AI
+agent-to = To:
+agent-yours = your coding agent
+agent-open = Open { $name }
+agent-open-hover = The agent opens in its own window with this text, and you go on there
+agent-here-hover = The answer shows here
+agent-stays = This AI runs on this computer. The text stays here.
+agent-leaves = This text leaves your computer and goes to an online service.
+agent-closed = Left out, because these projects are closed to this AI: { $projects }
+agent-hint = What should the AI do? Such as: find the cause of this error
+agent-exact = This is the exact text that is sent. Coloured parts are hidden. Select more text to hide it.
+agent-hide = Hide selection
+agent-hide-hover = Hides the selected text everywhere in what is sent. Your notes don't change.
+agent-unhide = Show again
+agent-count = Hidden: { $secrets } secrets, { $names } names. { $size } characters.
+agent-too-long = The text is too long. Send fewer notes.
+agent-names-failed = Can't replace names, so nothing can be sent: { $error }
+agent-send = Send
+agent-sent = { $n ->
+    [one] Sent { $n } note to the agent
+   *[other] Sent { $n } notes to the agent
+}
+agent-no-terminal = No terminal was found to open the agent in
+agent-asking = Waiting for the answer, { $secs } s
+agent-stop = Stop
+agent-answer = Answer, with the real names back. An AI can be wrong: check it before you use it.
+agent-cut = The answer was too long and ends early.
+agent-copy = Copy
+agent-again = Ask again
+ai-log = What AI has read
+ai-yours = Your AI
+ai-yours-about = The AI that syspad asks when you press Send to AI. Nothing is sent before you see the text.
+ai-ask = Ask
+ai-service-off = No AI
+ai-service-command = Another program
+ai-service-key = { $name }, with an API key
+ai-service-openai = OpenAI or compatible, with an API key
+ai-service-local = Model on this computer (Ollama, llama.cpp)
+ai-command = Command
+ai-command-hint = It reads the question from its input and prints the answer
+ai-address = Address
+ai-key = API key
+ai-key-hint = Paste a key to save it
+ai-key-hint-local = Only if your server asks for one
+ai-key-keep = Save key
+ai-key-keep-hover = The key goes to the password store of your system, never to a file
+ai-key-forget = Remove key
+ai-key-stored = The key is in the password store.
+ai-key-session = There is no password store here. The key is kept until syspad closes.
+ai-key-forgotten = The key was removed.
+ai-key-failed = The password store did not remove the key.
+ai-model = Model
+ai-model-hint = Name of the model
+ai-model-hint-program = Empty for the usual one
+ai-models = List models
+ai-models-hover = Asks the service which models it has. No note is sent.
+ai-models-pick = Pick a model
+ai-models-found = { $n ->
+    [one] { $n } model found
+   *[other] { $n } models found
+}
+ai-needs = It gets notes of projects set to: { $level }
+ai-names = Replace names before sending
+ai-names-hover = Hosts, addresses and your own words become HOST-1 or NAME-1, and turn back in the answer
+ai-words = Your own words, such as customers, one per line
+ai-words-hint = Acme
+ai-problem-off = Choose an AI in AI and agents.
+ai-problem-command = Type the command to run.
+ai-problem-model = Choose a model.
+ai-problem-address = The address is not valid. It looks like https://host/v1.
+ai-problem-http = This address needs https, or the text could be read on its way.
+ai-problem-program = The program { $name } is not installed.
+ai-problem-no-key = There is no API key. Save one in AI and agents.
+ai-problem-key = The service did not accept the key: { $error }
+ai-problem-service = The service answered with error { $status }: { $error }
+ai-problem-refused = The AI declined to answer this.
+ai-problem-empty = The AI gave no answer.
+ai-problem-time = The AI took too long.
+ai-problem-stopped = Stopped
+ai-problem-failed = It did not work: { $error }

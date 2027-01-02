@@ -284,7 +284,7 @@ pub(super) struct OpenNotes {
     pub active: Option<PathBuf>,
     /// Repositories a note can move to, as index and name.
     pub targets: Vec<(usize, String)>,
-    /// The desktop has a coding agent to send notes to.
+    /// There is an AI to send notes to.
     pub agent: bool,
     /// Rows can be dragged into other programs.
     pub drag: bool,
@@ -392,7 +392,7 @@ pub(super) fn run_row_action(app: &mut SyspadApp, action: RowAction, ctx: &egui:
         RowAction::Export(meta) => app.open_export(vec![meta.path]),
         RowAction::ExportMdzip(meta) => app.open_export_mdzip(vec![meta.path]),
         RowAction::ExportHtml(meta) => app.open_export_html(meta.path),
-        RowAction::Agent(meta) => app.open_agent(&meta),
+        RowAction::Agent(meta) => app.open_agent(&[meta]),
         RowAction::ShowInNotes(meta) => show_in_notes(app, meta, ctx),
         RowAction::CopyPath(meta) => app.copy_to_clipboard(ctx, super::carry::full(&meta.path)),
         RowAction::CopyName(meta) => app.copy_to_clipboard(ctx, super::note_name(&meta.path)),
@@ -507,6 +507,9 @@ fn selection_bar(app: &mut SyspadApp, ui: &mut egui::Ui) {
             if ui.button(crate::tr!("sidebar-copy-paths")).clicked() {
                 let paths: Vec<String> = notes.iter().map(|n| super::carry::full(&n.path)).collect();
                 app.copy_to_clipboard(&ui.ctx().clone(), paths.join("\n"));
+            }
+            if app.has_agent() && ui.button(crate::tr!("note-agent")).clicked() {
+                app.open_agent(&notes);
             }
             let marked = notes.iter().all(|n| app.bookmarks.contains(&n.path));
             if ui.button(bookmark_label(marked)).clicked() {

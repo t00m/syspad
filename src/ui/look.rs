@@ -26,8 +26,10 @@ pub(super) struct Desktop {
 }
 
 impl SyspadApp {
-    /// Makes the System theme follow this desktop.
+    /// Makes the System theme follow this desktop, and uses its password store.
     pub fn follow_desktop(mut self, ctx: &egui::Context) -> Self {
+        // Tests never come here, so they can't reach the password store of the user.
+        self.keys = crate::keys::Keys::of_system();
         if cfg!(target_os = "linux") {
             self.desktop.files = omarchy::theme_files(|k| std::env::var_os(k));
             self.desktop.colours = omarchy::load(&self.desktop.files);

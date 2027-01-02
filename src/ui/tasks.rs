@@ -161,7 +161,7 @@ pub(super) fn list(app: &mut SyspadApp, ui: &mut egui::Ui) {
         resp.request_focus();
     }
     let query = app.tasks.query.clone();
-    let menus = Menus { bookmarks: &app.bookmarks, targets: super::transfer::targets(app), agent: app.desktop.agent.is_some() };
+    let menus = Menus { bookmarks: &app.bookmarks, targets: super::transfer::targets(app), agent: app.has_agent() };
     let (Some((_, work)), Some((_, care))) = (&app.tasks.work, &app.tasks.care) else { return };
     let mut open: Option<(NoteMeta, Option<usize>)> = None;
     let mut action: Option<RowAction> = None;

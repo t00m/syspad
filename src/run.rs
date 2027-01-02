@@ -1,6 +1,6 @@
 //! Runs a shell command and keeps what it printed as a note.
 
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -73,8 +73,13 @@ impl Job {
 
     /// Starts a program with no input and no console window, its output read in the background.
     /// `woke` is called each time new output arrives.
-    pub fn spawn(mut command: Command, woke: impl Fn() + Send + Sync + 'static) -> io::Result<Job> {
-        command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    pub fn spawn(command: Command, woke: impl Fn() + Send + Sync + 'static) -> io::Result<Job> {
+        Job::feed(command, None, woke)
+    }
+
+    /// Like `spawn`, with this text as the input of the program.
+    pub fn feed(mut command: Command, input: Option<String>, woke: impl Fn() + Send + Sync + 'static) -> io::Result<Job> {
+        command.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
@@ -88,6 +93,10 @@ impl Job {
             command.creation_flags(CREATE_NO_WINDOW);
         }
         let mut child = command.spawn()?;
+        if let (Some(mut pipe), Some(input)) = (child.stdin.take(), input) {
+            // In a thread: a program can print before it has read everything.
+            std::thread::spawn(move || _ = pipe.write_all(input.as_bytes()));
+        }
         let streams = [Arc::new(Mutex::new(Stream::default())), Arc::new(Mutex::new(Stream::default()))];
         let woke = Arc::new(woke);
         let pipes: [Option<Box<dyn Read + Send>>; 2] =
@@ -210,14 +219,14 @@ pub fn execute(command: &str) -> io::Result<Ran> {
 }
 
 #[cfg(not(windows))]
-fn shell(command: &str) -> Command {
+pub(crate) fn shell(command: &str) -> Command {
     let mut c = Command::new("sh");
     c.arg("-c").arg(command);
     c
 }
 
 #[cfg(windows)]
-fn shell(command: &str) -> Command {
+pub(crate) fn shell(command: &str) -> Command {
     use std::os::windows::process::CommandExt;
     let mut c = Command::new("cmd");
     c.arg("/C").raw_arg(command);
@@ -380,6 +389,14 @@ mod tests {
         c.arg("%s|").arg("a b").arg("$HOME");
         let ran = wait(&mut Job::spawn(c, || {}).unwrap());
         assert_eq!((ran.stdout.as_str(), ran.code), ("a b|$HOME|", Some(0)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn feed_gives_the_program_its_input() {
+        let text = "é\n".repeat(200_000);
+        let ran = wait(&mut Job::feed(Command::new("cat"), Some(text.clone()), || {}).unwrap());
+        assert!(ran.stdout == text && ran.code == Some(0));
     }
 
     #[test]

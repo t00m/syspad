@@ -75,7 +75,7 @@ impl SyspadApp {
     pub(super) fn open_notes(&self) -> super::sidebar::OpenNotes {
         let path = |i: usize| self.tab_session(i).meta.as_ref().map(|m| m.path.clone());
         let targets = super::transfer::targets(self);
-        super::sidebar::OpenNotes { paths: (0..self.tabs.len()).filter_map(path).collect(), active: path(self.active), targets, agent: self.desktop.agent.is_some(), drag: self.carry.able }
+        super::sidebar::OpenNotes { paths: (0..self.tabs.len()).filter_map(path).collect(), active: path(self.active), targets, agent: self.has_agent(), drag: self.carry.able }
     }
 
     /// Tab that shows the note at this path.
@@ -421,7 +421,7 @@ pub(super) fn show(app: &mut SyspadApp, ui: &mut egui::Ui) {
                             if let Some(meta) = &session.meta {
                                 ui.separator();
                                 let marked = app.bookmarks.contains(&meta.path);
-                                super::sidebar::note_menu(ui, meta, marked, &targets, false, app.desktop.agent.is_some(), &mut menu_action);
+                                super::sidebar::note_menu(ui, meta, marked, &targets, false, app.has_agent(), &mut menu_action);
                             } else if let Some(path) = file {
                                 // A file from outside the notes folder.
                                 ui.separator();
