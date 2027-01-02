@@ -4,6 +4,8 @@ pub mod keys;
 pub mod names;
 pub mod outgoing;
 pub mod care;
+pub mod diff;
+pub mod proposals;
 pub mod mcp;
 pub mod guide;
 pub mod similar;

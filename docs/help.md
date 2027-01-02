@@ -609,12 +609,25 @@ An agent such as Claude Code can use your notes as a source. Ask it "how did we 
 2. Under **Connect an agent**, press **Copy for Claude Code**, **Copy for Codex**, or the one for another agent, which gives JSON for its MCP settings.
 3. Run the command once in a terminal, and start the agent again.
 
-The agent can search, read a note, follow its links, find similar notes and list open work. It can't change anything. It also gets ready questions, such as a handover of the last days; Claude Code lists them when you type `/`.
+The agent can search, read a note, follow its links, find similar notes and list open work. It can't change a note, only propose a change. It also gets ready questions, such as a handover of the last days; Claude Code lists them when you type `/`.
 
 - Tick **The agent's AI runs on this computer** before you copy when the agent uses a local model.
 - **What AI has read** lists each time an agent used the notes or you sent some, and which ones. The text of the notes is not kept there.
 - **Write AGENTS.md** puts a guide in the notes folder, for agents that read its files themselves. It never replaces a file of your own.
 - An agent that may read files or run commands on your computer can also read the notes without syspad. Your choices here don't stop that.
+
+### Proposals
+
+A connected agent can propose a new note, or changes to a note of a project open to it. Ask it, for example, "propose a note about what we just did". Nothing is written until you accept it.
+
+1. **1 proposal** shows in the status bar. Click it, or choose **Proposals** in the command palette.
+2. Read the reason and the differences: lines with `-` go, lines with `+` come.
+3. Press **Accept** to save the note and open it, or **Discard** to drop the proposal.
+
+- syspad checks the metadata with the KB4IT rules first. A proposal with wrong metadata goes back to the agent with the reason, and you don't see it.
+- A proposal can't touch a hidden secret, and one that holds a password, token or key goes back too.
+- If the note changed since and the proposal no longer fits, discard it and ask again. Text that is not saved is never written over: save the note first.
+- Proposals are in `.syspad-proposals` in the notes folder. They stay on this computer: sync leaves them out.
 
 ### Without any AI
 

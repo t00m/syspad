@@ -14,6 +14,7 @@ mod import;
 mod mdzip;
 mod metadata;
 mod palette;
+mod proposals;
 mod theme;
 mod look;
 mod outside;
@@ -212,6 +213,10 @@ pub struct SyspadApp {
     /// The open list of open notes, and the corner of its button that it hangs from.
     switcher: Option<switcher::Switcher>,
     ai_window: Option<ai::AiWindow>,
+    /// What AI proposes to write, the state of its folder when it was read, and the open window.
+    proposals: Vec<crate::proposals::Proposal>,
+    proposals_stamp: Option<std::time::SystemTime>,
+    proposal_window: Option<proposals::Window>,
     /// Past incidents like the open one of the active tab.
     similar: Backlinks,
     switcher_at: Option<egui::Pos2>,
@@ -330,6 +335,9 @@ impl SyspadApp {
             palette: None,
             switcher: None,
             ai_window: None,
+            proposals: Vec::new(),
+            proposals_stamp: None,
+            proposal_window: None,
             similar: (None, Vec::new()),
             switcher_at: None,
             carry: Default::default(),
@@ -489,6 +497,7 @@ impl SyspadApp {
         self.searches.reload();
         self.reload_templates();
         self.reload_attachments();
+        self.load_proposals();
         self.lists_changed();
     }
 
@@ -500,6 +509,7 @@ impl SyspadApp {
             if folder_stamp(self.store.dir()) != self.folder_stamp {
                 self.rescan();
             }
+            self.watch_proposals();
             self.reload_colours(ctx);
         }
         ctx.request_repaint_after_secs((self.next_watch - now) as f32);
@@ -1175,6 +1185,7 @@ impl eframe::App for SyspadApp {
             || self.palette.is_some()
             || self.switcher.is_some()
             || self.ai_window.is_some()
+            || self.proposal_window.is_some()
             || self.repo_manager.is_some();
         if !asking && !dialog {
             self.shortcuts(&ctx);
@@ -1212,6 +1223,7 @@ impl eframe::App for SyspadApp {
                     self.save_state(ui);
                     sync::status(self, ui);
                     tasks::due_reminder(self, ui);
+                    proposals::waiting(self, ui);
                 });
             });
         });
@@ -1238,6 +1250,7 @@ impl eframe::App for SyspadApp {
         command::show(self, &ctx);
         agent::show(self, &ctx);
         ai::show(self, &ctx);
+        proposals::show(self, &ctx);
         sync::show(self, &ctx);
         sync::show_secret(self, &ctx);
         drafts::show(self, &ctx);

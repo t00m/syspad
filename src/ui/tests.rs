@@ -11077,3 +11077,103 @@ fn near_copies_show_when_their_search_ends() {
     h.run();
     h.get_by_label_contains("Nearly the same as: First");
 }
+
+fn propose_edit(dir: &Path, old: &str, new: &str) {
+    let change = crate::proposals::Change::Edit { file: "20261201_090000-infra.md".into(), edits: vec![(old.into(), new.into())] };
+    crate::proposals::add(dir, super::now(), "claude-code", "It is wrong", change).unwrap();
+}
+
+const PROPOSED_ON: &str = "# DB\n\npassword: hunter2hunter2\nport 1521\n";
+
+/// A note with one proposal, and the window that shows it.
+fn harness_proposing(dir: &Path) -> Harness<'static, SyspadApp> {
+    fs::write(dir.join("20261201_090000-infra.md"), PROPOSED_ON).unwrap();
+    propose_edit(dir, "port 1521", "port 1522");
+    let mut h = harness(dir);
+    h.get_by_label_contains("1 proposal").click();
+    h.run();
+    h
+}
+
+fn click(h: &mut Harness<'_, SyspadApp>, label: &str) {
+    h.get_by_label(label).click();
+    h.run();
+}
+
+#[test]
+fn an_accepted_proposal_changes_the_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness_proposing(tmp.path());
+    assert!(h.query_by_label_contains("claude-code").is_some() && h.query_by_label("It is wrong").is_some());
+    assert!(h.query_by_label("- port 1521").is_some() && h.query_by_label("+ port 1522").is_some());
+    click(&mut h, "Accept");
+    let text = fs::read_to_string(tmp.path().join("20261201_090000-infra.md")).unwrap();
+    assert_eq!(text, PROPOSED_ON.replace("1521", "1522"));
+    assert!(h.state().proposal_window.is_none() && crate::proposals::load(tmp.path()).is_empty());
+    assert_eq!(h.state().session.text, text);
+}
+
+#[test]
+fn a_discarded_proposal_changes_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness_proposing(tmp.path());
+    propose_edit(tmp.path(), "# DB", "# Database");
+    h.state_mut().load_proposals();
+    h.run();
+    h.get_by_label("Next").click();
+    h.run_steps(2);
+    // A second click in the same place can't accept the next one unread.
+    assert!(h.get_by_label("Accept").accesskit_node().is_disabled());
+    assert!(h.query_by_label("+ # Database").is_some());
+    click(&mut h, "Discard");
+    assert!(h.query_by_label("+ port 1522").is_some());
+    click(&mut h, "Discard");
+    assert!(h.state().proposals.is_empty() && h.state().proposal_window.is_none());
+    assert_eq!(fs::read_to_string(tmp.path().join("20261201_090000-infra.md")).unwrap(), PROPOSED_ON);
+}
+
+#[test]
+fn a_proposal_never_writes_over_newer_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("20261201_090000-infra.md");
+    let mut h = harness_proposing(tmp.path());
+    // Another program changes the note while the window shows the old differences.
+    let newer = format!("{PROPOSED_ON}more\n");
+    fs::write(&file, &newer).unwrap();
+    click(&mut h, "Accept");
+    assert!(h.query_by_label_contains("has just changed").is_some());
+    assert_eq!(fs::read_to_string(&file).unwrap(), newer);
+    click(&mut h, "Accept");
+    assert_eq!(fs::read_to_string(&file).unwrap(), newer.replace("1521", "1522"));
+}
+
+#[test]
+fn unsaved_text_stops_a_proposal() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness_proposing(tmp.path());
+    let meta = h.state().notes[0].clone();
+    h.state_mut().open_note(meta);
+    h.state_mut().session.text.push_str("mine");
+    h.run();
+    click(&mut h, "Accept");
+    assert!(h.query_by_label_contains("not saved").is_some());
+    assert!(h.state().session.text.ends_with("mine") && h.state().proposals.len() == 1);
+    assert_eq!(fs::read_to_string(tmp.path().join("20261201_090000-infra.md")).unwrap(), PROPOSED_ON);
+}
+
+#[test]
+fn a_proposed_note_is_saved_and_opened() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path());
+    let change = crate::proposals::Change::New { project: "infra".into(), text: "# New one\n\nText\n".into() };
+    crate::proposals::add(tmp.path(), super::now(), "x", "Why", change).unwrap();
+    // The window finds it without a restart.
+    h.state_mut().watch_proposals();
+    h.run();
+    h.get_by_label_contains("1 proposal").click();
+    h.run();
+    assert!(h.query_by_label("New note in infra").is_some());
+    click(&mut h, "Accept");
+    assert_eq!(h.state().notes.len(), 1);
+    assert_eq!((h.state().session.text.as_str(), h.state().session.project.as_str()), ("# New one\n\nText\n", "infra"));
+}

@@ -55,6 +55,7 @@ pub(super) enum Command {
     Settings,
     Ai,
     SendToAi,
+    Proposals,
     Help,
     About,
     Rescan,
@@ -74,11 +75,11 @@ pub(super) enum Command {
 use Command::*;
 
 impl Command {
-    pub(super) const ALL: [Command; 57] = [
+    pub(super) const ALL: [Command; 58] = [
         Save, NewNote, CloseTab, CloseAllTabs, NextTab, PreviousTab, OpenNotes, Preview, FindInNote, ReplaceInNote, SearchNotes, GoToProject, GoToLine, RunShell,
         Metadata, Outline, Copy, CopyPath, CopyName, Paste, PasteAsCode, InsertTimestamp, InsertTimeline, RedactSecrets, LinkToNote, SelectAll, Sort, Unique,
         Reverse, Trim, Duplicate, DeleteLines, MoveUp, MoveDown, BackUp, Restore, NotesFolder, ImportFiles, FileTypes,
-        SyncWithGit, Settings, Ai, SendToAi, Help, About, Rescan, QuickOpen, ViewNotes, ViewBookmarks, ViewTemplates, ViewAttachments, ViewImages, ViewTasks, ViewSearches,
+        SyncWithGit, Settings, Ai, SendToAi, Proposals, Help, About, Rescan, QuickOpen, ViewNotes, ViewBookmarks, ViewTemplates, ViewAttachments, ViewImages, ViewTasks, ViewSearches,
         ChangeTimestamp, ExportHtml, StartChange,
     ];
 
@@ -138,6 +139,7 @@ impl Command {
             Settings => crate::tr!("palette-settings"),
             Ai => crate::tr!("ai-title"),
             SendToAi => crate::tr!("note-agent"),
+            Proposals => crate::tr!("proposals-title"),
             Help => crate::tr!("palette-help"),
             About => crate::tr!("palette-about"),
             Rescan => crate::tr!("palette-rescan"),
@@ -284,6 +286,7 @@ impl Command {
             SyncWithGit => app.open_sync_window(ctx),
             Settings => app.show_settings = true,
             Ai => super::ai::open(app),
+            Proposals => super::proposals::open(app),
             SendToAi => {
                 if let Some(meta) = app.session.meta.clone() {
                     app.open_agent(&[meta]);

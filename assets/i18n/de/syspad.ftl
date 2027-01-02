@@ -1200,3 +1200,33 @@ ai-problem-empty = Die KI gab keine Antwort.
 ai-problem-time = Die KI brauchte zu lange.
 ai-problem-stopped = Gestoppt
 ai-problem-failed = Es hat nicht geklappt: { $error }
+proposals-title = Vorschläge
+proposals-count-hover = Eine KI möchte etwas schreiben. Hier ansehen
+proposals-count = { $n ->
+    [one] { $n } Vorschlag
+   *[other] { $n } Vorschläge
+}
+proposals-none = Kein Vorschlag wartet.
+proposal-previous = Zurück
+proposal-next = Weiter
+proposal-of = { $at } von { $count }
+proposal-new = Neue Notiz in { $project }
+proposal-edit = Änderung an { $note }
+proposal-from = Von { $agent }, { $when }
+proposal-gap = { $n ->
+    [one] { $n } Zeile ohne Änderung
+   *[other] { $n } Zeilen ohne Änderung
+}
+proposal-more = { $n ->
+    [one] { $n } weitere Zeile wird nicht gezeigt
+   *[other] { $n } weitere Zeilen werden nicht gezeigt
+}
+proposal-check = Eine KI kann sich irren: Prüfen Sie den Vorschlag, bevor Sie ihn annehmen.
+proposal-accept = Annehmen
+proposal-discard = Verwerfen
+proposal-moved = Die Notiz wurde seitdem geändert, und der Vorschlag passt nicht mehr. Verwerfen Sie ihn und fragen Sie die KI erneut.
+proposal-secret = Diese Änderung würde ein Geheimnis berühren und ist daher nicht möglich.
+proposal-nothing = Das steht schon in der Notiz.
+proposal-unsaved = Die Notiz hat ungespeicherten Text. Speichern Sie sie zuerst.
+proposal-changed = Die Notiz wurde gerade geändert. Sehen Sie sich die Unterschiede noch einmal an.
+proposal-failed = Es hat nicht geklappt: { $error }

@@ -27,6 +27,7 @@ This folder holds the notes of a system administrator, written with Syspad.
 ## Files
 
 - Each note is one Markdown file named `YYYYmmdd_HHMMSS-project.md`, such as `20261201_193400-infra.md`.
+- To write or change a note, use `propose_note` or `propose_edit`. The user accepts or discards the proposal in Syspad.
 - Never rename a note: other notes link to it by file name.
 - Templates are in `resources/templates/`, pictures in `resources/images/` and other files in `resources/attachments/`.
 - Leave files that start with a dot alone. They belong to Syspad.

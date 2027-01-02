@@ -1200,3 +1200,33 @@ ai-problem-empty = L'IA n'a donné aucune réponse.
 ai-problem-time = L'IA a mis trop de temps.
 ai-problem-stopped = Arrêté
 ai-problem-failed = Cela n'a pas marché : { $error }
+proposals-title = Propositions
+proposals-count-hover = Une IA veut écrire quelque chose. À voir ici
+proposals-count = { $n ->
+    [one] { $n } proposition
+   *[other] { $n } propositions
+}
+proposals-none = Aucune proposition en attente.
+proposal-previous = Précédente
+proposal-next = Suivante
+proposal-of = { $at } sur { $count }
+proposal-new = Nouvelle note dans { $project }
+proposal-edit = Modification de { $note }
+proposal-from = De { $agent }, { $when }
+proposal-gap = { $n ->
+    [one] { $n } ligne sans changement
+   *[other] { $n } lignes sans changement
+}
+proposal-more = { $n ->
+    [one] { $n } autre ligne n'est pas affichée
+   *[other] { $n } autres lignes ne sont pas affichées
+}
+proposal-check = Une IA peut se tromper : vérifiez avant d'accepter.
+proposal-accept = Accepter
+proposal-discard = Rejeter
+proposal-moved = La note a changé depuis et cette proposition ne convient plus. Rejetez-la et redemandez à l'IA.
+proposal-secret = Cette modification toucherait un secret, elle est donc impossible.
+proposal-nothing = La note dit déjà cela.
+proposal-unsaved = La note contient du texte non enregistré. Enregistrez-la d'abord.
+proposal-changed = La note vient de changer. Regardez à nouveau les différences.
+proposal-failed = Cela n'a pas fonctionné : { $error }
