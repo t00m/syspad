@@ -1,0 +1,11 @@
+{
+  "due": {
+    "one": "%1 Eintrag fällig",
+    "other": "%1 Einträge fällig"
+  },
+  "boxes": {
+    "one": "%1 offenes Kästchen",
+    "other": "%1 offene Kästchen"
+  },
+  "failed": "Die syspad-Notizen sind nicht lesbar"
+}

@@ -1,0 +1,11 @@
+{
+  "due": {
+    "one": "%1 scheda in scadenza",
+    "other": "%1 schede in scadenza"
+  },
+  "boxes": {
+    "one": "%1 casella aperta",
+    "other": "%1 caselle aperte"
+  },
+  "failed": "Impossibile leggere le note di syspad"
+}

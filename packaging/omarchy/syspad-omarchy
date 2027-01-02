@@ -1,0 +1,91 @@
+#!/bin/bash
+# Connects syspad with the menus, the clipboard and the events of Omarchy.
+set -euo pipefail
+
+usage() {
+    cat <<'END'
+Usage: syspad-omarchy COMMAND
+
+  find        pick a note in the Omarchy menu and open it
+  clipboard   save the clipboard text as a note, with its secrets hidden
+  screen      pick an area of the screen and save its text as a note
+  crash [PID] turn the last crash, or the one of PID, into an Incident note
+  update      note the Omarchy version and the packages of the last update
+  hook        install the post-update hook that runs "update"
+END
+}
+
+# Shows a notification, or prints the text where there is none.
+tell() {
+    omarchy-notification-send -g 󰠮 "syspad" "$1" 2>/dev/null || echo "$1"
+}
+
+# Opens the note whose path syspad printed.
+open_note() {
+    exec syspad --open "$(basename "$1")"
+}
+
+find_note() {
+    local rows=() name project title picked
+    while IFS=$'\t' read -r name project title; do
+        rows+=("󰠮"$'\t'"$title"$'\t'"$project · $name")
+    done < <(syspad --list | head -n 300)
+    ((${#rows[@]})) || { tell "There are no notes yet"; return; }
+    # The menu ends with an error when nothing is picked.
+    picked=$(omarchy-menu-select "syspad" "${rows[@]}" -- --width 700) || return 0
+    exec syspad --open "${picked##* · }"
+}
+
+clipboard() {
+    local note
+    note=$(wl-paste --no-newline --type text 2>/dev/null | syspad --redact -p inbox -t "${1:-Clipboard}" - 2>/dev/null) || { tell "The clipboard has no text"; return 1; }
+    tell "Saved $(basename "$note")"
+}
+
+screen() {
+    # The clipboard changes only when text was found.
+    local before after
+    before=$(wl-paste --no-newline --type text 2>/dev/null | sha256sum || true)
+    omarchy-capture-text
+    after=$(wl-paste --no-newline --type text 2>/dev/null | sha256sum || true)
+    [[ $before != "$after" ]] || { tell "No new text was read from the screen"; return 1; }
+    clipboard "Text from the screen"
+}
+
+crash() {
+    local pid=${1:-} name note
+    if [[ -z $pid ]]; then
+        pid=$(coredumpctl list --json=short --no-pager 2>/dev/null | jq -r 'max_by(.time).pid // empty') || true
+    fi
+    [[ $pid =~ ^[0-9]+$ ]] || { tell "No crash is recorded"; return 1; }
+    name=$(coredumpctl list "$pid" --json=short --no-pager 2>/dev/null | jq -r 'last.exe // empty | split("/") | last') || true
+    note=$(coredumpctl info "$pid" --no-pager 2>/dev/null | syspad --redact -p "$(hostname 2>/dev/null || uname -n)" --template Incident -t "Crash of ${name:-process $pid}" - 2>/dev/null) ||
+        { tell "Crash $pid can't be read"; return 1; }
+    open_note "$note"
+}
+
+update() {
+    local log=/var/log/pacman.log
+    # From the last full upgrade on; earlier lines belong to other updates.
+    {
+        echo "Omarchy $(omarchy-version)"
+        echo "Kernel $(uname -r)"
+        awk '/starting full system upgrade/ { text = "" } / (installed|upgraded|downgraded|removed) / { text = text $0 "\n" } END { printf "%s", text }' "$log"
+    } | syspad -p updates -t "Omarchy update" -
+}
+
+case ${1:-} in
+    find) find_note ;;
+    clipboard) clipboard ;;
+    screen) screen ;;
+    crash) crash "${2:-}" ;;
+    update) update ;;
+    hook)
+        file=$(mktemp -d)/syspad-update
+        printf '#!/bin/bash\n# Keeps a syspad note of each Omarchy update.\nsyspad-omarchy update >/dev/null\n' >"$file"
+        omarchy-hook-install post-update "$file"
+        rm -r "$(dirname "$file")"
+        ;;
+    -h | --help) usage ;;
+    *) usage >&2; exit 2 ;;
+esac

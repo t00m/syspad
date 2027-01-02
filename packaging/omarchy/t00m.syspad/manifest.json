@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "t00m.syspad",
+  "name": "Syspad",
+  "version": "1.0.0",
+  "author": "t00m",
+  "description": "Shows the due work of your syspad notes",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": { "displayName": "Syspad", "description": "Shows the due work of your syspad notes", "category": "Tools", "allowMultiple": false, "defaultSection": "right" }
+}

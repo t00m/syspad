@@ -1,0 +1,11 @@
+{
+  "due": {
+    "one": "%1 record due",
+    "other": "%1 records due"
+  },
+  "boxes": {
+    "one": "%1 open box",
+    "other": "%1 open boxes"
+  },
+  "failed": "Can't read the syspad notes"
+}
