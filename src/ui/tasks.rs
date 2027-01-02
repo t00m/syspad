@@ -11,6 +11,9 @@ use crate::session::Action;
 use crate::store::NoteMeta;
 use crate::tasks::OpenWork;
 
+/// Pairs of notes, by path.
+type Pairs = Vec<(PathBuf, PathBuf)>;
+
 /// Cached open work, for an index generation, and the text of the view's filter.
 #[derive(Default)]
 pub(super) struct TasksState {
@@ -18,9 +21,9 @@ pub(super) struct TasksState {
     /// Notes that need care, for an index generation and a day.
     care: Option<((u64, chrono::NaiveDate), crate::care::Care)>,
     /// Near copies, the index generation they are for, and the search for newer ones.
-    copies: Vec<(PathBuf, PathBuf)>,
+    copies: Pairs,
     copies_gen: Option<u64>,
-    copies_job: Option<(u64, Receiver<Vec<(PathBuf, PathBuf)>>)>,
+    copies_job: Option<(u64, Receiver<Pairs>)>,
     pub query: String,
     pub focus: bool,
 }

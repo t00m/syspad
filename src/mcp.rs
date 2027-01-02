@@ -114,9 +114,7 @@ impl Server {
         let Some(method) = message.get("method").and_then(Value::as_str) else {
             return error(id.unwrap_or_default(), failure(INVALID, "This is not a request"));
         };
-        if message.get("id").is_none() {
-            return None;
-        }
+        message.get("id")?;
         let Some(id) = id else { return error(Value::Null, failure(INVALID, "The id must be a string or a whole number")) };
         let none = json!({});
         match self.request(method, message.get("params").unwrap_or(&none)) {
