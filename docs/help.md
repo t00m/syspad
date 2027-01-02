@@ -17,7 +17,7 @@ Each note is a file named `{timestamp}-{project}.md`, for example `20261201_1934
 
 - The timestamp is set when you create the note. It changes only when you use **Change timestamp…** in the note's menu.
 - The project comes from the filename only, never from the text.
-- The **Project** field filters the known projects as you type. A name that matches none creates a new project. The field is red while the note would be saved under `unknown`, and green once it has a project.
+- The **Project** field filters the known projects as you type. A name that matches none creates a new project. An orange outline shows that the note has text but no project: it would be saved under `unknown`.
 - Project names are lowercased, spaces become `-`, and characters Windows forbids are removed.
 - Choosing another project renames the file when you save.
 
@@ -25,8 +25,8 @@ Each note is a file named `{timestamp}-{project}.md`, for example `20261201_1934
 
 syspad saves a note only when you ask: Ctrl+S or **Save**.
 
-- The status bar shows `*` after the time while the note has unsaved changes.
-- Opening another note, starting a new one or going to another tab never asks: the unsaved note stays in its tab, which is red.
+- **Save** is filled, and the status bar shows **Not saved**, while the note has unsaved changes.
+- Opening another note, starting a new one or going to another tab never asks: the unsaved note stays in its tab, with a dot before its title.
 - Closing a tab with unsaved changes asks whether to save, discard or stay. A tab you don't see is shown first.
 - Closing syspad or choosing another notes folder asks the same, for each tab with unsaved changes in turn. **Cancel** stops there.
 - An empty note is never saved.
@@ -57,7 +57,7 @@ Each note you open gets its own tab above the editor.
 - Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous tab.
 - A note you open shows in the preview, unless it has nothing after its metadata. New notes, notes from a template and duplicates open in the editor.
 - Every tab keeps its own undo history and preview setting.
-- The tab of a note with unsaved changes is red. Hover it to see the file name and `not saved`. Several tabs can be red at once.
+- The tab of a note with unsaved changes has a dot before its title. Hover it to see the file name and `not saved`.
 - syspad remembers the notes open in tabs, the window size, the widths of the side panels and whether the notes show as a tree or a list, and restores them at the next start. They are kept for this computer in `.syspad.layout` in the notes folder. A new note that was never saved is not remembered.
 
 ## Editor top bar
@@ -71,7 +71,7 @@ Each button shows an icon and its name; hover it to see its shortcut. In a narro
 | Find | Find in this note (Ctrl+G) |
 | Run | Run a command and insert its output (Ctrl+R) |
 | Metadata | The Note's metadata editor (Ctrl+M) |
-| Outline | Show or hide the headings of the note at the right; a note without headings shows none |
+| Outline | Show or hide the headings of the note at the right; a note with fewer than two headings shows none |
 | Aa | Text size, theme and font |
 
 Copy and Paste are in the right-click menu of the editor, on Ctrl+C and Ctrl+V, and in the command palette.
@@ -111,6 +111,7 @@ Without a title, the type is the title. With `""`, the box has none. The preview
 ## Editing
 
 - **Highlighting**: the editor colours the Markdown as you type. Headings and `**strong**` text use the strong text colour of the theme, links and URLs the link colour, and the metadata block and `[REDACTED]` marks a faded colour. Code blocks and `inline code` get a tinted background. Every character stays as you typed it. A note longer than 200,000 characters is shown without colours, to keep typing smooth.
+- **Folded metadata**: the metadata block at the start of a note is folded to one row, such as `11 lines of metadata`, so the editor starts with your text. Click the row to show or hide the block. It also opens when the cursor or a search match goes into it. The text of the note does not change.
 - **Lists**: Enter at the end of a list item starts the next one, with the same indent and marker. Numbers go up by one, and a task item starts unticked: `- [x] drain web01` gives `- [ ] `. Enter on an item that holds only its marker ends the list.
 - **Timeline**: Ctrl+T, or **Insert timeline line** in the editor menu, adds `- HH:MM ` with the current time, for the timeline of an incident. On a blank line it goes there; on a line with text it goes below it.
 - **Paste as code block**: Ctrl+Shift+V, or **Paste as code block** in the editor menu, pastes the clipboard inside a code fence of three backticks, on lines of its own. Terminal colour codes and carriage returns are removed. When the first line starts with `$ `, the fence is marked `console`. Ctrl+V still pastes plain text.
@@ -122,14 +123,15 @@ Without a title, the type is the title. With `""`, the box has none. The preview
 
 ## Status bar
 
-The bottom bar sums up the note: its kind, then its lines, words and characters, and the line and column of the cursor. The kind comes from the Note's metadata, such as Procedure or Change. A note without it shows **Note not classified yet**. Messages from syspad follow. On the right are the sync state and the time of the note. When records are due today or overdue, the right side shows an orange ⏰ with their number; a click shows the Tasks view.
+The bottom bar sums up the note: its kind, its lines, and the line and column of the cursor. Hover over the lines to see the words and characters. The kind comes from the Note's metadata, such as Procedure or Change. A note without it shows **Note not classified yet**. Messages from syspad follow. On the right are the sync state and **Saved** or **Not saved**; hover over it to see the time of the note. When records are due today or overdue, the right side shows an orange ⏰ with their number; a click shows the Tasks view.
 
 ## Preview
 
-Ctrl+P switches between the editor and the preview. The preview is a page of its own: white in the light theme, a grey lighter than the window in the dark theme. The note shows in a centred column, with larger headings, a bar left of quotes and a grey background for code.
+Ctrl+P switches between the editor and the preview. The preview is a page of its own: white in the light theme, a grey lighter than the window in the dark theme. The note shows in a centred column, with a line under the title, larger headings, a bar left of quotes and a grey background for code.
 
 - Task lists such as `- [ ] drain web01` show a check box. A click ticks it and writes `[x]` in the note; Ctrl+S saves it. The status bar then shows how many are ticked, such as `3/7 done`.
-- Each code block has a **Copy** button. In a `console` block it copies only the commands, without the prompt and the output.
+- A note with a kind shows it under the title, with its status. A record also shows how late it is or when it is due, its priority, an orange **Production** label when it acts on production systems, its systems, and how many of its boxes are ticked, such as `1 of 3 steps done`. Copies of the note leave this out.
+- Each code block has a **Copy** button, and a shell block a **Run** button apart from it. In a `console` block it copies only the commands, without the prompt and the output.
 - A shell block (`bash`, `sh`, `shell`, `zsh` or `console`; `cmd` or `bat` on Windows) also has a **Run** button. It opens the command dialog with the commands of the block, which run only when you click **Run**. **Insert into note** puts the output right after the block.
 - Text copied from the preview goes to the clipboard as plain text, exactly as shown: one line per line, with a blank line between paragraphs and blocks. Links give their text, not their address. **Copy note** in the right-click menu, and **Copy** in the command palette, copy the whole note as saved, Markdown included.
 - Tables show as a grid with a grey header row. A wide table scrolls sideways.
@@ -223,14 +225,18 @@ The left panel has seven views. Pick one in the dropdown next to the ☰ menu, o
 
 **Notes** starts with the notes of this month and last month: the **Recent** period. The last row says how many older notes are hidden; click **Show all** to see them all.
 
-In **Notes**, the notes sit in a tree: year (`2026 (42)`), month (`12 December (17)`), day (`17 Thu (3)`), then the notes, newest first. Click a row to show or hide what is under it; each note shows its time, project and title. The newest year, month and day start open. A note you open from elsewhere, such as quick open, opens its year, month and day.
+A folder without notes offers **Write a note**, **Import files…** and **Choose another folder…**.
+
+In **Notes**, the notes show as a list under their day, newest first: **Today**, **Yesterday**, then the date. Each note has two lines: its title and time, then its project, its kind and its status. An open record with a due date also shows when it is due, such as `2 days late` in red or `Due today` in orange. In a search, the second line shows the text that was found.
+
+**Show as tree** puts the notes in a tree instead: year (`2026 (42)`), month (`12 December (17)`), day (`17 Thu (3)`), then the notes, newest first. Click a row to show or hide what is under it; each note shows the same two lines as in the list. The newest year, month and day start open. A note you open from elsewhere, such as quick open, opens its year, month and day.
 
 The icons at the right of the note count change how the notes show:
 
 - **Expand all** opens every year, month and day of the tree. **Collapse all** closes them, so only the years stay.
-- **Show as list** shows the notes one below the other with their date and time, newest first. **Show as tree** goes back to the tree.
+- **Show as tree** shows the tree. **Show as list** goes back to the list by day.
 
-A search shows its results as a list, and clearing it brings your tree back. You can switch to the tree during a search too: it starts with every row open. syspad remembers one choice for browsing and one for searching.
+You can switch to the tree during a search too: it starts with every row open. syspad remembers one choice for browsing and one for searching.
 
 Narrow the list down with:
 
@@ -270,8 +276,8 @@ The list follows the notes folder: a note another program adds, renames or remov
 
 **Tasks** (Ctrl+6) gathers the open work of all notes as a tree, with a box on top to filter it. Click a node to expand or collapse it; while the filter has text, every node is open.
 
-- **Due**: open records with a DueDate, the soonest first. An overdue date is red, today is orange.
-- **Open records**: notes whose metadata makes them a Change, Incident, Task or Meeting with a Status of New, Open, Draft or Planned, in one node per kind. The highest Priority comes first, then the newest. Each row shows the kind, the status, the priority, the project and the date.
+- **Due**: open records with a DueDate, the soonest first. Each says how late it is, or when it is due: late work is red, today is orange. Hover over a row to see the date.
+- **Open records**: notes whose metadata makes them a Change, Incident, Task or Meeting with a Status of New, Open, Draft or Planned, in one node per kind. The highest Priority comes first, then the newest. Each row shows the kind, the status, the priority, the project and the date. A record with a DueDate shows under **Due** only.
 - **Open boxes**: every `- [ ]` box not ticked yet, in one node per note, newest note first. Boxes in code blocks don't count.
 
 Click a row to open its note; a box opens the note at that box. A right click gives the note menu, with **Show in Notes**. Tick a box in the preview and save the note: it leaves the list.
