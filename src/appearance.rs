@@ -2,7 +2,9 @@
 
 use std::sync::mpsc::{channel, Receiver};
 
+#[cfg(target_os = "linux")]
 const NAMESPACE: &str = "org.freedesktop.appearance";
+#[cfg(target_os = "linux")]
 const KEY: &str = "color-scheme";
 
 /// True for dark and false for light; None when the desktop has no preference.
